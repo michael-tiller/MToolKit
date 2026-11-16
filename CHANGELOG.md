@@ -40,6 +40,8 @@ not a roadmap milestone.
 
 ### Fixed
 
+- Resolve authored input-action state queries through the owned execution clone while preserving foreign actions, even when action GUIDs match. (v1.20.3)
+
 - Normalize destroyed Unity Sprite wrappers before Image glyph fallback so usable Generic artwork is selected and exhausted lookups return real null. Preserve native TMP atlas presentation independently of its optional Sprite object; cover nine native destruction/compatibility cases in the consuming project. (v1.20.2)
 
 - Refresh active UGUI materials after native input-atlas rebakes so unchanged text and Images recover from Unity's invalidated stencil-material cache. Queue one native material update without polling or forcing layout; verify the reproduced missing-label failure in Dirigible. (v1.20.1)

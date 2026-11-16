@@ -293,7 +293,7 @@ namespace MToolKit.Runtime.Input
 
 #if ENABLE_INPUT_SYSTEM
       if (action is InputAction inputAction)
-        return inputAction.IsPressed();
+        return ResolveRuntimeAction(inputAction).IsPressed();
 #endif
 
       return false;
@@ -309,7 +309,7 @@ namespace MToolKit.Runtime.Input
 
 #if ENABLE_INPUT_SYSTEM
       if (action is InputAction inputAction)
-        return inputAction.WasPressedThisFrame();
+        return ResolveRuntimeAction(inputAction).WasPressedThisFrame();
 #endif
 
       return false;
@@ -325,7 +325,7 @@ namespace MToolKit.Runtime.Input
 
 #if ENABLE_INPUT_SYSTEM
       if (action is InputAction inputAction)
-        return inputAction.WasReleasedThisFrame();
+        return ResolveRuntimeAction(inputAction).WasReleasedThisFrame();
 #endif
 
       return false;
