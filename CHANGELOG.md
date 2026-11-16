@@ -40,6 +40,8 @@ not a roadmap milestone.
 
 ### Fixed
 
+- Resolve authored actions by exact source membership, preserve unrelated PlayerInput components, and retire the execution owner with its root scope so recreation succeeds and competing roots fail closed. (v1.20.4)
+
 - Resolve authored input-action state queries through the owned execution clone while preserving foreign actions, even when action GUIDs match. (v1.20.3)
 
 - Normalize destroyed Unity Sprite wrappers before Image glyph fallback so usable Generic artwork is selected and exhausted lookups return real null. Preserve native TMP atlas presentation independently of its optional Sprite object; cover nine native destruction/compatibility cases in the consuming project. (v1.20.2)

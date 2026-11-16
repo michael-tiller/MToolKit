@@ -72,7 +72,8 @@ namespace MToolKit.Runtime.Installer
     private GlobalPluginConfigAsset globalPluginConfig;
     private readonly bool globalPluginConfigSetByTest = false;
     private bool isInitialSetup = true;
-    private static bool inputServiceInitialized; // Static to prevent duplicate initialization across scopes
+    private static readonly object inputOwnerLock = new();
+    private static InputService inputOwner;
     private readonly List<AbstractGamePlugin> instantiatedGlobalPlugins = new();
 #if ENABLE_INPUT_SYSTEM
     [SerializeField]
@@ -186,28 +187,38 @@ namespace MToolKit.Runtime.Installer
 
     protected override void Awake()
     {
-      base.Awake();
-
       if (DisableSingletonBehavior)
       {
+        base.Awake();
         // In test mode, don't set instance automatically - let tests control when it's set
         log.ForGameObject(gameObject).ForMethod().Verbose("GlobalInstaller created (test mode)");
         return;
       }
 
-      if (Instance == null)
+      if (Instance != null && Instance != this)
       {
-        Instance = this;
-        DontDestroyOnLoad(gameObject);
-        log.ForGameObject(gameObject).ForMethod().Verbose("GlobalInstaller initialized and persisted");
-
-        // Subscribe to scene change events
-        SceneManager.sceneLoaded += OnSceneLoaded;
-      }
-      else if (Instance != this)
-      {
+        // LifetimeScope.Awake builds the container, so reject duplicates first.
         log.ForGameObject(gameObject).ForMethod().Verbose("GlobalInstaller already exists, destroying duplicate");
         Destroy(gameObject);
+        return;
+      }
+
+      bool becameInstance = Instance == null;
+      if (becameInstance) Instance = this;
+      try
+      {
+        base.Awake();
+        if (becameInstance)
+        {
+          DontDestroyOnLoad(gameObject);
+          log.ForGameObject(gameObject).ForMethod().Verbose("GlobalInstaller initialized and persisted");
+          SceneManager.sceneLoaded += OnSceneLoaded;
+        }
+      }
+      catch
+      {
+        if (becameInstance && Instance == this) Instance = null;
+        throw;
       }
     }
 
@@ -220,16 +231,44 @@ namespace MToolKit.Runtime.Installer
       {
         // In test mode, don't clear the instance automatically
         log.ForGameObject(gameObject).ForMethod().Verbose("GlobalInstaller destroyed (test mode)");
+        base.OnDestroy();
         return;
       }
 
-      if (Instance == this)
+      try
       {
-        log.ForGameObject(gameObject).ForMethod().Information("GlobalInstaller shutdown");
-        Instance = null;
+        // Keep the installer published until its container has retired the
+        // execution owner; another root must not start in the disposal gap.
+        base.OnDestroy();
       }
+      finally
+      {
+        if (Instance == this)
+        {
+          log.ForGameObject(gameObject).ForMethod().Information("GlobalInstaller shutdown");
+          Instance = null;
+        }
+      }
+    }
 
-      base.OnDestroy();
+    private static void AcquireInputOwner(InputService candidate)
+    {
+      lock (inputOwnerLock)
+      {
+        if (inputOwner != null)
+          throw new InvalidOperationException("Another global input execution owner is already active.");
+        inputOwner = candidate;
+        candidate.Disposed += ReleaseInputOwner;
+      }
+    }
+
+    private static void ReleaseInputOwner(InputService owner)
+    {
+      lock (inputOwnerLock)
+      {
+        if (ReferenceEquals(inputOwner, owner)) inputOwner = null;
+        owner.Disposed -= ReleaseInputOwner;
+      }
     }
 
     protected override void Configure(IContainerBuilder builder)
@@ -433,8 +472,7 @@ namespace MToolKit.Runtime.Installer
         builder.Register<InputService>(Lifetime.Singleton).As<IInputService>().As<IInputActionSource>();
         builder.RegisterInstance(inputActionAsset);
 
-        // Initialize and enable InputService after container is built
-        // Use a static flag to ensure we only initialize once across all scopes
+        // The root owns this service; child scopes inherit the registration.
         builder.RegisterBuildCallback(resolver =>
         {
           // CRITICAL: Check if gameObject is still valid before accessing it
@@ -446,36 +484,28 @@ namespace MToolKit.Runtime.Installer
 
           try
           {
-            if (inputServiceInitialized)
+            if (resolver.Resolve<IInputService>() is not InputService inputService)
             {
-              log.ForGameObject(gameObject).ForMethod().Verbose("InputService already initialized in a previous scope, skipping duplicate initialization");
-
-              // Still set the instance reference in case this is a child scope resolving the service
-              if (InputServiceInstance == null)
-              {
-                InputServiceInstance = resolver.Resolve<IInputService>();
-                log.ForGameObject(gameObject).ForMethod().Debug("Set InputServiceInstance reference from existing singleton");
-              }
-              return;
+              throw new InvalidOperationException("The global input registration did not resolve an InputService.");
             }
 
-            IInputService inputService = resolver.Resolve<IInputService>();
-
-            // Additional defensive check: if InputService is already initialized, don't initialize again
-            if (inputService is InputService)
+            AcquireInputOwner(inputService);
+            try
             {
-              InputServiceInstance = inputService;
               inputService.Initialize(inputActionAsset);
               inputService.Enable();
-              inputServiceInitialized = true;
+              InputServiceInstance = inputService;
               log.ForGameObject(gameObject).ForMethod().Verbose("InputService initialized and enabled");
             }
-            else
+            catch
             {
-              log.ForGameObject(gameObject).ForMethod().Warning("Failed to resolve InputService or service is null");
+              // Initialization and enablement may have partially created state.
+              // The service's disposal retires the clone and releases its lease.
+              inputService.Dispose();
+              throw;
             }
           }
-          catch (MissingReferenceException)
+          catch (MissingReferenceException) when (this == null)
           {
             // Silently ignore if object was destroyed during async operation
             return;
