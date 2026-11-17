@@ -12,6 +12,8 @@ not a roadmap milestone.
 
 ### Added
 
+- Migrate explicitly authored legacy input binding overrides by stable action and binding IDs, and initialize settings against the owned execution asset while preserving foreign assets. (v1.21.0)
+
 - Add per-key source-rectangle, alpha-bound and monochrome-ink sizing for central keycap artwork. Fit visible symbols without enlarging caps, retain source/importer identities and release prepared pixels on failure; verify actual authored arrows/Caps/Context art, legacy scale, colors and native rendering in Dirigible. (v1.20.0)
 
 - Configure keycap caption color independently from artwork and select a native TMP font-material preset in saved profiles and the Atlas Wizard. Validate atlas compatibility consistently in previews and saved bakes; isolate and release temporary material copies while retaining existing tint behavior by default. Verify 38 native authoring cases in Dirigible. (v1.19.0)

@@ -46,9 +46,15 @@ namespace MToolKit.Runtime.Settings
 
     public SettingsSystem(InputRebinderService inputRebinderService, IIniService iniService = null,
       InputActionAsset inputActionAsset = null)
+      : this(inputRebinderService, iniService, inputActionAsset, null)
+    {
+    }
+
+    public SettingsSystem(InputRebinderService inputRebinderService, IIniService iniService,
+      InputActionAsset inputActionAsset, IReadOnlyList<InputBindingMigrationRule> legacyBindingMigrations)
     {
       this.iniService = iniService;
-      InitializeModules(inputRebinderService, inputActionAsset);
+      InitializeModules(inputRebinderService, inputActionAsset, legacyBindingMigrations);
       recoverUiScaleAction = new InputAction("Recover UI Scale", InputActionType.Button);
       recoverUiScaleAction.AddCompositeBinding("ButtonWithTwoModifiers")
         .With("Modifier1", "<Keyboard>/ctrl")
@@ -255,13 +261,14 @@ namespace MToolKit.Runtime.Settings
       finally { settingsPersistenceGate.Release(); }
     }
 
-    private void InitializeModules(InputRebinderService inputRebinderService, InputActionAsset inputActionAsset)
+    private void InitializeModules(InputRebinderService inputRebinderService, InputActionAsset inputActionAsset,
+      IReadOnlyList<InputBindingMigrationRule> legacyBindingMigrations)
     {
       log.ForMethod().Verbose("Initializing settings modules");
       AudioSettings = new AudioSettingsModule(this);
       GraphicsSettings = new GraphicsSettingsModule(this);
       GameSettings = new GameSettingsModule(this);
-      InputSettings = new InputSettingsModule(inputRebinderService, this, inputActionAsset);
+      InputSettings = new InputSettingsModule(inputRebinderService, this, inputActionAsset, legacyBindingMigrations);
     }
 
     private void ShutdownModules()

@@ -2,9 +2,11 @@ using System;
 using System.Collections.Generic;
 using MToolKit.Runtime.Core.Abstractions;
 using MToolKit.Runtime.Input;
+using MToolKit.Runtime.Input.Prompts;
 using MToolKit.Runtime.Installer;
 using MToolKit.Runtime.Settings.Ini;
 using MToolKit.Runtime.Settings.Interfaces;
+using MToolKit.Runtime.Settings.Input;
 using Serilog;
 using Sirenix.OdinInspector;
 using UnityEngine;
@@ -18,6 +20,9 @@ namespace MToolKit.Runtime.Settings
     [SerializeField]
     private InputActionAsset inputActionAsset;
 
+    [SerializeField]
+    private InputBindingMigrationProfile legacyBindingMigrationProfile;
+
     [ShowInInspector]
     [ReadOnly]
     private SettingsSystem settingsSystem => GetService();
@@ -30,11 +35,14 @@ namespace MToolKit.Runtime.Settings
     /// <summary>
     ///   Optional services for dependency validation.
     /// </summary>
-    public override IEnumerable<Type> OptionalServices => new[] { typeof(IIniService) };
+    public override IEnumerable<Type> OptionalServices => new[] { typeof(IIniService), typeof(IInputActionSource) };
 
     protected override SettingsSystem CreateService(IObjectResolver resolver)
     {
-      InputRebinderService inputRebinderService = new();
+      var executionAsset = ResolveExecutionAsset(resolver);
+      var migrations = legacyBindingMigrationProfile != null
+        ? legacyBindingMigrationProfile.ResolveFor(inputActionAsset)
+        : null;
 
       IIniService iniService = null;
       try
@@ -46,9 +54,45 @@ namespace MToolKit.Runtime.Settings
         log.ForGameObject(gameObject).ForMethod().Verbose("IIniService not available, SettingsSystem will work without INI integration");
       }
 
-      SettingsSystem instance = new(inputRebinderService, iniService, inputActionAsset);
-      log.ForGameObject(gameObject).ForMethod().Verbose("Created SettingsSystem instance with HashCode: {HashCode}", instance.GetHashCode());
-      return instance;
+      InputRebinderService inputRebinderService = new();
+      try
+      {
+        SettingsSystem instance = new(inputRebinderService, iniService, executionAsset, migrations);
+        log.ForGameObject(gameObject).ForMethod().Verbose("Created SettingsSystem instance with HashCode: {HashCode}", instance.GetHashCode());
+        return instance;
+      }
+      catch
+      {
+        inputRebinderService.Dispose();
+        throw;
+      }
+    }
+
+    private InputActionAsset ResolveExecutionAsset(IObjectResolver resolver)
+    {
+      if (!resolver.TryResolve(out IInputActionSource source) || source == null)
+      {
+        if (legacyBindingMigrationProfile != null)
+          throw new InvalidOperationException("An initialized input execution source is required for a binding migration profile.");
+        return inputActionAsset; // Preserve standalone package consumers without a profile.
+      }
+      var runtime = source.RuntimeActions;
+      if (runtime == null)
+        throw new InvalidOperationException("The input execution source must be initialized before settings are constructed.");
+      if (inputActionAsset == null || ReferenceEquals(inputActionAsset, runtime)) return inputActionAsset;
+
+      // Exact action-object resolution determines ownership; equal GUIDs alone do not.
+      bool owned = false;
+      foreach (var map in inputActionAsset.actionMaps)
+        foreach (var action in map.actions)
+          if (!ReferenceEquals(source.ResolveRuntimeAction(action), action)) owned = true;
+      if (!owned) return inputActionAsset;
+
+      foreach (var map in inputActionAsset.actionMaps)
+        foreach (var action in map.actions)
+          if (!ReferenceEquals(source.ResolveRuntimeAction(action), runtime.FindAction(action.id)))
+            throw new InvalidOperationException("The input execution asset does not match its authored source.");
+      return runtime;
     }
 
     /// <summary>
