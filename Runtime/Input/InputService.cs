@@ -14,7 +14,7 @@ namespace MToolKit.Runtime.Input
   /// <summary>
   ///   Concrete implementation of IInputService using Unity's Input System
   /// </summary>
-  public class InputService : IInputService, IInputActionSource, IDisposable
+  public class InputService : IInputService, IInputActionSource, IInputOwnershipSource, IDisposable
   {
     private static readonly Lazy<ILogger> logLazy = new(() => Log.Logger.ForContext<InputService>().ForFeature("Core.Services.InputService"));
     private static ILogger log => logLazy.Value ?? Logger.None;
@@ -24,6 +24,8 @@ namespace MToolKit.Runtime.Input
     internal event Action<InputService> Disposed;
 
     private InputActionAsset sourceInputActionAsset;
+    /// <summary>Ownership for this service's execution asset and its consumers.</summary>
+    public InputOwnershipService Ownership { get; } = new InputOwnershipService();
     public InputActionAsset RuntimeActions => inputActionAsset as InputActionAsset;
 
     /// <summary>Map authored references into this service's clone; foreign execution actions retain their identity.</summary>
@@ -52,6 +54,7 @@ namespace MToolKit.Runtime.Input
     private InputActionMap uiActionMap;
     private InputActionMap sharedActionMap;
     private InputAction pauseAction;
+    private InputAction backAction;
     private InputAction anyKeyAction;
 #else
     private object inputActionAsset;
@@ -59,6 +62,7 @@ namespace MToolKit.Runtime.Input
     private object uiActionMap;
     private object sharedActionMap;
     private object pauseAction;
+    private object backAction;
     private object anyKeyAction;
 #endif
 
@@ -117,6 +121,7 @@ namespace MToolKit.Runtime.Input
       // Get action maps from our managed asset. Keep the conventional Player name,
       // but support projects that name their gameplay map differently.
       uiActionMap = inputActionAsset.FindActionMap("UI");
+      backAction = uiActionMap?.FindAction("Cancel");
       sharedActionMap = inputActionAsset.FindActionMap("Shared");
       playerActionMap = inputActionAsset.FindActionMap("Player")
         ?? inputActionAsset.actionMaps.FirstOrDefault(map =>
@@ -133,6 +138,7 @@ namespace MToolKit.Runtime.Input
         ?? playerActionMap?.FindAction("Pause");
       if (pauseAction != null)
       {
+        Ownership.TrackGameplayAction(pauseAction);
         pauseAction.performed += OnPauseActionPerformed;
         log.ForMethod().Verbose("InputService: Pause action found and subscribed in {0} action map",
           pauseAction.actionMap?.name ?? "unknown");
@@ -351,7 +357,7 @@ namespace MToolKit.Runtime.Input
     public bool RightButtonPressedThisFrame => Mouse.current != null && Mouse.current.rightButton.wasPressedThisFrame;
     public bool RightButtonReleasedThisFrame => Mouse.current != null && Mouse.current.rightButton.wasReleasedThisFrame;
     public bool RightButtonHeld => Mouse.current != null && Mouse.current.rightButton.isPressed;
-    public bool CancelPressedThisFrame => Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame;
+    public bool CancelPressedThisFrame => backAction != null && backAction.WasPerformedThisFrame();
 #else
     public Vector2 PointerPosition => Vector2.zero;
     public bool LeftButtonPressedThisFrame => false;
@@ -366,6 +372,8 @@ namespace MToolKit.Runtime.Input
 #if ENABLE_INPUT_SYSTEM
     private void OnPauseActionPerformed(InputAction.CallbackContext context)
     {
+      if (Ownership.BlocksGameplay) return;
+      if (Ownership.Conflicts.IsConsumed(context.action, context.control)) return;
       log.ForMethod().Verbose("InputService instance #{0}: Pause action performed! Context phase: {1}, Event subscribers: {2}, Action enabled: {3}, Action map enabled: {4}",
         instanceId, context.phase, OnPausePressed?.GetInvocationList().Length ?? 0,
         pauseAction?.enabled ?? false, pauseAction?.actionMap?.enabled ?? false);
@@ -393,6 +401,7 @@ namespace MToolKit.Runtime.Input
     {
       if (isDisposed) return;
       isDisposed = true;
+      InputActionSourceAvailability.Retire(this);
       isInitialized = false;
       isEnabled = false;
 
@@ -402,6 +411,7 @@ namespace MToolKit.Runtime.Input
       Disposed = null;
       OnPausePressed = null;
       OnAnyKeyPressed = null;
+      Ownership.Dispose();
 #if ENABLE_INPUT_SYSTEM
       var runtime = inputActionAsset;
       var oldPause = pauseAction;
@@ -412,6 +422,7 @@ namespace MToolKit.Runtime.Input
       uiActionMap = null;
       sharedActionMap = null;
       pauseAction = null;
+      backAction = null;
       anyKeyAction = null;
       try
       {

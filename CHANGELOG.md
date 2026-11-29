@@ -12,6 +12,8 @@ not a roadmap milestone.
 
 ### Added
 
+- Add typed contextual input roles, authored profiles, resolved prompts, scoped rebinding, and shared keyboard, controller, pointer, and touch command lifetimes. Coordinate native UI and gameplay ownership, and support an exact initialized handoff for timed dialogs. Modal placement keeps partial clones inactive until injection succeeds. (v1.22.0)
+
 - Migrate explicitly authored legacy input binding overrides by stable action and binding IDs, and initialize settings against the owned execution asset while preserving foreign assets. (v1.21.0)
 
 - Add per-key source-rectangle, alpha-bound and monochrome-ink sizing for central keycap artwork. Fit visible symbols without enlarging caps, retain source/importer identities and release prepared pixels on failure; verify actual authored arrows/Caps/Context art, legacy scale, colors and native rendering in Dirigible. (v1.20.0)

@@ -39,7 +39,7 @@ namespace MToolKit.Tests.Editor.Runtime.Settings
       var rule = new InputBindingMigrationRule(action.id, action.bindings[0].id,
         new[] { action.bindings[1].id, action.bindings[2].id, action.bindings[3].id });
       rebinder = new InputRebinderService();
-      module = new InputSettingsModule(rebinder, inputActionAsset: current,
+      module = new InputSettingsModule(rebinder, settingsController: null, inputActionAsset: current,
         legacyBindingMigrations: new[] { rule });
     }
 

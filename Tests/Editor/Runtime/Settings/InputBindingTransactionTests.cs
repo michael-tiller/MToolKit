@@ -19,7 +19,7 @@ using Object = UnityEngine.Object;
 
 namespace MToolKit.Tests.Editor.Runtime.Settings
 {
-  public sealed class InputBindingTransactionTests
+  public sealed partial class InputBindingTransactionTests
   {
     private const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
 

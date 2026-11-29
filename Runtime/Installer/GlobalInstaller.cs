@@ -20,6 +20,7 @@ using MToolKit.Runtime.Core.Singletons;
 using MToolKit.Runtime.ErrorSystem;
 using MToolKit.Runtime.ErrorSystem.Messages;
 using MToolKit.Runtime.Input;
+using MToolKit.Runtime.Input.Contexts;
 using MToolKit.Runtime.Input.Interfaces;
 using MToolKit.Runtime.Input.Prompts;
 using MToolKit.Runtime.Localization;
@@ -226,6 +227,8 @@ namespace MToolKit.Runtime.Installer
     {
       // Unsubscribe from scene events
       SceneManager.sceneLoaded -= OnSceneLoaded;
+      if (InputServiceInstance is IInputActionSource source)
+        InputActionSourceAvailability.Retire(source);
 
       if (DisableSingletonBehavior)
       {
@@ -264,6 +267,7 @@ namespace MToolKit.Runtime.Installer
 
     private static void ReleaseInputOwner(InputService owner)
     {
+      InputActionSourceAvailability.Retire(owner);
       lock (inputOwnerLock)
       {
         if (ReferenceEquals(inputOwner, owner)) inputOwner = null;
@@ -470,6 +474,10 @@ namespace MToolKit.Runtime.Installer
       if (inputActionAsset != null)
       {
         builder.Register<InputService>(Lifetime.Singleton).As<IInputService>().As<IInputActionSource>();
+        builder.Register<IContextualInputCoordinator>(resolver =>
+          new ContextualInputCoordinator(resolver.Resolve<IInputActionSource>()), Lifetime.Singleton);
+        builder.Register<NativeTextFocusViewInstaller>(Lifetime.Singleton)
+          .AsSelf().As<INativeFocusViewInstaller>();
         builder.RegisterInstance(inputActionAsset);
 
         // The root owns this service; child scopes inherit the registration.
@@ -495,6 +503,7 @@ namespace MToolKit.Runtime.Installer
               inputService.Initialize(inputActionAsset);
               inputService.Enable();
               InputServiceInstance = inputService;
+              InputActionSourceAvailability.Publish(inputService);
               log.ForGameObject(gameObject).ForMethod().Verbose("InputService initialized and enabled");
             }
             catch
@@ -542,10 +551,16 @@ namespace MToolKit.Runtime.Installer
         log.ForGameObject(gameObject).ForMethod().Warning("InputActionAsset not assigned in GlobalInstaller, using NullInputService (no-op implementation)");
       }
 
-      builder.Register(resolver => new InputPromptService(
-          GlobalConstantsHelper.Instance?.GlobalConstantsConfig?.InputPrompts,
-          resolver.Resolve<IInputService>() as IInputActionSource,
-          resolver.Resolve<ILocalizationService>()), Lifetime.Singleton)
+      builder.Register(resolver =>
+        {
+          // The optional root rebinder is also used by settings. Observing its
+          // changes keeps prompt projection aligned with the execution asset.
+          resolver.TryResolve(out InputRebinderService rebinder);
+          return new InputPromptService(
+            GlobalConstantsHelper.Instance?.GlobalConstantsConfig?.InputPrompts,
+            resolver.Resolve<IInputService>() as IInputActionSource,
+            resolver.Resolve<ILocalizationService>(), rebinder);
+        }, Lifetime.Singleton)
         .As<IInputPromptService>()
         .As<IInputDevicePromptService>();
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using MToolKit.Runtime.Core.Abstractions;
 using MToolKit.Runtime.Input;
+using MToolKit.Runtime.Input.Contexts;
 using MToolKit.Runtime.Input.Prompts;
 using MToolKit.Runtime.Installer;
 using MToolKit.Runtime.Settings.Ini;
@@ -23,6 +24,12 @@ namespace MToolKit.Runtime.Settings
     [SerializeField]
     private InputBindingMigrationProfile legacyBindingMigrationProfile;
 
+    [SerializeField]
+    private InputContextProfile[] inputContextProfiles = Array.Empty<InputContextProfile>();
+
+    [SerializeField]
+    private InputCoexistenceCatalog inputCoexistenceCatalog;
+
     [ShowInInspector]
     [ReadOnly]
     private SettingsSystem settingsSystem => GetService();
@@ -35,7 +42,7 @@ namespace MToolKit.Runtime.Settings
     /// <summary>
     ///   Optional services for dependency validation.
     /// </summary>
-    public override IEnumerable<Type> OptionalServices => new[] { typeof(IIniService), typeof(IInputActionSource) };
+    public override IEnumerable<Type> OptionalServices => new[] { typeof(IIniService), typeof(IInputActionSource), typeof(InputRebinderService) };
 
     protected override SettingsSystem CreateService(IObjectResolver resolver)
     {
@@ -54,18 +61,50 @@ namespace MToolKit.Runtime.Settings
         log.ForGameObject(gameObject).ForMethod().Verbose("IIniService not available, SettingsSystem will work without INI integration");
       }
 
-      InputRebinderService inputRebinderService = new();
+      resolver.TryResolve(out IInputActionSource inputSource);
+      bool ownsRebinder = !resolver.TryResolve(out InputRebinderService inputRebinderService) || inputRebinderService == null;
+      if (ownsRebinder) inputRebinderService = new InputRebinderService(inputSource);
+      else if (!ReferenceEquals(inputRebinderService.ActionSource, inputSource))
+        throw new InvalidOperationException("The shared rebinder must use the settings execution source.");
+
+      var policies = new List<IDisposable>();
       try
       {
-        SettingsSystem instance = new(inputRebinderService, iniService, executionAsset, migrations);
+        if (inputCoexistenceCatalog != null)
+        {
+          if (inputSource == null)
+            throw new InvalidOperationException("An input execution source is required for the coexistence catalog.");
+          policies.Add(inputRebinderService.RegisterConflictPolicy(
+            new AuthoredInputConflictPolicy(inputSource, inputCoexistenceCatalog)));
+        }
+        if (inputContextProfiles != null)
+          foreach (var profile in inputContextProfiles)
+          {
+            if (profile == null || inputSource == null || !profile.TryResolveAll(inputSource, out var bindings))
+              throw new InvalidOperationException("A settings input profile could not be resolved against the execution source.");
+            foreach (var binding in bindings)
+              if (ContainsAction(executionAsset, binding.Action))
+                policies.Add(inputRebinderService.RegisterBindingPolicy(binding.Action, binding.Policy));
+          }
+        SettingsSystem instance = new(inputRebinderService, iniService, executionAsset, migrations, policies, ownsRebinder);
         log.ForGameObject(gameObject).ForMethod().Verbose("Created SettingsSystem instance with HashCode: {HashCode}", instance.GetHashCode());
         return instance;
       }
       catch
       {
-        inputRebinderService.Dispose();
+        foreach (var policy in policies) policy.Dispose();
+        if (ownsRebinder) inputRebinderService.Dispose();
         throw;
       }
+    }
+
+    private static bool ContainsAction(InputActionAsset asset, InputAction action)
+    {
+      if (asset == null || action == null) return false;
+      foreach (var map in asset.actionMaps)
+        foreach (var candidate in map.actions)
+          if (ReferenceEquals(candidate, action)) return true;
+      return false;
     }
 
     private InputActionAsset ResolveExecutionAsset(IObjectResolver resolver)

@@ -37,7 +37,8 @@ namespace MToolKit.Runtime.Navigation.Views
           sv.SetVisible(false);
       });
 
-      if (subview != null && subviews.Contains(subview) && lastSubview != subview)
+      if (subview != null && subviews.Contains(subview) &&
+          (lastSubview != subview || !subview.gameObject.activeSelf))
       {
         lastSubview = subview;
         lastSubview.SetVisible(true);

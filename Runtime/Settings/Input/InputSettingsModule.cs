@@ -40,13 +40,22 @@ namespace MToolKit.Runtime.Settings.Input
     private readonly IDisposable zoomValidationSubscription;
     private readonly IDisposable bindingSubscription;
     private readonly IReadOnlyList<InputBindingMigrationRule> legacyBindingMigrations;
+    private readonly bool ownsRebinder;
     private InputActionAsset inputActionAsset;
     private bool restoringBindings;
 
     public InputSettingsModule(InputRebinderService rebinderService, ISettingsSystem settingsController = null,
-      InputActionAsset inputActionAsset = null, IReadOnlyList<InputBindingMigrationRule> legacyBindingMigrations = null)
+      InputActionAsset inputActionAsset = null) : this(rebinderService, settingsController, inputActionAsset, null) { }
+
+    public InputSettingsModule(InputRebinderService rebinderService, ISettingsSystem settingsController,
+      InputActionAsset inputActionAsset, IReadOnlyList<InputBindingMigrationRule> legacyBindingMigrations)
+      : this(rebinderService, settingsController, inputActionAsset, legacyBindingMigrations, false) { }
+
+    internal InputSettingsModule(InputRebinderService rebinderService, ISettingsSystem settingsController,
+      InputActionAsset inputActionAsset, IReadOnlyList<InputBindingMigrationRule> legacyBindingMigrations, bool ownsRebinder)
     {
       this.rebinderService = rebinderService ?? throw new ArgumentNullException(nameof(rebinderService));
+      this.ownsRebinder = ownsRebinder;
       this.legacyBindingMigrations = legacyBindingMigrations == null
         ? Array.Empty<InputBindingMigrationRule>()
         : new List<InputBindingMigrationRule>(legacyBindingMigrations).AsReadOnly();
@@ -81,7 +90,7 @@ namespace MToolKit.Runtime.Settings.Input
     /// <summary>
     ///   Get all registered input actions for the settings UI
     /// </summary>
-    public IReadOnlyCollection<InputAction> RegisteredActions => rebinderService.RegisteredActions;
+    public IReadOnlyCollection<InputAction> RegisteredActions => registeredActions.Values;
 
     /// <summary>
     ///   Check if a rebinding operation is currently in progress
@@ -92,7 +101,7 @@ namespace MToolKit.Runtime.Settings.Input
 
     public void RevertToDefaultSettings()
     {
-      rebinderService.CancelRebinding();
+      if (ownsRebinder) rebinderService.CancelRebinding();
       if (!CameraPanSensitivity.IsDefault) CameraPanSensitivity.OnRevertToDefault();
       if (!CameraZoomSensitivity.IsDefault) CameraZoomSensitivity.OnRevertToDefault();
       RestoreBindings(string.Empty);
@@ -102,7 +111,7 @@ namespace MToolKit.Runtime.Settings.Input
 
     public void Apply()
     {
-      rebinderService.CancelRebinding();
+      if (ownsRebinder) rebinderService.CancelRebinding();
       if (CameraPanSensitivity.IsDirty) CameraPanSensitivity.OnApply();
       if (CameraZoomSensitivity.IsDirty) CameraZoomSensitivity.OnApply();
       BindingOverridesJson.Value = CaptureBindings();
@@ -112,7 +121,7 @@ namespace MToolKit.Runtime.Settings.Input
 
     public void Cancel()
     {
-      rebinderService.CancelRebinding();
+      if (ownsRebinder) rebinderService.CancelRebinding();
       CameraPanSensitivity.OnCancel();
       CameraZoomSensitivity.OnCancel();
       RestoreBindings(BindingOverridesJson.LastValue);
@@ -122,7 +131,7 @@ namespace MToolKit.Runtime.Settings.Input
 
     public void OnShutdown()
     {
-      rebinderService.CancelRebinding();
+      if (ownsRebinder) rebinderService.CancelRebinding();
       bindingSubscription.Dispose();
       panValidationSubscription.Dispose();
       zoomValidationSubscription.Dispose();
