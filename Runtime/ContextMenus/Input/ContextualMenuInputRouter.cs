@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Cysharp.Threading.Tasks;
+using MToolKit.Runtime.Input;
 using MToolKit.Runtime.Input.Contexts;
 using MToolKit.Runtime.Input.Prompts;
 using UnityEngine;
@@ -17,6 +18,7 @@ namespace MToolKit.ContextMenus.Input
     private readonly InputCommandId releaseId = new InputCommandId(Guid.NewGuid());
     private readonly InputCommandId cancelId = new InputCommandId(Guid.NewGuid());
     private readonly InputAction point;
+    private readonly List<IDisposable> actionEnablement = new List<IDisposable>();
     private IInputContextLease lease;
     private bool disposed;
 
@@ -99,6 +101,23 @@ namespace MToolKit.ContextMenus.Input
       });
       lease = coordinator.Register(new InputContextSpec(contextOwner ?? target, new InputContextId(Guid.NewGuid()), priority,
         modal, true, claims, parent, directCommands: new[] { release, cancel }));
+      try
+      {
+        // Dedicated action maps may be disabled outside the menu. Acquire enablement after
+        // the context owns input so an initial state check cannot replay gameplay input.
+        if (source is IInputOwnershipSource owner)
+        {
+          var actions = new HashSet<InputAction>();
+          foreach (var binding in bindings)
+            if (actions.Add(binding.Action))
+              actionEnablement.Add(owner.Ownership.AcquireActionEnablement(binding.Action));
+        }
+      }
+      catch
+      {
+        Dispose();
+        throw;
+      }
     }
 
     public IInputContextLease Lease => lease;
@@ -167,7 +186,13 @@ namespace MToolKit.ContextMenus.Input
       disposed = true;
       var current = lease;
       lease = null;
-      current?.Dispose();
+      try { current?.Dispose(); }
+      finally
+      {
+        for (int i = actionEnablement.Count - 1; i >= 0; i--)
+          actionEnablement[i].Dispose();
+        actionEnablement.Clear();
+      }
     }
   }
 }

@@ -46,6 +46,35 @@ namespace MToolKit.Tests.Editor.ContextMenus
   public sealed class ContextualMenuInputRouterTests
   {
     [Test]
+    public void DedicatedMenuActionsAreEnabledOnlyWhileAnOwnerNeedsThem()
+    {
+      using (var fixture = new Fixture(useDedicatedMenuMap: true))
+      {
+        var submit = fixture.RuntimeSubmit;
+        Assert.That(submit.enabled, Is.False, "InputService does not enable the dedicated Menu map at startup.");
+        var target = new Target();
+        using (fixture.Open(target))
+        {
+          Assert.That(submit.enabled, Is.True, "The contextual menu must enable its scoped action.");
+          fixture.Press(Key.Enter);
+          Assert.That(target.Confirms, Is.EqualTo(1));
+          Assert.That(fixture.GameplayInvocations, Is.Zero);
+          using (fixture.Open(new Target(), 200))
+            Assert.That(submit.enabled, Is.True);
+          Assert.That(submit.enabled, Is.True, "Closing a second menu cannot disable an action still in use.");
+        }
+        Assert.That(submit.enabled, Is.False);
+
+        using (fixture.Source.Ownership.AcquireActionEnablement(submit))
+        {
+          fixture.Open(target).Dispose();
+          Assert.That(submit.enabled, Is.True, "The menu must respect independent enablement owners.");
+        }
+        Assert.That(submit.enabled, Is.False);
+      }
+    }
+
+    [Test]
     public void AuthoredRolesDispatchOnceAndBlockGameplayWhileModal()
     {
       using (var fixture = new Fixture())
@@ -533,7 +562,7 @@ namespace MToolKit.Tests.Editor.ContextMenus
       public InputActionMap GameplayMap => Source.RuntimeActions.FindActionMap("Gameplay");
       public int GameplayInvocations;
 
-      public Fixture()
+      public Fixture(bool useDedicatedMenuMap = false)
       {
         oldMode = settings.updateMode;
         oldBackground = settings.backgroundBehavior;
@@ -554,7 +583,10 @@ namespace MToolKit.Tests.Editor.ContextMenus
         mouse = InputSystem.AddDevice<Mouse>();
         asset = ScriptableObject.CreateInstance<InputActionAsset>();
         var ui = asset.AddActionMap("UI");
-        AuthoredSubmit = ui.AddAction("Submit", InputActionType.Button, "<Keyboard>/enter");
+        authoredOpen = asset.AddActionMap("Opening").AddAction("Open", InputActionType.Button, "<Keyboard>/h");
+        authoredOpen.AddBinding("<Mouse>/rightButton");
+        var menu = useDedicatedMenuMap ? asset.AddActionMap("Menu") : ui;
+        AuthoredSubmit = menu.AddAction("Submit", InputActionType.Button, "<Keyboard>/enter");
         var pointerSubmit = ui.AddAction("Click", InputActionType.Button, "<Touchscreen>/primaryTouch/press");
         pointerSubmit.AddBinding("<Mouse>/leftButton");
         var back = ui.AddAction("Back", InputActionType.Button, "<Keyboard>/escape");
@@ -567,8 +599,6 @@ namespace MToolKit.Tests.Editor.ContextMenus
         navigate.AddBinding("<Gamepad>/dpad");
         var point = ui.AddAction("Point", InputActionType.PassThrough, "<Touchscreen>/primaryTouch/position", expectedControlLayout: "Vector2");
         point.AddBinding("<Mouse>/position");
-        authoredOpen = asset.AddActionMap("Opening").AddAction("Open", InputActionType.Button, "<Keyboard>/h");
-        authoredOpen.AddBinding("<Mouse>/rightButton");
         var gameplay = asset.AddActionMap("Gameplay");
         gameplay.AddAction("Fire", InputActionType.Button, "<Keyboard>/enter");
         activation = ScriptableObject.CreateInstance<InputPressActivation>();

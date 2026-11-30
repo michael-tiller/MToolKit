@@ -63,6 +63,8 @@ not a roadmap milestone.
 
 ### Fixed
 
+- Enable contextual menu actions from dedicated input maps through shared ownership leases. Restore their prior enablement when the last menu closes and verify that held controller navigation stays fenced until neutral. (v1.27.1)
+
 - Keep gallery PlayMode layout and media regression coverage valid in Unity batch mode. (v1.25.15)
 
 - Route licensed menu CI Unity stages through the pinned consumer's Captain Editor queue. (v1.25.14)

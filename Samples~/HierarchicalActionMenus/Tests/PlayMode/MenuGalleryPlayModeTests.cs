@@ -523,9 +523,14 @@ namespace MToolKit.ContextMenus.Samples.Tests
       Assert.That(EventSystem.current.currentSelectedGameObject, Is.SameAs(priorControl.gameObject),
         "Closing the menu did not restore previous focus; Closed callback=" + focusAtClose
         + ", native move=" + gallery.InputModule.move.action.ReadValue<Vector2>());
-      Assert.That(EventSystem.current.sendNavigationEvents, Is.EqualTo(priorNativeNavigation), "Closing the menu retained native-navigation ownership");
-      EventSystem.current.SetSelectedGameObject(null); // Return focus to gameplay before testing its restored Submit binding.
+      Assert.That(EventSystem.current.sendNavigationEvents, Is.False,
+        "The stick that selected the menu action must stay fenced from native navigation until neutral.");
       yield return Neutral();
+      yield return WaitFor(() => EventSystem.current.sendNavigationEvents == priorNativeNavigation,
+        "Native navigation did not restore after the select stick returned to neutral");
+      Assert.That(EventSystem.current.currentSelectedGameObject, Is.SameAs(priorControl.gameObject),
+        "The held selection stick must not move the restored focus.");
+      EventSystem.current.SetSelectedGameObject(null); // Return focus to gameplay before testing its restored Submit binding.
       yield return Tap(GamepadButton.South);
       Assert.That(gallery.State.GameplayFireEvents, Is.EqualTo(1), "Prior gameplay Fire state was not restored");
       yield return Stick(Vector2.up);
