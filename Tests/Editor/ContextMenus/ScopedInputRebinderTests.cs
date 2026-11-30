@@ -106,6 +106,43 @@ namespace MToolKit.Tests.Editor.ContextMenus
     }
 
     [Test]
+    public void Retiring_action_registration_does_not_cancel_an_independently_owned_capture()
+    {
+      var action = Action();
+      var registration = Scoped.RegisterScopedAction(action);
+      Assert.That(rebinder.TryStartScopedRebinding(new InputRebindingOwner(), action, 0, out var capture), Is.True);
+      try
+      {
+        registration.Dispose();
+        Assert.That(capture.IsActive, Is.True, "An action registration must not cancel a different owner's capture.");
+        Assert.That(rebinder.IsRebinding, Is.True);
+        Assert.That(rebinder.RegisteredActions, Does.Contain(action), "An active capture retains its own action registration.");
+      }
+      finally
+      {
+        capture.Dispose();
+        registration.Dispose();
+      }
+      Assert.That(rebinder.IsRebinding, Is.False);
+      Assert.That(rebinder.RegisteredActions, Is.Empty);
+    }
+
+    [Test]
+    public void Owner_bound_capture_retires_its_implicit_action_registration()
+    {
+      var action = Action();
+      Assert.That(rebinder.RegisteredActions, Is.Empty);
+      Assert.That(rebinder.TryStartScopedRebinding(new InputRebindingOwner(), action, 0, out var capture), Is.True);
+      try
+      {
+        Assert.That(rebinder.RegisteredActions, Does.Contain(action));
+        Assert.That(capture.IsActive, Is.True);
+      }
+      finally { capture.Dispose(); }
+      Assert.That(rebinder.RegisteredActions, Is.Empty, "An owner's finished capture must not leave a permanent action registration.");
+    }
+
+    [Test]
     public void Starting_and_canceling_rebind_does_not_promote_a_scoped_action_to_permanent()
     {
       var action = Action();

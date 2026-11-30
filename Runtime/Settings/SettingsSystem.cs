@@ -37,6 +37,8 @@ namespace MToolKit.Runtime.Settings
     private static ILogger log => logLazy.Value ?? Logger.None;
 
     private readonly IIniService iniService;
+    private readonly InputRebinderService ownedInputRebinder;
+    private readonly IReadOnlyList<IDisposable> inputPolicyLeases;
     private readonly CancellationTokenSource lifetime = new();
     private readonly SemaphoreSlim settingsPersistenceGate = new(1, 1);
     private readonly InputAction recoverUiScaleAction;
@@ -46,9 +48,24 @@ namespace MToolKit.Runtime.Settings
 
     public SettingsSystem(InputRebinderService inputRebinderService, IIniService iniService = null,
       InputActionAsset inputActionAsset = null)
+      : this(inputRebinderService, iniService, inputActionAsset, null)
+    {
+    }
+
+    public SettingsSystem(InputRebinderService inputRebinderService, IIniService iniService,
+      InputActionAsset inputActionAsset, IReadOnlyList<InputBindingMigrationRule> legacyBindingMigrations)
+      : this(inputRebinderService, iniService, inputActionAsset, legacyBindingMigrations, null, false)
+    {
+    }
+
+    internal SettingsSystem(InputRebinderService inputRebinderService, IIniService iniService,
+      InputActionAsset inputActionAsset, IReadOnlyList<InputBindingMigrationRule> legacyBindingMigrations,
+      IReadOnlyList<IDisposable> policyLeases, bool ownsRebinder)
     {
       this.iniService = iniService;
-      InitializeModules(inputRebinderService, inputActionAsset);
+      ownedInputRebinder = ownsRebinder ? inputRebinderService : null;
+      inputPolicyLeases = policyLeases ?? Array.Empty<IDisposable>();
+      InitializeModules(inputRebinderService, inputActionAsset, legacyBindingMigrations, ownsRebinder);
       recoverUiScaleAction = new InputAction("Recover UI Scale", InputActionType.Button);
       recoverUiScaleAction.AddCompositeBinding("ButtonWithTwoModifiers")
         .With("Modifier1", "<Keyboard>/ctrl")
@@ -255,13 +272,14 @@ namespace MToolKit.Runtime.Settings
       finally { settingsPersistenceGate.Release(); }
     }
 
-    private void InitializeModules(InputRebinderService inputRebinderService, InputActionAsset inputActionAsset)
+    private void InitializeModules(InputRebinderService inputRebinderService, InputActionAsset inputActionAsset,
+      IReadOnlyList<InputBindingMigrationRule> legacyBindingMigrations, bool ownsRebinder)
     {
       log.ForMethod().Verbose("Initializing settings modules");
       AudioSettings = new AudioSettingsModule(this);
       GraphicsSettings = new GraphicsSettingsModule(this);
       GameSettings = new GameSettingsModule(this);
-      InputSettings = new InputSettingsModule(inputRebinderService, this, inputActionAsset);
+      InputSettings = new InputSettingsModule(inputRebinderService, this, inputActionAsset, legacyBindingMigrations, ownsRebinder);
     }
 
     private void ShutdownModules()
@@ -519,8 +537,19 @@ namespace MToolKit.Runtime.Settings
       lifetime.Dispose();
       pendingIniSnapshot = null;
       log.ForMethod().Information("Disposing SettingsSystem");
-      ShutdownModules();
-      IsDirty.Dispose();
+      try { ShutdownModules(); }
+      finally
+      {
+        try
+        {
+          foreach (var lease in inputPolicyLeases) lease.Dispose();
+        }
+        finally
+        {
+          ownedInputRebinder?.Dispose();
+          IsDirty.Dispose();
+        }
+      }
     }
   }
 }

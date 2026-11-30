@@ -46,7 +46,7 @@ namespace MToolKit.Runtime.Input.Prompts
           candidate = new ResolvedInputBinding
           {
             Action = action, BindingIndex = index,
-            Controls = new[] { Control(binding.effectivePath, FindDevice(action, binding.effectivePath, context.Device)) }
+            Controls = new[] { Control(binding.effectivePath, FindDevice(action, binding.effectivePath, context.Device), bindingIndex: index) }
           };
         else continue;
         if (!candidate.IsBound) continue;
@@ -95,7 +95,7 @@ namespace MToolKit.Runtime.Input.Prompts
         // A prompt uses the first eligible authored alternative for each role.
         // Skip masked/unbound parts before reserving their representative slot.
         if (!roles.Add(binding.name ?? string.Empty)) continue;
-        controls.Add(Control(binding.effectivePath, FindDevice(action, binding.effectivePath, context.Device), binding.name));
+        controls.Add(Control(binding.effectivePath, FindDevice(action, binding.effectivePath, context.Device), binding.name, part));
       }
       string composite = CompositeType(root.effectivePath);
       bool oneModifier = composite.Equals("OneModifier", StringComparison.OrdinalIgnoreCase)
@@ -201,7 +201,7 @@ namespace MToolKit.Runtime.Input.Prompts
     internal static bool IsKeyboardOrMouse(string layout) => InputGlyphCatalog.IsLayout(layout, "Keyboard")
       || InputGlyphCatalog.IsLayout(layout, "Mouse");
 
-    internal static InputPromptControl Control(string path, InputDevice device = null, string partName = null)
+    internal static InputPromptControl Control(string path, InputDevice device = null, string partName = null, int bindingIndex = -1)
     {
       string layout = InputControlPath.TryGetDeviceLayout(path) ?? string.Empty;
       int slash = path.IndexOf('/');
@@ -228,7 +228,7 @@ namespace MToolKit.Runtime.Input.Prompts
           character = displayName;
         else character = PrintableCharacter(controlPath);
       }
-      return new InputPromptControl(layout, controlPath, displayName, character, partName);
+      return new InputPromptControl(layout, controlPath, displayName, character, partName, bindingIndex);
     }
 
     internal static bool IsMainPrintableKey(string path) => !string.IsNullOrEmpty(PrintableCharacter(path));

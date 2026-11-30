@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using MToolKit.Runtime.Input.Contexts;
 using MToolKit.Runtime.Input.Interfaces;
 using MToolKit.Runtime.Input.Prompts;
 using R3;
@@ -40,9 +41,172 @@ namespace MToolKit.Runtime.Input
     [ShowInInspector]
     [ReadOnly]
     private bool isRebinding;
+    private bool disposed;
+    private CaptureGeneration activeCapture;
 
     private List<(InputAction action, bool enabled)> capturedActionStates;
-    private bool disposed;
+    private readonly IInputActionSource actionSource;
+    private readonly IInputBindingConflictPolicy conflictPolicy;
+    private readonly List<ConflictPolicyLease> conflictPolicies = new();
+    private int conflictPolicyGeneration;
+    private readonly InputOwnershipService ownership;
+    private IDisposable captureLease;
+    private readonly Dictionary<InputAction, List<BindingPolicyLease>> bindingPolicies = new();
+    private List<StagedCompositeBinding> compositeDraft;
+
+    public InputRebinderService() : this(null) { }
+
+    public InputRebinderService(IInputActionSource source) : this(source, null) { }
+
+    /// <summary>Use an explicit coexistence policy when checking binding conflicts.</summary>
+    public InputRebinderService(IInputActionSource source, IInputBindingConflictPolicy conflictPolicy)
+    {
+      actionSource = source;
+      this.conflictPolicy = conflictPolicy;
+      ownership = (source as IInputOwnershipSource)?.Ownership;
+    }
+
+    private sealed class CaptureGeneration : IInputRebindingCapture
+    {
+      private InputRebinderService service;
+      internal readonly InputRebindingOwner Owner;
+      internal CaptureGeneration(InputRebinderService service, InputRebindingOwner owner,
+        InputAction action, ActionRegistration retainedRegistration)
+      { this.service = service; Owner = owner; Action = action; RetainedRegistration = retainedRegistration; }
+      internal InputAction Action { get; }
+      internal ActionRegistration RetainedRegistration { get; }
+      public bool IsActive => service != null;
+      public bool? Result { get; private set; }
+      public event Action<bool> Completed;
+      public void Dispose()
+      {
+        var current = service;
+        if (current != null) current.CancelCapture(this);
+      }
+      internal void Finish(bool result)
+      {
+        if (service == null) return;
+        service = null;
+        Result = result;
+        var callback = Completed;
+        Completed = null;
+        callback?.Invoke(result);
+      }
+    }
+
+    private void CancelCapture(CaptureGeneration capture)
+    {
+      if (ReferenceEquals(activeCapture, capture)) currentRebindingOperation?.Cancel();
+    }
+
+    /// <summary>Begin one owner-bound capture; disposing its handle cancels only that generation.</summary>
+    public bool TryStartScopedRebinding(InputRebindingOwner owner, InputAction action, int bindingIndex,
+      out IInputRebindingCapture capture, string[] excludeControls = null, InputRebindOrigin origin = InputRebindOrigin.Player)
+    {
+      if (owner == null) throw new ArgumentNullException(nameof(owner));
+      bool started = StartCapture(owner, action, bindingIndex, origin, excludeControls, true, out var generation);
+      capture = generation;
+      return started;
+    }
+    /// <summary>The execution source used to resolve authored action references, when supplied.</summary>
+    public IInputActionSource ActionSource => actionSource;
+
+    /// <summary>Contributes a coexistence policy until the returned lease is disposed.</summary>
+    /// <remarks>All active policies must agree that actions are exclusive before a conflict is exempted.</remarks>
+    public IDisposable RegisterConflictPolicy(IInputBindingConflictPolicy policy)
+    {
+      if (disposed) throw new ObjectDisposedException(nameof(InputRebinderService));
+      if (policy == null) throw new ArgumentNullException(nameof(policy));
+      var lease = new ConflictPolicyLease(this, policy);
+      conflictPolicies.Add(lease);
+      conflictPolicyGeneration++;
+      return lease;
+    }
+
+    private sealed class ConflictPolicyLease : IDisposable
+    {
+      private InputRebinderService owner;
+      internal ConflictPolicyLease(InputRebinderService owner, IInputBindingConflictPolicy policy)
+      { this.owner = owner; Policy = policy; }
+      internal IInputBindingConflictPolicy Policy { get; }
+      internal bool IsActive => owner != null;
+      internal void Retire() => owner = null;
+      public void Dispose()
+      {
+        var service = owner;
+        if (service == null) return;
+        owner = null;
+        service.conflictPolicies.Remove(this);
+        service.conflictPolicyGeneration++;
+      }
+    }
+
+    private bool ActionsAreExclusivelyOwned(InputAction first, InputAction second)
+    {
+      int generation = conflictPolicyGeneration;
+      bool hasPolicy = conflictPolicy != null;
+      if (hasPolicy && conflictPolicy.CanCoexist(first, second)) return false;
+      var leases = conflictPolicies.ToArray();
+      foreach (var lease in leases)
+      {
+        if (!lease.IsActive || lease.Policy.CanCoexist(first, second)) return false;
+        hasPolicy = true;
+      }
+      // A policy changing during evaluation cannot establish a stable exemption.
+      return hasPolicy && generation == conflictPolicyGeneration;
+    }
+
+    /// <summary>Apply an authored binding policy for the returned owner's lifetime.</summary>
+    public IDisposable RegisterBindingPolicy(InputAction action, InputBindingPolicy policy)
+    {
+      action = actionSource?.ResolveRuntimeAction(action) ?? action;
+      if (action == null) throw new ArgumentNullException(nameof(action));
+      if (!bindingPolicies.TryGetValue(action, out var policies))
+      {
+        policies = new List<BindingPolicyLease>();
+        bindingPolicies.Add(action, policies);
+      }
+      var lease = new BindingPolicyLease(this, action, policy);
+      policies.Add(lease);
+      return lease;
+    }
+
+    private bool MayRebind(InputAction action, InputRebindOrigin origin)
+    {
+      if (origin != InputRebindOrigin.Player && origin != InputRebindOrigin.Internal) return false;
+      if (!bindingPolicies.TryGetValue(action, out var policies)) return true;
+      foreach (var lease in policies)
+        if (!lease.Policy.InternallyBindable || (origin == InputRebindOrigin.Player && !lease.Policy.PlayerMayRebind))
+          return false;
+      return true;
+    }
+
+    private sealed class BindingPolicyLease : IDisposable
+    {
+      private InputRebinderService owner;
+      private readonly InputAction action;
+      internal BindingPolicyLease(InputRebinderService owner, InputAction action, InputBindingPolicy policy)
+      { this.owner = owner; this.action = action; Policy = policy; }
+      internal InputBindingPolicy Policy { get; }
+      public void Dispose()
+      {
+        var service = owner;
+        if (service == null) return;
+        owner = null;
+        if (!service.bindingPolicies.TryGetValue(action, out var policies)) return;
+        policies.Remove(this);
+        if (policies.Count == 0) service.bindingPolicies.Remove(action);
+      }
+    }
+
+    private readonly struct StagedCompositeBinding
+    {
+      internal StagedCompositeBinding(int index, Guid id, string path)
+      { Index = index; Id = id; Path = path; }
+      internal int Index { get; }
+      internal Guid Id { get; }
+      internal string Path { get; }
+    }
 
     [ShowInInspector]
     [ReadOnly]
@@ -55,6 +219,7 @@ namespace MToolKit.Runtime.Input
     public void RegisterAction(InputAction action)
     {
       ThrowIfDisposed();
+      action = actionSource?.ResolveRuntimeAction(action) ?? action;
       if (action == null)
       {
         log.ForMethod().Error("Cannot register null input action");
@@ -68,6 +233,7 @@ namespace MToolKit.Runtime.Input
     public IDisposable RegisterScopedAction(InputAction action)
     {
       ThrowIfDisposed();
+      action = actionSource?.ResolveRuntimeAction(action) ?? action;
       if (action == null) throw new ArgumentNullException(nameof(action));
       var registration = GetOrCreateRegistration(action);
       registration.Scopes++;
@@ -88,7 +254,7 @@ namespace MToolKit.Runtime.Input
       if (disposed || !registeredActions.TryGetValue(action, out var current)
         || !ReferenceEquals(current, registration)) return;
       registration.Scopes--;
-      if (registration.Permanent || registration.Scopes > 0) return;
+      if (registration.Permanent || registration.Scopes > 0 || registration.Captures > 0) return;
 
       var operation = currentRebindingOperation;
       try
@@ -99,10 +265,11 @@ namespace MToolKit.Runtime.Input
       finally
       {
         if (operation != null && ReferenceEquals(currentRebindingOperation, operation)
-          && ReferenceEquals(operation.action, action)) CleanupRebindingOperation();
+          && ReferenceEquals(operation.action, action)) CleanupRebindingOperation(false);
         // A cancellation callback may have acquired a new scope or made this registration permanent.
         if (registeredActions.TryGetValue(action, out current) && ReferenceEquals(current, registration)
-          && !registration.Permanent && registration.Scopes == 0) registeredActions.Remove(action);
+          && !registration.Permanent && registration.Scopes == 0 && registration.Captures == 0)
+          registeredActions.Remove(action);
       }
     }
 
@@ -115,8 +282,18 @@ namespace MToolKit.Runtime.Input
     /// <param name="excludeControls">Controls to exclude from rebinding (e.g., "Mouse" to exclude mouse movement)</param>
     /// <returns>True if rebinding was started successfully</returns>
     public bool StartInteractiveRebinding(InputAction action, int bindingIndex, string[] excludeControls = null)
+      => StartInteractiveRebinding(action, bindingIndex, InputRebindOrigin.Player, excludeControls);
+
+    /// <summary>Start a player or internal capture, subject to every active authored policy.</summary>
+    public bool StartInteractiveRebinding(InputAction action, int bindingIndex, InputRebindOrigin origin, string[] excludeControls = null)
+      => StartCapture(new InputRebindingOwner(), action, bindingIndex, origin, excludeControls, false, out _);
+
+    private bool StartCapture(InputRebindingOwner owner, InputAction action, int bindingIndex, InputRebindOrigin origin,
+      string[] excludeControls, bool retainRegistration, out CaptureGeneration generation)
     {
+      generation = null;
       ThrowIfDisposed();
+      action = actionSource?.ResolveRuntimeAction(action) ?? action;
       if (action == null)
       {
         log.ForMethod().Error("Cannot start interactive rebinding: action is null");
@@ -129,29 +306,44 @@ namespace MToolKit.Runtime.Input
         return false;
       }
 
-      if (isRebinding)
+      if (!MayRebind(action, origin)) return false;
+
+      if (isRebinding || activeCapture != null)
       {
         log.ForMethod().Warning("Cannot start rebinding: another rebinding operation is already in progress");
         return false;
       }
 
-      // Register the action if not already registered
-      if (!registeredActions.ContainsKey(action)) RegisterAction(action);
+      // Owner-bound captures retain a transient claim; only the legacy API
+      // implicitly registers an otherwise unknown action permanently.
+      if (!registeredActions.ContainsKey(action))
+      {
+        if (retainRegistration) GetOrCreateRegistration(action);
+        else RegisterAction(action);
+      }
 
-      // Cancel any existing rebinding operation
-      currentRebindingOperation?.Cancel();
-      currentRebindingOperation?.Dispose();
-
+      var registration = retainRegistration ? registeredActions[action] : null;
+      var current = new CaptureGeneration(this, owner, action, registration);
+      if (registration != null) registration.Captures++;
+      generation = current;
+      activeCapture = current;
       try
       {
         InputBinding binding = action.bindings[bindingIndex];
-        if (binding.isComposite)
-          return StartCompositeRebinding(action, bindingIndex, excludeControls);
-        return StartSingleBindingRebinding(action, bindingIndex, excludeControls);
+        bool started = binding.isComposite
+          ? StartCompositeRebinding(action, bindingIndex, excludeControls)
+          : StartSingleBindingRebinding(action, bindingIndex, excludeControls);
+        if (!started)
+        {
+          CleanupRebindingOperation(false);
+          generation = null;
+        }
+        return started;
       }
       catch
       {
-        CleanupRebindingOperation();
+        if (ReferenceEquals(activeCapture, current)) CleanupRebindingOperation(false);
+        generation = null;
         throw;
       }
     }
@@ -170,7 +362,7 @@ namespace MToolKit.Runtime.Input
         {
           if (!ReferenceEquals(currentRebindingOperation, operation)) return;
           log.ForMethod().Information("Rebinding cancelled for {ActionName} binding {BindingIndex}", action.name, bindingIndex);
-          CleanupRebindingOperation();
+          CleanupRebindingOperation(false);
           OnRebindingCompleted.OnNext((action, bindingIndex, false));
         })
         .OnComplete(operation =>
@@ -186,16 +378,15 @@ namespace MToolKit.Runtime.Input
             log.ForMethod().Warning("Binding conflict detected for {ActionName} binding {BindingIndex} with path {NewPath}",
               action.name, bindingIndex, newPath);
             action.ApplyBindingOverride(bindingIndex, previousBinding);
-            CleanupRebindingOperation();
+            CleanupRebindingOperation(false);
             OnRebindingCompleted.OnNext((action, bindingIndex, false));
           }
           else
           {
             log.ForMethod().Information("Rebinding completed for {ActionName} binding {BindingIndex} to {NewPath}",
               action.name, bindingIndex, newPath);
+            CleanupRebindingOperation(true);
             OnBindingChanged.OnNext((action, bindingIndex, newPath));
-            if (!ReferenceEquals(currentRebindingOperation, operation)) return;
-            CleanupRebindingOperation();
             OnRebindingCompleted.OnNext((action, bindingIndex, true));
           }
         });
@@ -229,6 +420,7 @@ namespace MToolKit.Runtime.Input
         return false;
       }
 
+      compositeDraft = new List<StagedCompositeBinding>();
       // Start rebinding the first part
       return StartCompositePartRebinding(action, firstPartIndex, excludeControls);
     }
@@ -239,39 +431,40 @@ namespace MToolKit.Runtime.Input
     private bool StartCompositePartRebinding(InputAction action, int partIndex, string[] excludeControls)
     {
       CaptureAndDisableActions(action);
-      InputBinding previousBinding = action.bindings[partIndex];
+      string selectedPath = null;
+      Guid bindingId = action.bindings[partIndex].id;
 
       // Configure the rebinding operation for this part
       currentRebindingOperation = action.PerformInteractiveRebinding(partIndex)
+        .OnApplyBinding((_, path) => selectedPath = path)
         .OnCancel(operation =>
         {
           if (!ReferenceEquals(currentRebindingOperation, operation)) return;
           log.ForMethod().Information("Composite rebinding cancelled for {ActionName} part {PartIndex}", action.name, partIndex);
-          CleanupRebindingOperation();
+          CleanupRebindingOperation(false);
           OnRebindingCompleted.OnNext((action, partIndex, false));
         })
         .OnComplete(operation =>
         {
           if (!ReferenceEquals(currentRebindingOperation, operation)) return;
-          string newPath = operation.action.bindings[partIndex].effectivePath;
+          string newPath = selectedPath;
 
           // Check for conflicts
-          bool conflict = CheckBindingConflict(action, partIndex, newPath);
+          bool conflict = string.IsNullOrEmpty(newPath) || partIndex >= action.bindings.Count ||
+              action.bindings[partIndex].id != bindingId || CheckBindingConflict(action, partIndex, newPath);
           if (!ReferenceEquals(currentRebindingOperation, operation)) return;
           if (conflict)
           {
             log.ForMethod().Warning("Binding conflict detected for {ActionName} part {PartIndex} with path {NewPath}",
               action.name, partIndex, newPath);
-            action.ApplyBindingOverride(partIndex, previousBinding);
-            CleanupRebindingOperation();
+            CleanupRebindingOperation(false);
             OnRebindingCompleted.OnNext((action, partIndex, false));
             return;
           }
 
           log.ForMethod().Information("Composite part rebinding completed for {ActionName} part {PartIndex} to {NewPath}",
             action.name, partIndex, newPath);
-          OnBindingChanged.OnNext((action, partIndex, newPath));
-          if (!ReferenceEquals(currentRebindingOperation, operation)) return;
+          compositeDraft.Add(new StagedCompositeBinding(partIndex, bindingId, newPath));
 
           // Check if there are more parts to rebind
           int nextPartIndex = partIndex + 1;
@@ -283,8 +476,51 @@ namespace MToolKit.Runtime.Input
           }
           else
           {
-            // All parts are done
-            CleanupRebindingOperation();
+            // Commit all parts before publishing any change to the settings store or prompts.
+            var completed = compositeDraft.ToArray();
+            var previous = new InputBinding[completed.Length];
+            int attempted = 0;
+            try
+            {
+              for (int i = 0; i < completed.Length; i++)
+              {
+                var staged = completed[i];
+                if (staged.Index >= action.bindings.Count || action.bindings[staged.Index].id != staged.Id)
+                  throw new InvalidOperationException("Composite bindings changed during capture.");
+                previous[i] = action.bindings[staged.Index];
+              }
+              for (int i = 0; i < completed.Length; i++)
+              {
+                attempted = i + 1;
+                action.ApplyBindingOverride(completed[i].Index, new InputBinding
+                {
+                  overridePath = completed[i].Path,
+                  overrideInteractions = previous[i].overrideInteractions,
+                  overrideProcessors = previous[i].overrideProcessors
+                });
+              }
+            }
+            catch
+            {
+              for (int i = 0; i < attempted; i++)
+              {
+                var staged = completed[i];
+                if (staged.Index >= action.bindings.Count || action.bindings[staged.Index].id != staged.Id) continue;
+                var prior = previous[i];
+                if (!prior.hasOverrides) action.RemoveBindingOverride(staged.Index);
+                else action.ApplyBindingOverride(staged.Index, new InputBinding
+                {
+                  overridePath = prior.overridePath,
+                  overrideInteractions = prior.overrideInteractions,
+                  overrideProcessors = prior.overrideProcessors
+                });
+              }
+              CleanupRebindingOperation(false);
+              throw;
+            }
+            CleanupRebindingOperation(true);
+            foreach (var staged in completed)
+              OnBindingChanged.OnNext((action, staged.Index, action.bindings[staged.Index].effectivePath));
             OnRebindingCompleted.OnNext((action, partIndex, true));
           }
         });
@@ -325,7 +561,12 @@ namespace MToolKit.Runtime.Input
     /// <param name="action">The action to reset</param>
     /// <param name="bindingIndex">The binding index to reset</param>
     public void RemoveBindingOverride(InputAction action, int bindingIndex)
+      => RemoveBindingOverride(action, bindingIndex, InputRebindOrigin.Player);
+
+    /// <summary>Remove an override when the specified origin is permitted.</summary>
+    public void RemoveBindingOverride(InputAction action, int bindingIndex, InputRebindOrigin origin)
     {
+      action = actionSource?.ResolveRuntimeAction(action) ?? action;
       if (action == null)
       {
         log.ForMethod().Error("Cannot remove binding override: action is null");
@@ -337,6 +578,8 @@ namespace MToolKit.Runtime.Input
         log.ForMethod().Error("Invalid binding index {BindingIndex} for action {ActionName}", bindingIndex, action.name);
         return;
       }
+
+      if (!MayRebind(action, origin)) return;
 
       action.RemoveBindingOverride(bindingIndex);
 
@@ -351,12 +594,19 @@ namespace MToolKit.Runtime.Input
     /// </summary>
     /// <param name="action">The action to reset</param>
     public void ResetActionBindings(InputAction action)
+      => ResetActionBindings(action, InputRebindOrigin.Player);
+
+    /// <summary>Reset an action when the specified origin is permitted.</summary>
+    public void ResetActionBindings(InputAction action, InputRebindOrigin origin)
     {
+      action = actionSource?.ResolveRuntimeAction(action) ?? action;
       if (action == null)
       {
         log.ForMethod().Error("Cannot reset bindings: action is null");
         return;
       }
+
+      if (!MayRebind(action, origin)) return;
 
       // Simply remove all overrides - Unity will fall back to original bindings
       action.RemoveAllBindingOverrides();
@@ -370,10 +620,14 @@ namespace MToolKit.Runtime.Input
     ///   Reset all registered actions to their original bindings
     /// </summary>
     public void ResetAllBindings()
+      => ResetAllBindings(InputRebindOrigin.Player);
+
+    /// <summary>Reset eligible registered actions for the specified origin.</summary>
+    public void ResetAllBindings(InputRebindOrigin origin)
     {
       var actions = new List<InputAction>(registeredActions.Keys);
       foreach (InputAction action in actions)
-        if (registeredActions.ContainsKey(action)) ResetActionBindings(action);
+        if (registeredActions.ContainsKey(action)) ResetActionBindings(action, origin);
 
       log.ForMethod().Information("Reset all action bindings");
     }
@@ -387,17 +641,19 @@ namespace MToolKit.Runtime.Input
     /// <returns>True if there's a conflict</returns>
     public bool CheckBindingConflict(InputAction action, int bindingIndex, string newBindingPath)
     {
-      if (string.IsNullOrEmpty(newBindingPath))
+      action = actionSource?.ResolveRuntimeAction(action) ?? action;
+      if (action == null || string.IsNullOrEmpty(newBindingPath))
         return false;
 
       foreach (InputAction registeredAction in registeredActions.Keys)
       {
-        if (registeredAction == action || registeredAction.actionMap != action.actionMap) continue;
+        if (ReferenceEquals(registeredAction, action) ||
+            ActionsAreExclusivelyOwned(action, registeredAction)) continue;
 
         for (int i = 0; i < registeredAction.bindings.Count; i++)
         {
           InputBinding binding = registeredAction.bindings[i];
-          if (binding.effectivePath == newBindingPath)
+          if (!binding.isComposite && string.Equals(binding.effectivePath, newBindingPath, StringComparison.OrdinalIgnoreCase))
           {
             string conflictMessage = $"Binding conflict: {newBindingPath} is already used by {registeredAction.name}";
             OnBindingConflictDetected.OnNext(conflictMessage);
@@ -411,21 +667,34 @@ namespace MToolKit.Runtime.Input
     }
 
     /// <summary>
-    ///   Resolve a binding conflict by removing the conflicting binding from another action
+    ///   Resolve a binding conflict by explicitly unbinding the conflicting slot.
     /// </summary>
     /// <param name="conflictingAction">The action that has the conflicting binding</param>
     /// <param name="conflictingBindingIndex">The binding index that conflicts</param>
     /// <returns>True if the conflict was resolved</returns>
     public bool ResolveBindingConflict(InputAction conflictingAction, int conflictingBindingIndex)
+      => ResolveBindingConflict(conflictingAction, conflictingBindingIndex, InputRebindOrigin.Player);
+
+    /// <summary>Resolve a conflict only when the specified origin is permitted to edit it.</summary>
+    public bool ResolveBindingConflict(InputAction conflictingAction, int conflictingBindingIndex, InputRebindOrigin origin)
     {
+      conflictingAction = actionSource?.ResolveRuntimeAction(conflictingAction) ?? conflictingAction;
       if (conflictingAction == null || conflictingBindingIndex < 0 || conflictingBindingIndex >= conflictingAction.bindings.Count)
       {
         log.ForMethod().Error("Invalid parameters for conflict resolution");
         return false;
       }
 
+      if (!MayRebind(conflictingAction, origin)) return false;
+
       string bindingPath = conflictingAction.bindings[conflictingBindingIndex].effectivePath;
-      conflictingAction.RemoveBindingOverride(conflictingBindingIndex);
+      InputBinding previous = conflictingAction.bindings[conflictingBindingIndex];
+      conflictingAction.ApplyBindingOverride(conflictingBindingIndex, new InputBinding
+      {
+        overridePath = string.Empty,
+        overrideInteractions = previous.overrideInteractions,
+        overrideProcessors = previous.overrideProcessors
+      });
 
       log.ForMethod().Information("Resolved binding conflict by removing {BindingPath} from {ActionName} binding {BindingIndex}",
         bindingPath, conflictingAction.name, conflictingBindingIndex);
@@ -465,23 +734,58 @@ namespace MToolKit.Runtime.Input
     /// <summary>
     ///   Clean up the current rebinding operation
     /// </summary>
-    private void CleanupRebindingOperation()
+    private void CleanupRebindingOperation(bool result)
     {
       var operation = currentRebindingOperation;
-      currentRebindingOperation = null;
-      isRebinding = false;
-      operation?.Dispose();
-
+      var lease = captureLease;
       var states = capturedActionStates;
+      var generation = activeCapture;
+      currentRebindingOperation = null;
+      captureLease = null;
       capturedActionStates = null;
-      if (states == null) return;
-      foreach (var state in states)
-        if (state.enabled) state.action.Enable();
-        else state.action.Disable();
+      compositeDraft = null;
+      // Keep the generation reserved until restoration is finished so callbacks
+      // during restoration cannot create a competing operation into these fields.
+      try
+      {
+        try { operation?.Dispose(); }
+        finally
+        {
+          try { lease?.Dispose(); }
+          finally
+          {
+            if (states != null)
+              foreach (var state in states)
+                if (state.enabled) state.action.Enable();
+                else state.action.Disable();
+          }
+        }
+      }
+      finally
+      {
+        activeCapture = null;
+        isRebinding = false;
+        ReleaseCaptureRegistration(generation);
+        generation?.Finish(result);
+      }
     }
 
+    private void ReleaseCaptureRegistration(CaptureGeneration generation)
+    {
+      var registration = generation?.RetainedRegistration;
+      if (registration == null || !registeredActions.TryGetValue(generation.Action, out var current)
+        || !ReferenceEquals(current, registration)) return;
+      registration.Captures--;
+      if (!registration.Permanent && registration.Scopes == 0 && registration.Captures == 0)
+        registeredActions.Remove(generation.Action);
+    }
     private void CaptureAndDisableActions(InputAction action)
     {
+      if (ownership != null)
+      {
+        if (captureLease == null) captureLease = ownership.AcquireCapture(action);
+        return;
+      }
       if (capturedActionStates == null)
       {
         capturedActionStates = new List<(InputAction action, bool enabled)>();
@@ -505,19 +809,31 @@ namespace MToolKit.Runtime.Input
     {
       if (disposed) return;
       disposed = true;
-      try { CleanupRebindingOperation(); }
-      finally { registeredActions.Clear(); }
-      OnBindingChanged?.Dispose();
-      OnBindingConflictDetected?.Dispose();
-      OnRebindingStarted?.Dispose();
-      OnRebindingCompleted?.Dispose();
-      OnBindingConflictFound?.Dispose();
+      try { currentRebindingOperation?.Cancel(); }
+      finally
+      {
+        try { if (activeCapture != null) CleanupRebindingOperation(false); }
+        finally
+        {
+          registeredActions.Clear();
+          bindingPolicies.Clear();
+          foreach (var policy in conflictPolicies) policy.Retire();
+          conflictPolicies.Clear();
+          conflictPolicyGeneration++;
+          OnBindingChanged?.Dispose();
+          OnBindingConflictDetected?.Dispose();
+          OnRebindingStarted?.Dispose();
+          OnRebindingCompleted?.Dispose();
+          OnBindingConflictFound?.Dispose();
+        }
+      }
     }
 
     private sealed class ActionRegistration
     {
       public bool Permanent;
       public int Scopes;
+      public int Captures;
     }
 
     private sealed class ScopedRegistration : IDisposable
@@ -543,6 +859,15 @@ namespace MToolKit.Runtime.Input
       public int GetHashCode(InputAction action) => RuntimeHelpers.GetHashCode(action);
     }
   }
+
+  /// <summary>Determines whether two actions may be active together.</summary>
+  public interface IInputBindingConflictPolicy
+  {
+    bool CanCoexist(InputAction first, InputAction second);
+  }
+
+  /// <summary>Distinguishes player rebinding from internal binding tools.</summary>
+  public enum InputRebindOrigin { Player, Internal }
 
   /// <summary>
   ///   Enum for specifying allowed control types during rebinding

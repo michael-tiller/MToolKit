@@ -12,6 +12,7 @@ using MToolKit.Runtime.Navigation.DataStructures;
 using MToolKit.Runtime.Navigation.Enums;
 using MToolKit.Runtime.Navigation.Events;
 using MToolKit.Runtime.Navigation.Interfaces;
+using MToolKit.Runtime.Navigation.Services;
 using MToolKit.Runtime.Navigation.Views;
 using MToolKit.Runtime.Core.Singletons;
 using MToolKit.Runtime.Settings.Enums;
@@ -32,7 +33,7 @@ namespace MToolKit.Runtime.Navigation
   ///   Controls the navigation flow within the application, managing different canvas types and handling quit requests.
   ///   Uses property injection to resolve dependencies from the DI container.
   /// </summary>
-  public class NavigationSystem : MonoBehaviour, IDisposable, IModalService
+  public class NavigationSystem : MonoBehaviour, IDisposable, IModalService, ITimedModalInitializationService
   {
     private static readonly Lazy<ILogger> logLazy = new(() => Log.Logger.ForContext<NavigationSystem>().ForFeature("Navigation"));
     private static ILogger log => logLazy.Value ?? Logger.None;
@@ -899,10 +900,7 @@ namespace MToolKit.Runtime.Navigation
     }
 
 
-    // Helper for normal ModalView dialogs. `postInit` runs after Initialize so callers can apply
-    // subclass-specific setup (e.g., scroll-list population) without polluting the interface with
-    // per-subclass parameters.
-    public async UniTask CreateModalView<T>(
+    public UniTask CreateModalView<T>(
       CancellationToken token,
       string modalName,
       string title,
@@ -919,66 +917,13 @@ namespace MToolKit.Runtime.Navigation
       Action<T> postInit = null,
       ECanvasType canvasType = ECanvasType.None)
       where T : ModalView
-    {
-      if (canvasType == ECanvasType.None)
-        canvasType = ECanvasType.Popup;
+      => CreateInitializedModal(token, modalName, canvasType,
+        (T modal) => modal.Initialize(title, message,
+          new ModalButtonConfig(type1, text1, action1),
+          new ModalButtonConfig(type2, text2, action2),
+          new ModalButtonConfig(type3, text3, action3)), postInit);
 
-      CanvasConfig canvasConfig = GetCanvasConfig(canvasType);
-      if (canvasConfig == null)
-      {
-        log.ForGameObject(gameObject).ForMethod().Error("{0}: Modal CanvasConfig not found.", modalName);
-        return;
-      }
-
-      // Prevent duplicate modals (using the prefab name as identifier).
-      if (TryPeek(canvasType, out IView existingView)
-          && existingView is T modalView
-          && modalView.gameObject.name == canvasConfig.GetViewPrefab<T>()?.name)
-      {
-        log.ForGameObject(gameObject).ForMethod().Warning("{0}: Modal already displayed. Skipping.", modalName);
-        return;
-      }
-
-      if (DoesCanvasContainPrefabType<T>(canvasType))
-      {
-        View modalPrefab = canvasConfig.GetViewPrefab<T>();
-        if (modalPrefab == null)
-        {
-          log.ForGameObject(gameObject).ForMethod().Error("{0}: Failed to retrieve ModalView prefab from CanvasConfig: {1}", modalName,
-            canvasType);
-          return;
-        }
-
-        try
-        {
-          log.ForGameObject(gameObject).ForMethod().Verbose("{0}: Displaying modal.", modalName);
-          View modal = await PushAsync(canvasType, modalPrefab, token);
-          T newModal = modal.GetComponent<T>();
-
-          newModal.Initialize(
-            title,
-            message,
-            new ModalButtonConfig(type1, text1, action1),
-            new ModalButtonConfig(type2, text2, action2),
-            new ModalButtonConfig(type3, text3, action3)
-            );
-
-          postInit?.Invoke(newModal);
-        }
-        catch (Exception ex)
-        {
-          log.ForGameObject(gameObject).ForMethod().Error("{0}: Failed to display modal: {1}", modalName, ex.Message);
-        }
-      }
-      else
-      {
-        log.ForGameObject(gameObject).ForMethod().Error("{0}: View {1} is not configured to show on canvas {2}.", modalName, typeof(T),
-          canvasType);
-      }
-    }
-
-    // Helper for timed modal dialogs (TimedModalView).
-    public async UniTask CreateTimedModalView(
+    public UniTask CreateTimedModalView(
       CancellationToken token,
       string modalName,
       string title,
@@ -995,60 +940,81 @@ namespace MToolKit.Runtime.Navigation
       string text3 = null,
       UnityAction action3 = null,
       ECanvasType canvasType = ECanvasType.None)
+      => CreateTimedModalView(token, modalName, title, message,
+        new ModalButtonConfig(type1, text1, action1), timeout, timeoutCallback, null,
+        new ModalButtonConfig(type2, text2, action2),
+        new ModalButtonConfig(type3, text3, action3), canvasType);
+
+    public UniTask CreateTimedModalView(
+      CancellationToken token,
+      string modalName,
+      string title,
+      string message,
+      ModalButtonConfig button1,
+      float timeout,
+      UnityAction timeoutCallback,
+      Action<TimedModalView> postInit,
+      ModalButtonConfig button2 = default,
+      ModalButtonConfig button3 = default,
+      ECanvasType canvasType = ECanvasType.None)
+      => CreateInitializedModal(token, modalName, canvasType,
+        (TimedModalView modal) => modal.Initialize(title, message,
+          button1, button2, button3, timeout, timeoutCallback), postInit);
+
+    private async UniTask CreateInitializedModal<T>(CancellationToken token, string modalName,
+      ECanvasType canvasType, Action<T> initialize, Action<T> postInit) where T : ModalView
     {
-      if (canvasType == ECanvasType.None)
-        canvasType = ECanvasType.Popup;
-      CanvasConfig canvasConfig = GetCanvasConfig(canvasType);
-      if (canvasConfig == null)
+      if (token.IsCancellationRequested) return;
+      if (canvasType == ECanvasType.None) canvasType = ECanvasType.Popup;
+
+      var prefab = GetCanvasConfig(canvasType)?.GetViewPrefab<T>();
+      if (prefab == null)
       {
-        log.ForGameObject(gameObject).ForMethod().Error("{0}: Modal CanvasConfig not found.", modalName);
+        log.ForMethod().Error("{0}: ModalView prefab is not configured for {1}.", modalName, canvasType);
         return;
       }
 
-      if (TryPeek(canvasType, out IView existingView)
-          && existingView is TimedModalView modalView
-          && modalView.gameObject.name == canvasConfig.GetViewPrefab<TimedModalView>()?.name)
+      if (TryPeek(canvasType, out var existing) && existing is T current && current != null &&
+          current.gameObject.name == prefab.name)
       {
-        log.ForGameObject(gameObject).ForMethod().Warning("{0}: TimedModalView already displayed. Skipping.", modalName);
+        log.ForMethod().Warning("{0}: Modal already displayed. Skipping.", modalName);
         return;
       }
 
-      if (DoesCanvasContainPrefabType<TimedModalView>(canvasType))
+      View placed = null;
+      try
       {
-        View modalPrefab = canvasConfig.GetViewPrefab<TimedModalView>();
-        if (modalPrefab == null)
-        {
-          log.ForGameObject(gameObject).ForMethod().Error("{0}: Failed to retrieve TimedModalView prefab from CanvasConfig: {1}", modalName,
-            canvasType);
-          return;
-        }
-
-        try
-        {
-          log.ForGameObject(gameObject).ForMethod().Verbose("{0}: Displaying timed modal.", modalName);
-          View modal = await PushAsync(canvasType, modalPrefab, token);
-          TimedModalView newModal = modal.GetComponent<TimedModalView>();
-
-          newModal.Initialize(
-            title,
-            message,
-            new ModalButtonConfig(type1, text1, action1),
-            new ModalButtonConfig(type2, text2, action2),
-            new ModalButtonConfig(type3, text3, action3),
-            timeout,
-            timeoutCallback
-            );
-        }
-        catch (Exception ex)
-        {
-          log.ForGameObject(gameObject).ForMethod().Error("{0}: Failed to display timed modal: {1}", modalName, ex.Message);
-        }
+        placed = await PushAsync(canvasType, prefab, token);
+        token.ThrowIfCancellationRequested();
+        var modal = placed.GetComponent<T>();
+        initialize(modal);
+        token.ThrowIfCancellationRequested();
+        postInit?.Invoke(modal);
       }
-      else
+      catch (OperationCanceledException) when (token.IsCancellationRequested)
       {
-        log.ForGameObject(gameObject).ForMethod().Error("{0}: View {1} is not configured to show on canvas {2}.", modalName,
-          typeof(TimedModalView), canvasType);
+        await RetireFailedModal(canvasType, placed);
       }
+      catch (Exception ex)
+      {
+        await RetireFailedModal(canvasType, placed);
+        log.ForMethod().Error("{0}: Failed to display modal: {1}", modalName, ex.Message);
+      }
+    }
+
+    private async UniTask RetireFailedModal(ECanvasType canvasType, View modal)
+    {
+      if (ReferenceEquals(modal, null)) return;
+      if (navigationService is NavigationService stack)
+      {
+        stack.RetireFailedModal(canvasType, modal);
+        return;
+      }
+
+      // A custom navigation service might only expose top-of-stack removal.
+      if (modal != null) modal.gameObject.SetActive(false);
+      if (navigationService.TryPeek(canvasType, out var current) && ReferenceEquals(current, modal))
+        await navigationService.PopAsync(canvasType);
     }
   }
 }

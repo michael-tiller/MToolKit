@@ -16,6 +16,12 @@ namespace MToolKit.Runtime.Input.Prompts
     Observable<(InputAction action, int bindingIndex, string newPath)> BindingChanges { get; }
   }
 
+  /// <summary>Optionally observes binding changes for a specific action without a TMP widget.</summary>
+  public interface IInputPromptActionWatch
+  {
+    IDisposable WatchAction(InputAction action);
+  }
+
   public interface IInputPromptService
   {
     Observable<Unit> Changed { get; }

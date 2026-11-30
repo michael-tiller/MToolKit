@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using MToolKit.Runtime.Input.Contexts;
 using MToolKit.Runtime.Navigation.Enums;
 using MToolKit.Runtime.Navigation.Interfaces;
 using MToolKit.Runtime.Navigation.Views;
@@ -46,12 +47,9 @@ namespace MToolKit.Runtime.Navigation.Services
       var canvasGo = canvases[canvasType]?.gameObject;
       if (canvasGo != null && !canvasGo.activeSelf) canvasGo.SetActive(true);
 
-      // Hide the old top (if any)
-      if (stacks[canvasType].Count > 0)
-      {
-        IView oldTop = stacks[canvasType].Peek();
-        oldTop?.Hide();
-      }
+      var stack = stacks[canvasType];
+      bool stagedModal = prefab is ModalView;
+      if (!stagedModal && stack.Count > 0) stack.Peek()?.Hide();
 
       string targetName = prefab.name.Replace("(Clone)", "");
 
@@ -59,11 +57,10 @@ namespace MToolKit.Runtime.Navigation.Services
       // Iterate stack directly to avoid ToArray() allocation in hot path
       // Stack enumerator iterates top-to-bottom (LIFO), which matches ToArray() behavior
       T foundView = null;
-      var stack = stacks[canvasType];
 
       foreach (var item in stack)
       {
-        if (item is T candidate)
+        if (item is T candidate && candidate != null)
         {
           string candidateName = candidate.gameObject.name.Replace("(Clone)", "");
           if (candidateName == targetName)
@@ -77,6 +74,11 @@ namespace MToolKit.Runtime.Navigation.Services
       // --- 2) If found, move that existing view to top (pop everything above it) ---
       if (foundView != null)
       {
+        if (stagedModal)
+        {
+          token.ThrowIfCancellationRequested();
+          if (stack.Count > 0) stack.Peek()?.Hide();
+        }
         Stack<IView> tempStack = new();
 
         // Pop until we get to our found item
@@ -98,18 +100,94 @@ namespace MToolKit.Runtime.Navigation.Services
         return foundView;
       }
 
-      // --- 3) Otherwise, instantiate new ---
-      T newView = container.Instantiate(prefab, canvases[canvasType].transform);
-      newView.name = newView.name.Replace("(Clone)", "");
+      GameObject staging = null;
+      T newView = null;
+      NativeFocusViewLifetime focusLifetime = null;
+      bool placed = false;
+      try
+      {
+        var parent = canvases[canvasType];
+        if (stagedModal)
+        {
+          token.ThrowIfCancellationRequested();
+          // Keep the clone inactive and retain its identity before injection.
+          // A failed injection must never activate an untracked popup.
+          staging = new GameObject("Pending modal placement");
+          staging.SetActive(false);
+          staging.transform.SetParent(parent, false);
+          newView = Object.Instantiate(prefab, staging.transform, false);
+        }
+        else newView = container.Instantiate(prefab, parent);
 
-      container.InjectGameObject(newView.gameObject);
-      MToolKit.Runtime.UI.ScrollIntoViewOnSelect.Install(newView.transform);
+        newView.name = newView.name.Replace("(Clone)", "");
+        container.InjectGameObject(newView.gameObject);
+        MToolKit.Runtime.UI.ScrollIntoViewOnSelect.Install(newView.transform);
+        // Install focus before Show can select a native text field.
+        if (container.TryResolve<INativeFocusViewInstaller>(out var focusInstaller))
+        {
+          var focusScope = focusInstaller.Install(newView.transform);
+          try
+          {
+            focusLifetime = newView.gameObject.AddComponent<NativeFocusViewLifetime>();
+            focusLifetime.Bind(focusScope);
+          }
+          catch
+          {
+            focusScope.Dispose();
+            throw;
+          }
+        }
 
-      stacks[canvasType].Push(newView);
-      newView.Show();
+        if (stagedModal)
+        {
+          token.ThrowIfCancellationRequested();
+          newView.gameObject.SetActive(false);
+          newView.transform.SetParent(parent, false);
+          if (stack.Count > 0) stack.Peek()?.Hide();
+        }
+        stack.Push(newView);
+        placed = true;
+        newView.Show();
+        await UniTask.Yield(token);
+        return newView;
+      }
+      catch when (stagedModal)
+      {
+        focusLifetime?.Retire();
+        if (placed) RetireFailedModal(canvasType, newView);
+        else if (newView != null) Object.Destroy(newView.gameObject);
+        throw;
+      }
+      finally
+      {
+        if (staging != null) Object.Destroy(staging);
+      }
+    }
 
-      await UniTask.Yield(token);
-      return newView;
+    internal void RetireFailedModal(ECanvasType canvasType, View modal)
+    {
+      var stack = stacks[canvasType];
+      var views = stack.ToArray();
+      int index = Array.FindIndex(views, view => ReferenceEquals(view, modal));
+      if (index < 0) return;
+
+      stack.Clear();
+      for (int i = views.Length - 1; i >= 0; i--)
+        if (i != index) stack.Push(views[i]);
+
+      // Deactivate before Unity's deferred destroy so no visible frame or
+      // input callback escapes once the opening lease is released.
+      if (modal != null)
+      {
+        modal.gameObject.SetActive(false);
+        Object.Destroy(modal.gameObject);
+      }
+
+      // A newer popup is unaffected. Recheck the stack after deactivation,
+      // because retiring a view can synchronously change navigation.
+      if (index == 0 && views.Length > 1 && stack.Count > 0 &&
+          ReferenceEquals(stack.Peek(), views[1]) && views[1] is View next && next != null)
+        next.Show();
     }
 
     public async UniTask PopAsync(ECanvasType canvasType, CancellationToken token = default)

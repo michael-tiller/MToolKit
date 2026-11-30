@@ -13,6 +13,8 @@ not a roadmap milestone.
 
 ### Added
 
+- Integrate shared contextual input alongside hierarchical action menus, preserving scoped rebinder ownership and execution-action identity. (v1.26.0)
+
 - Add optional native list scrolling alongside default pagination, with typed/inline authoring, clipped flyout columns, keyboard/controller selection reveal and viewport navigation. Preserve native release/drag ownership and prevent stationary-pointer hover from taking selection back during scrolling. (v1.25.0)
 
 - Add independent optional icon and full-color image sprites to runtime/authored menu actions, scoped child and secondary placements, widget snapshots and default item/center widgets. Preserve authored artwork color, collapse empty artwork slots, and clear reused visuals safely. Supply original artwork and editable examples across all four menu presentations, including dynamic inventory and auxiliary actions. (v1.24.0)
@@ -22,6 +24,10 @@ not a roadmap milestone.
 - Add shared menu-style configuration assets and an editor wizard with specialized layout foldouts, guarded previews and in-place profile rebuilding. Expose sparse shared/per-style MTK Swatch, Typeset and Spacing overrides with skin fallback, visual states and a live backdrop role. Bind native widget content layouts and typography while preserving custom targets, callback ownership and pooled baselines. (v1.22.0)
 
 - Add the `MToolKit.ContextMenus` module with runtime/authored hierarchical actions, shared sessions, inline list foldouts, native annular rendering, replacement and partial-arc concentric presentations, configurable widgets/profiles, semantic input ownership, secondary actions, theme bindings and optional transitions. Ship ten editable presenter/widget prefabs, six menu profiles, a host config and saved gallery scene; retain a safe fresh-destination generator and authoring/migration documentation. Add optional scoped rebinder registration for runtime action instances. (v1.21.0)
+
+- Add typed contextual input roles, authored profiles, resolved prompts, scoped rebinding, and shared keyboard, controller, pointer, and touch command lifetimes. Coordinate native UI and gameplay ownership, and support an exact initialized handoff for timed dialogs. Modal placement keeps partial clones inactive until injection succeeds. (v1.22.0)
+
+- Migrate explicitly authored legacy input binding overrides by stable action and binding IDs, and initialize settings against the owned execution asset while preserving foreign assets. (v1.21.0)
 
 - Add per-key source-rectangle, alpha-bound and monochrome-ink sizing for central keycap artwork. Fit visible symbols without enlarging caps, retain source/importer identities and release prepared pixels on failure; verify actual authored arrows/Caps/Context art, legacy scale, colors and native rendering in Dirigible. (v1.20.0)
 
@@ -100,6 +106,11 @@ not a roadmap milestone.
 - Apply the dedicated center theme role to default menu center backgrounds and enlarge the gallery center's description area without reducing text or interaction sizes. (v1.21.1)
 
 - Retain independently acquired Addressables references for repeated assets and overlapping groups; release failed, canceled and unregistered acquisitions. Return menu provider/command/asset continuations to their captured Unity owner before framework state evaluation and cleanup, and reject stale worker notifications after replacement. Observe DI-owned request/canvas lifetime, retain live foreign-action prompt bindings, measure actual radial center/auxiliary bounds, and complete independent owned cleanup when custom widget or presenter lifecycle callbacks throw or reenter. (v1.21.0)
+
+- Resolve authored actions by exact source membership, preserve unrelated PlayerInput components, and retire the execution owner with its root scope so recreation succeeds and competing roots fail closed. (v1.20.4)
+
+- Resolve authored input-action state queries through the owned execution clone while preserving foreign actions, even when action GUIDs match. (v1.20.3)
+
 - Normalize destroyed Unity Sprite wrappers before Image glyph fallback so usable Generic artwork is selected and exhausted lookups return real null. Preserve native TMP atlas presentation independently of its optional Sprite object; cover nine native destruction/compatibility cases in the consuming project. (v1.20.2)
 
 - Refresh active UGUI materials after native input-atlas rebakes so unchanged text and Images recover from Unity's invalidated stencil-material cache. Queue one native material update without polling or forcing layout; verify the reproduced missing-label failure in Dirigible. (v1.20.1)
