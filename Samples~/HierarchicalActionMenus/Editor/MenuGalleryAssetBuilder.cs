@@ -7,6 +7,7 @@ using MToolKit.ContextMenus.Hosting;
 using MToolKit.ContextMenus.Input;
 using MToolKit.ContextMenus.Presentation;
 using MToolKit.ContextMenus.Widgets;
+using MToolKit.Runtime.Input.Contexts;
 using MToolKit.Runtime.UI.Scaling;
 using MToolKit.Theme;
 using MToolKit.Theme.Spacing;
@@ -148,6 +149,7 @@ namespace MToolKit.ContextMenus.Samples.Editor
       var radialPresenter = Presenter<RadialMenuPresenter>(outputRoot, "RadialPresenter");
       var customPresenter = Presenter<GalleryCustomPresenter>(outputRoot, "CustomCardPresenter");
       var bindings = Bindings(refs);
+      var inputProfiles = CreateContextProfiles(outputRoot, refs);
       var list = Profile(outputRoot, "ListContextMenu", listPresenter, row, null, theme.Skin, bindings);
       list.Navigation = MenuNavigationPolicy.Inline; list.ShowCenter = false; list.MaximumVisibleItems = 10;
       list.ListWidth = 380; list.RowHeight = 48; list.Anchor = MenuAnchorPolicy.Centered;
@@ -165,6 +167,7 @@ namespace MToolKit.ContextMenus.Samples.Editor
       foreach (var profile in new[] { wheel, interactions, concentric, custom }) profile.FallbackProfile = list;
       foreach (var profile in new[] { list, wheel, interactions, concentric, custom })
       {
+        profile.ContextInputProfile = inputProfiles.Menu;
         profile.ShowBackControl = false;
         EditorUtility.SetDirty(profile);
         if (!profile.Validate(out string diagnostic)) throw new InvalidOperationException(profile.name + ": " + diagnostic);
@@ -181,7 +184,7 @@ namespace MToolKit.ContextMenus.Samples.Editor
       };
       EditorUtility.SetDirty(config);
       SaveOwnedAssets(outputRoot);
-      CreateScene(scenePath, font, config, actions, input, theme, promptSettings);
+      CreateScene(scenePath, font, config, actions, input, theme, promptSettings, inputProfiles.Opening);
       SaveOwnedAssets(outputRoot);
       Debug.Log("Created editable action-menu gallery at " + scenePath + ". Open this scene and enter Play Mode to validate it.");
       return scenePath;
@@ -298,6 +301,59 @@ namespace MToolKit.ContextMenus.Samples.Editor
         hold: refs["Shared/HoldWheel"], secondary: new[] { refs["Menu/Secondary"], refs["Menu/Inspect"] },
         useNativeUguiNavigation: false, routePointerClick: true);
       return bindings;
+    }
+
+    private static (InputContextProfile Menu, InputContextProfile Opening) CreateContextProfiles(
+      string root, IReadOnlyDictionary<string, InputActionReference> refs)
+    {
+      var press = Asset<InputPressActivation>(root + "/Input/ContextPress.asset");
+      var continuous = Asset<InputContinuousValueActivation>(root + "/Input/ContextContinuous.asset");
+      var repeat = Asset<InputRepeatActivation>(root + "/Input/ContextRepeat.asset");
+      InputContextProfile Create(string name, (InputRoleId Role, string Action, InputActivationDefinition Activation)[] entries)
+      {
+        var profile = Asset<InputContextProfile>(root + "/Input/" + name + ".asset");
+        var serialized = new SerializedObject(profile);
+        var bindings = serialized.FindProperty("bindings");
+        bindings.arraySize = entries.Length;
+        for (int i = 0; i < entries.Length; i++)
+        {
+          var entry = entries[i];
+          var role = Asset<InputRoleDefinition>(root + "/Input/" + name + "Role" + i + ".asset");
+          Set(role, "stableGuid", p => p.stringValue = entry.Role.Value.ToString("D"));
+          var binding = bindings.GetArrayElementAtIndex(i);
+          binding.FindPropertyRelative("stableGestureGuid").stringValue = Guid.NewGuid().ToString("D");
+          binding.FindPropertyRelative("role").objectReferenceValue = role;
+          binding.FindPropertyRelative("action").objectReferenceValue = refs[entry.Action];
+          binding.FindPropertyRelative("activation").objectReferenceValue = entry.Activation;
+        }
+        serialized.ApplyModifiedPropertiesWithoutUndo();
+        EditorUtility.SetDirty(profile);
+        return profile;
+      }
+      var menu = Create("MenuContext", new[]
+      {
+        (InputStandardRoles.Navigate, "Menu/Navigate", (InputActivationDefinition)repeat),
+        (InputStandardRoles.Point, "UI/Point", (InputActivationDefinition)continuous),
+        (InputStandardRoles.Submit, "Menu/Submit", (InputActivationDefinition)press),
+        (InputStandardRoles.PointerSubmit, "UI/Click", (InputActivationDefinition)press),
+        (InputStandardRoles.Back, "Menu/Back", (InputActivationDefinition)press),
+        (InputStandardRoles.DismissAll, "Menu/Cancel", (InputActivationDefinition)press),
+        (InputStandardRoles.Next, "Menu/PageForward", (InputActivationDefinition)press),
+        (InputStandardRoles.Previous, "Menu/PageBackward", (InputActivationDefinition)press),
+        (InputStandardRoles.CategoryNext, "Menu/SwitchRing", (InputActivationDefinition)press),
+        (InputStandardRoles.Auxiliary, "Menu/Secondary", (InputActivationDefinition)press),
+        (InputStandardRoles.Additional, "Menu/Inspect", (InputActivationDefinition)press)
+      });
+      var opening = Create("OpeningContext", new[]
+      {
+        (InputStandardRoles.OpenContext, "Shared/OpenContext", (InputActivationDefinition)press),
+        (MenuGalleryInputRoles.Hold, "Shared/HoldWheel", (InputActivationDefinition)press),
+        (MenuGalleryInputRoles.Theme, "Shared/Theme", (InputActivationDefinition)press),
+        (MenuGalleryInputRoles.ScaleUp, "Shared/ScaleUp", (InputActivationDefinition)press),
+        (MenuGalleryInputRoles.ScaleDown, "Shared/ScaleDown", (InputActivationDefinition)press),
+        (MenuGalleryInputRoles.NextStyle, "Shared/NextStyle", (InputActivationDefinition)press)
+      });
+      return (menu, opening);
     }
 
     private static MenuActionSetSO CreateActions(string root, Sprite[] icons, Sprite artwork,
@@ -644,7 +700,8 @@ namespace MToolKit.ContextMenus.Samples.Editor
     }
 
     private static void CreateScene(string path, TMP_FontAsset font, MenuHostConfig config,
-      MenuActionSetSO actions, InputActionAsset input, GalleryTheme theme, MToolKit.Runtime.Input.Prompts.InputPromptSettings promptSettings)
+      MenuActionSetSO actions, InputActionAsset input, GalleryTheme theme, MToolKit.Runtime.Input.Prompts.InputPromptSettings promptSettings,
+      InputContextProfile openingProfile)
     {
       var previous = SceneManager.GetActiveScene();
       var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
@@ -662,6 +719,7 @@ namespace MToolKit.ContextMenus.Samples.Editor
         var host = canvasObject.AddComponent<ContextMenuHost>();
         var controller = canvasObject.AddComponent<MenuGalleryController>();
         controller.Host = host; controller.HostConfig = config; controller.ActionSet = actions; controller.InputActions = input;
+        controller.OpeningInputProfile = openingProfile;
         controller.PromptSettings = promptSettings;
         controller.Canvas = canvas; controller.ScaleCanvas = scaling; controller.DarkTheme = theme.Dark; controller.LightTheme = theme.Light;
         var eventObject = new GameObject("Gallery Event System", typeof(EventSystem), typeof(InputSystemUIInputModule));

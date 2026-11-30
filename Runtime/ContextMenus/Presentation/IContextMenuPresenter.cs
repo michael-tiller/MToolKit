@@ -2,6 +2,7 @@ using System;
 using MToolKit.ContextMenus.Configuration;
 using MToolKit.ContextMenus.Input;
 using MToolKit.Runtime.Input.Prompts;
+using MToolKit.Runtime.Input.Contexts;
 using MToolKit.Theme;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -33,16 +34,28 @@ namespace MToolKit.ContextMenus.Presentation
   {
     private readonly MenuLabelResolver labels;
     private readonly Func<InputAction, InputAction> resolveInput;
+    private readonly Func<InputRoleId, InputAction> resolveRole;
     public MenuPresentationContext(Canvas canvas, Vector2 screenPosition, IThemeService themes = null,
       IInputPromptService prompts = null, Func<MenuLabel, string> labelOverride = null,
       Func<InputAction, InputAction> resolveInput = null, MenuAnchorPolicy? anchorOverride = null,
-      Func<bool> backInputAllowed = null, MenuInputOwnership inputOwnership = null)
+      Func<bool> backInputAllowed = null, MenuInputOwnership inputOwnership = null,
+      INativeFocusViewInstaller focusInstaller = null)
+      : this(canvas, screenPosition, themes, prompts, labelOverride, resolveInput, anchorOverride,
+        backInputAllowed, inputOwnership, focusInstaller, null) { }
+
+    public MenuPresentationContext(Canvas canvas, Vector2 screenPosition, IThemeService themes,
+      IInputPromptService prompts, Func<MenuLabel, string> labelOverride,
+      Func<InputAction, InputAction> resolveInput, MenuAnchorPolicy? anchorOverride,
+      Func<bool> backInputAllowed, MenuInputOwnership inputOwnership,
+      INativeFocusViewInstaller focusInstaller, Func<InputRoleId, InputAction> resolveRole)
     {
       Canvas = canvas != null ? canvas.rootCanvas : throw new ArgumentNullException(nameof(canvas));
       ScreenPosition = screenPosition; Themes = themes; Prompts = prompts;
       this.resolveInput = resolveInput;
+      this.resolveRole = resolveRole;
       AnchorOverride = anchorOverride; BackInputAllowed = backInputAllowed;
       InputOwnership = inputOwnership ?? MenuInputOwnership.Shared;
+      FocusInstaller = focusInstaller;
       labels = new MenuLabelResolver(labelOverride);
       labels.Changed += OnLabelsChanged;
     }
@@ -51,6 +64,7 @@ namespace MToolKit.ContextMenus.Presentation
     public IThemeService Themes { get; }
     public IInputPromptService Prompts { get; }
     public MenuInputOwnership InputOwnership { get; }
+    public INativeFocusViewInstaller FocusInstaller { get; }
     public MenuAnchorPolicy? AnchorOverride { get; }
     private Func<bool> BackInputAllowed { get; }
     public bool CanHandleBackInput => BackInputAllowed?.Invoke() ?? true;
@@ -59,6 +73,10 @@ namespace MToolKit.ContextMenus.Presentation
     public string Resolve(MenuLabel label) => labels.Resolve(label);
     public InputAction ResolveInputAction(InputActionReference reference)
       => reference == null ? null : resolveInput?.Invoke(reference.action) ?? reference.action;
+    /// <summary>Uses the active contextual role when supplied, including an intentionally missing role.</summary>
+    public InputAction ResolveRoleAction(InputRoleId? role, InputActionReference legacyReference = null)
+      => resolveRole != null ? role.HasValue ? resolveRole(role.Value) : null : ResolveInputAction(legacyReference);
+    public bool UsesContextualInput => resolveRole != null;
     private void OnLabelsChanged() => LabelsChanged?.Invoke();
     public void Dispose() { labels.Changed -= OnLabelsChanged; labels.Dispose(); LabelsChanged = null; }
   }

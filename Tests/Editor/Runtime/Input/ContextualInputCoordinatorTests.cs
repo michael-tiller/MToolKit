@@ -20,6 +20,22 @@ namespace MToolKit.Tests.Editor.Runtime.Input
 {
   public sealed partial class ContextualInputCoordinatorTests
   {
+    [Test]
+    public async Task DirectCommandContextHasNoPhysicalControl()
+    {
+      using var fixture = new Fixture();
+      var owner = new object(); var id = NewCommand();
+      InputCommandInvocationContext received = default;
+      var command = InputCommand.CreateWithContext(id, owner, new InputCommandState(true, true),
+        (_, context, __) => { received = context; return UniTask.FromResult(InputInvocationResult.Invoked); });
+      var lease = fixture.Register(fixture.Spec(owner, NewContext(), 10, false, false,
+        new InputContextClaim(fixture.Role, fixture.HighAction, command)));
+      var result = await fixture.Router.TryInvokeAsync(lease, id, InputCommandOrigin.Pointer).AsTask();
+      Assert.That(result, Is.EqualTo(InputInvocationResult.Invoked));
+      Assert.That(received.Origin, Is.EqualTo(InputCommandOrigin.Pointer));
+      Assert.That(received.Control, Is.Null, "A direct invocation must not invent a physical source.");
+    }
+
     [TestCase(false, false)]
     [TestCase(false, true)]
     [TestCase(true, false)]

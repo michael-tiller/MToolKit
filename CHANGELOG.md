@@ -13,6 +13,8 @@ not a roadmap milestone.
 
 ### Added
 
+- Route hierarchical menus through shared contextual input profiles and ownership, including authored role-based glyphs, held-gesture transfer, pointer and controller selection, and native text focus. Add shared and per-style profile authoring, migrate the shipped gallery, and retain legacy bindings for existing profiles. (v1.27.0)
+
 - Integrate shared contextual input alongside hierarchical action menus, preserving scoped rebinder ownership and execution-action identity. (v1.26.0)
 
 - Add optional native list scrolling alongside default pagination, with typed/inline authoring, clipped flyout columns, keyboard/controller selection reveal and viewport navigation. Preserve native release/drag ownership and prevent stationary-pointer hover from taking selection back during scrolling. (v1.25.0)

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Cysharp.Threading.Tasks;
 using MToolKit.ContextMenus.Configuration;
 using MToolKit.Runtime.UI;
+using MToolKit.Runtime.Input.Contexts;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -26,7 +27,7 @@ namespace MToolKit.ContextMenus.Presentation
     private bool Scrolling => Profile != null && Profile.ListOverflow == MenuListOverflowPolicy.Scrolling;
     protected override bool PreferNativeItemPointer => Scrolling;
     protected override bool AcceptNativePointerHover => !Scrolling || Session.InteractionMode == MenuInteractionMode.Pointer ||
-      Context.ResolveInputAction(Profile.InputBindings.Point) == null;
+      Context.ResolveRoleAction(InputStandardRoles.Point, Profile.InputBindings?.Point) == null;
 
     protected override bool NativeItemPointerOwnsConfirmation()
     {
@@ -110,7 +111,7 @@ namespace MToolKit.ContextMenus.Presentation
           PlaceRow(item, scrolling ? parentScroll : null, -Profile.ListWidth * .5f, height, i, 0);
           var selectedParent = parent;
           item.Bind(StateFor(parent, parent == Session.ParentSelected,
-            Profile.InputBindings.RoutePointerClick && !scrolling ? null : () => EnterSiblingAsync(selectedParent).Forget(),
+            SemanticPointerRouting && !scrolling ? null : () => EnterSiblingAsync(selectedParent).Forget(),
             () => EnterSiblingAsync(selectedParent).Forget()));
           if (!Owns(renderingSession, revision)) return;
           ConfigureNavigation(item);

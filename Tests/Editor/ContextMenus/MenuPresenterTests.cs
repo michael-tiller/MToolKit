@@ -20,6 +20,9 @@ using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using MToolKit.ContextMenus.Input;
+using MToolKit.Runtime.Input;
+using MToolKit.Runtime.Input.Contexts;
+using UnityEngine.InputSystem.UI;
 using System.Reflection;
 using Object = UnityEngine.Object;
 
@@ -518,6 +521,299 @@ namespace MToolKit.Tests.Editor.ContextMenus
       Assert.That(events.sendNavigationEvents, Is.True, "Closing an older host must retain the active host's ownership.");
       second.Unbind();
       Assert.That(events.sendNavigationEvents, Is.EqualTo(original));
+    }
+
+    [Test]
+    public void ClosingSemanticPresenterDoesNotReleaseIndependentNativeNavigationOwner()
+    {
+      var events = CreateEventSystem();
+      events.sendNavigationEvents = true;
+      var module = events.gameObject.AddComponent<InputSystemUIInputModule>();
+      var asset = ScriptableObject.CreateInstance<InputActionAsset>(); cleanup.Add(asset);
+      asset.AddActionMap("UI");
+      using var source = new InputService(); source.Initialize(asset);
+      using var boundary = new NativeUiInputBoundary(events, module, source);
+      var presenter = Presenter<ListMenuPresenter>(new[] { Command("first") }, out _);
+      Assert.That(events.sendNavigationEvents, Is.False);
+      using var capture = boundary.AcquireNavigationOwnership();
+      presenter.Unbind();
+      Assert.That(events.sendNavigationEvents, Is.False,
+        "Closing the menu must not release another owner's native input fence.");
+    }
+
+    [Test]
+    public void ContextualNavigationAuthorityIsDerivedFromRolesRatherThanLegacyFlags()
+    {
+      var events = CreateEventSystem(); events.sendNavigationEvents = true;
+      var presenter = Presenter<ListMenuPresenter>(new[] { Command("first") }, out var profile);
+      presenter.Unbind();
+      profile.InputBindings.Configure(useNativeUguiNavigation: true);
+      context.Dispose();
+      var canvas = presenter.Root.GetComponentInParent<Canvas>();
+      using var back = new InputAction("Context Back", InputActionType.Button, "<Keyboard>/escape");
+      context = new MenuPresentationContext(canvas, Vector2.zero, null, null, null, null, null, null, null, null,
+        role => role.Equals(InputStandardRoles.Back) ? back : null);
+      presenter.Bind(session, profile, context);
+      Assert.That(events.sendNavigationEvents, Is.False,
+        "A contextual Back owner must fence native navigation even when the old serialized flag says otherwise.");
+      presenter.Unbind();
+      context.Dispose();
+      profile.InputBindings.Configure(useNativeUguiNavigation: false);
+      context = new MenuPresentationContext(canvas, Vector2.zero, null, null, null, null, null, null, null, null,
+        role => null);
+      presenter.Bind(session, profile, context);
+      Assert.That(events.sendNavigationEvents, Is.True,
+        "A contextual profile with no semantic navigation or pointer roles can leave native navigation in ownership.");
+    }
+
+    [Test]
+    public void ContextualProfileValidationIgnoresConflictingRetiredLegacyFlags()
+    {
+      var profile = ScriptableObject.CreateInstance<MenuProfile>(); cleanup.Add(profile);
+      var inputProfile = ScriptableObject.CreateInstance<InputContextProfile>(); cleanup.Add(inputProfile);
+      profile.ContextInputProfile = inputProfile;
+      profile.InputBindings.Configure(useNativeUguiNavigation: true, routePointerClick: true);
+      Assert.That(profile.Validate(out var diagnostic, false), Is.True,
+        "Contextual input roles, not retired legacy flags, determine authority: " + diagnostic);
+    }
+
+    [Test]
+    public void ContextualProfileValidatesWithoutLegacyBindingsButLegacyProfileStillRequiresThem()
+    {
+      var profile = ScriptableObject.CreateInstance<MenuProfile>(); cleanup.Add(profile);
+      var inputProfile = ScriptableObject.CreateInstance<InputContextProfile>(); cleanup.Add(inputProfile);
+      profile.InputBindings = null;
+      profile.ContextInputProfile = inputProfile;
+      Assert.That(profile.Validate(out var contextualDiagnostic, false), Is.True, contextualDiagnostic);
+      profile.ContextInputProfile = null;
+      Assert.That(profile.Validate(out _, false), Is.False, "A legacy profile still needs its bindings.");
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ContextualPresentersBindAndSelectWithoutLegacyBindings(bool radial)
+    {
+      CreateEventSystem();
+      var auxiliary = Command("auxiliary");
+      var action = new MenuAction("owner", new MenuLabel("Owner"),
+        new MenuCommandBehavior(_ => { }, MenuActionOutcome.Keep), secondaryActions: new[] { auxiliary });
+      MenuProfile profile;
+      MenuPresenterBase presenter = radial
+        ? Presenter<RadialMenuPresenter>(new[] { action }, out profile)
+        : Presenter<ListMenuPresenter>(new[] { action }, out profile);
+      presenter.Unbind();
+      profile.InputBindings = null;
+      var inputProfile = ScriptableObject.CreateInstance<InputContextProfile>(); cleanup.Add(inputProfile);
+      profile.ContextInputProfile = inputProfile;
+      context.Dispose();
+      var canvas = presenter.Root.GetComponentInParent<Canvas>();
+      using var actionInput = new InputAction("context input", InputActionType.Button, "<Keyboard>/enter");
+      context = new MenuPresentationContext(canvas, Vector2.zero, null, null, null, null, null, null, null, null,
+        role => actionInput);
+      Assert.DoesNotThrow(() => presenter.Bind(session, profile, context));
+      Assert.DoesNotThrow(() => session.Select(action.Id));
+      Assert.That(session.Selected, Is.SameAs(action));
+    }
+
+    [Test]
+    public void NativePresenterDoesNotOverrideExistingNativeNavigationOwner()
+    {
+      var events = CreateEventSystem();
+      events.sendNavigationEvents = true;
+      var module = events.gameObject.AddComponent<InputSystemUIInputModule>();
+      var asset = ScriptableObject.CreateInstance<InputActionAsset>(); cleanup.Add(asset);
+      asset.AddActionMap("UI");
+      using var source = new InputService(); source.Initialize(asset);
+      using var boundary = new NativeUiInputBoundary(events, module, source);
+      using var capture = boundary.AcquireNavigationOwnership();
+      var presenter = Presenter<ListMenuPresenter>(new[] { Command("first") }, out var profile);
+      profile.InputBindings.Configure(useNativeUguiNavigation: true);
+      presenter.Unbind(); presenter.Bind(session, profile, context);
+      Assert.That(events.sendNavigationEvents, Is.False,
+        "A native menu may not enable navigation while capture owns the endpoint.");
+      presenter.Unbind();
+    }
+
+    [Test]
+    public void ClosingSemanticPresenterPreservesBoundaryDesiredNavigationState()
+    {
+      var events = CreateEventSystem();
+      events.sendNavigationEvents = true;
+      var module = events.gameObject.AddComponent<InputSystemUIInputModule>();
+      var asset = ScriptableObject.CreateInstance<InputActionAsset>(); cleanup.Add(asset);
+      asset.AddActionMap("UI");
+      using var source = new InputService(); source.Initialize(asset);
+      using var boundary = new NativeUiInputBoundary(events, module, source);
+      var presenter = Presenter<ListMenuPresenter>(new[] { Command("first") }, out _);
+      boundary.SetDesiredNavigationEnabled(false);
+      presenter.Unbind();
+      Assert.That(events.sendNavigationEvents, Is.False,
+        "A newer desired state must not be overwritten by the menu's saved flag.");
+    }
+
+    [Test]
+    public void BoundaryCreatedAfterStandaloneMenuDoesNotLoseCaptureOnMenuClose()
+    {
+      var events = CreateEventSystem();
+      events.sendNavigationEvents = true;
+      var module = events.gameObject.AddComponent<InputSystemUIInputModule>();
+      var asset = ScriptableObject.CreateInstance<InputActionAsset>(); cleanup.Add(asset);
+      asset.AddActionMap("UI");
+      using var source = new InputService(); source.Initialize(asset);
+      var presenter = Presenter<ListMenuPresenter>(new[] { Command("first") }, out _);
+      Assert.That(events.sendNavigationEvents, Is.False);
+      using var boundary = new NativeUiInputBoundary(events, module, source);
+      using var capture = boundary.AcquireNavigationOwnership();
+      presenter.Unbind();
+      Assert.That(events.sendNavigationEvents, Is.False,
+        "A boundary created after the menu must still protect its independent capture.");
+    }
+
+    [Test]
+    public void PresenterInstallsAndRetiresNativeTextFocusForItsDynamicWidgets()
+    {
+      var presenter = Presenter<ListMenuPresenter>(new[] { Command("first"), Command("second") }, out var profile);
+      var canvas = presenter.GetComponentInParent<Canvas>();
+      presenter.Unbind(); context.Dispose();
+      var installer = new RecordingFocusInstaller();
+      ConstructorInfo constructor = null;
+      foreach (var candidate in typeof(MenuPresentationContext).GetConstructors())
+      {
+        var parameters = candidate.GetParameters();
+        if (parameters.Length == 10 && parameters[9].ParameterType == typeof(INativeFocusViewInstaller))
+          constructor = candidate;
+      }
+      Assert.That(constructor, Is.Not.Null, "Menu presentation must accept the shared native text-focus installer.");
+      context = (MenuPresentationContext)constructor.Invoke(new object[]
+        { canvas, Vector2.zero, null, null, (Func<MenuLabel, string>)(label => label.Fallback), null, null, null, null, installer });
+      var field = new GameObject("Custom text widget", typeof(RectTransform), typeof(Image), typeof(TMP_InputField));
+      field.transform.SetParent(presenter.transform, false);
+      presenter.Bind(session, profile, context);
+      Assert.That(installer.Active, Is.EqualTo(1), "The bound presenter must own a text-focus installation.");
+      Assert.That(installer.LastRoot, Is.SameAs(presenter.transform));
+      Assert.That(installer.FieldCount, Is.GreaterThanOrEqualTo(1));
+      var laterField = new GameObject("Later text widget", typeof(RectTransform), typeof(Image), typeof(TMP_InputField));
+      laterField.transform.SetParent(presenter.transform, false);
+      session.Select(new MenuActionId("second"));
+      Assert.That(installer.FieldCount, Is.GreaterThanOrEqualTo(2), "Re-rendering must install dynamically added fields.");
+      Assert.That(installer.Active, Is.EqualTo(1), "Refreshing must retire its previous installation.");
+      presenter.Unbind();
+      Assert.That(installer.Active, Is.Zero, "Closing the presenter must release its focus installation.");
+    }
+
+    [Test]
+    public void ReentrantTextFocusInstallationDoesNotReplaceNewerWidgetScope()
+    {
+      var presenter = Presenter<ListMenuPresenter>(new[] { Command("first"), Command("second") }, out var profile);
+      var canvas = presenter.GetComponentInParent<Canvas>();
+      presenter.Unbind(); context.Dispose();
+      var installer = new RecordingFocusInstaller();
+      ConstructorInfo constructor = null;
+      foreach (var candidate in typeof(MenuPresentationContext).GetConstructors())
+      {
+        var parameters = candidate.GetParameters();
+        if (parameters.Length == 10 && parameters[9].ParameterType == typeof(INativeFocusViewInstaller))
+          constructor = candidate;
+      }
+      Assert.That(constructor, Is.Not.Null);
+      context = (MenuPresentationContext)constructor.Invoke(new object[]
+        { canvas, Vector2.zero, null, null, (Func<MenuLabel, string>)(label => label.Fallback), null, null, null, null, installer });
+      var initialField = new GameObject("Initial text widget", typeof(RectTransform), typeof(Image), typeof(TMP_InputField));
+      initialField.transform.SetParent(presenter.transform, false);
+      installer.OnInstall = () =>
+      {
+        installer.OnInstall = null;
+        var newField = new GameObject("Reentrant text widget", typeof(RectTransform), typeof(Image), typeof(TMP_InputField));
+        newField.transform.SetParent(presenter.transform, false);
+        session.Select(new MenuActionId("second"));
+      };
+      presenter.Bind(session, profile, context);
+      Assert.That(installer.Active, Is.EqualTo(1));
+      Assert.That(installer.ActiveFieldCount, Is.EqualTo(2),
+        "The older outer installation must not replace the newer reentrant widget scope.");
+      presenter.Unbind();
+      Assert.That(installer.Active, Is.Zero);
+    }
+
+    [Test]
+    public void LateBoundaryKeepsOverlappingMenusAndDesiredDisabledState()
+    {
+      var events = CreateEventSystem(); events.sendNavigationEvents = false;
+      var module = events.gameObject.AddComponent<InputSystemUIInputModule>();
+      var asset = ScriptableObject.CreateInstance<InputActionAsset>(); cleanup.Add(asset);
+      asset.AddActionMap("UI");
+      using var source = new InputService(); source.Initialize(asset);
+      var first = Presenter<ListMenuPresenter>(new[] { Command("first") }, out _);
+      var secondObject = new GameObject("Second presenter", typeof(RectTransform));
+      secondObject.transform.SetParent(first.transform.parent, false);
+      var second = secondObject.AddComponent<ListMenuPresenter>();
+      var secondProfile = ScriptableObject.CreateInstance<MenuProfile>(); cleanup.Add(secondProfile);
+      using var secondSession = new MenuSession();
+      secondSession.Open(new[] { Command("second") }, new MenuContext());
+      second.Bind(secondSession, secondProfile, context);
+      using var boundary = new NativeUiInputBoundary(events, module, source);
+      boundary.SetDesiredNavigationEnabled(true);
+      Assert.That(events.sendNavigationEvents, Is.False, "Both menu leases must transfer to the boundary.");
+      first.Unbind();
+      Assert.That(events.sendNavigationEvents, Is.False, "Closing one host must retain the other host's fence.");
+      boundary.SetDesiredNavigationEnabled(false);
+      second.Unbind();
+      Assert.That(events.sendNavigationEvents, Is.False, "The latest disabled desired state must survive both closes.");
+    }
+
+    [Test]
+    public void FailingBoundaryObserverCannotUndoAnOpenMenusOwnership()
+    {
+      var events = CreateEventSystem(); events.sendNavigationEvents = true;
+      var module = events.gameObject.AddComponent<InputSystemUIInputModule>();
+      var asset = ScriptableObject.CreateInstance<InputActionAsset>(); cleanup.Add(asset);
+      asset.AddActionMap("UI");
+      using var source = new InputService(); source.Initialize(asset);
+      var presenter = Presenter<ListMenuPresenter>(new[] { Command("first") }, out _);
+      Assert.That(events.sendNavigationEvents, Is.False);
+      Action<EventSystem, NativeUiInputBoundary> failing = (_, _) => throw new InvalidOperationException("observer failure");
+      NativeUiInputBoundary.Created += failing;
+      NativeUiInputBoundary boundary = null;
+      try
+      {
+        Assert.DoesNotThrow(() => boundary = new NativeUiInputBoundary(events, module, source),
+          "An unrelated observer failure must not roll back another owner's live menu lease.");
+        Assert.That(NativeUiInputBoundary.TryGet(events, out var registered), Is.True);
+        Assert.That(registered, Is.SameAs(boundary));
+        Assert.That(events.sendNavigationEvents, Is.False, "The menu must continue owning navigation.");
+        presenter.Unbind();
+      }
+      finally
+      {
+        NativeUiInputBoundary.Created -= failing;
+        boundary?.Dispose();
+      }
+    }
+
+    private sealed class RecordingFocusInstaller : INativeFocusViewInstaller
+    {
+      public int Active { get; private set; }
+      public int FieldCount { get; private set; }
+      private readonly List<FocusScope> scopes = new List<FocusScope>();
+      public int ActiveFieldCount => scopes.Count == 0 ? 0 : scopes[scopes.Count - 1].FieldCount;
+      public Transform LastRoot { get; private set; }
+      public Action OnInstall { get; set; }
+      public IDisposable Install(Transform root)
+      {
+        LastRoot = root;
+        FieldCount = root.GetComponentsInChildren<TMP_InputField>(true).Length;
+        int count = FieldCount;
+        OnInstall?.Invoke();
+        Active++;
+        var scope = new FocusScope(this, count); scopes.Add(scope); return scope;
+      }
+      private sealed class FocusScope : IDisposable
+      {
+        private RecordingFocusInstaller owner;
+        public int FieldCount { get; }
+        public FocusScope(RecordingFocusInstaller owner, int fieldCount) { this.owner = owner; FieldCount = fieldCount; }
+        public void Dispose() { if (owner == null) return; owner.Active--; owner.scopes.Remove(this); owner = null; }
+      }
     }
 
     [Test]

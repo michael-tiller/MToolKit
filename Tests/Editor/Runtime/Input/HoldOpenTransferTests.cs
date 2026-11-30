@@ -13,6 +13,130 @@ namespace MToolKit.Tests.Editor.Runtime.Input
 {
   public sealed class HoldOpenTransferTests
   {
+    [TestCase(false, false, InputCommandOrigin.Pointer)]
+    [TestCase(false, true, InputCommandOrigin.Pointer)]
+    [TestCase(true, false, InputCommandOrigin.Touch)]
+    [TestCase(true, true, InputCommandOrigin.Touch)]
+    public void PointerAndTouchTransferPreserveOrigin(bool touch, bool cancel, InputCommandOrigin expected)
+    {
+      using var f = new PointerTransferFixture(touch);
+      f.Press();
+      Assert.That(f.Accepted, Is.True, "A real pointer gesture must transfer to the destination.");
+      Assert.That(f.OpenOrigin, Is.EqualTo(expected));
+      if (cancel) InputSystem.DisableDevice(f.Device);
+      else f.Release();
+      Assert.That(f.Completed, Is.EqualTo(1));
+      Assert.That(f.WasCancelled, Is.EqualTo(cancel));
+      Assert.That(f.CompletionOrigin, Is.EqualTo(expected));
+    }
+
+    [TestCase(false, false)]
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    public void PointerAndTouchTransferExposeTheExactOpeningControl(bool touch, bool cancel)
+    {
+      using var f = new PointerTransferFixture(touch);
+      f.Press();
+      Assert.That(f.Accepted, Is.True);
+      Assert.That(f.OpenControl, Is.Not.Null, "A physical opener must expose its triggering control.");
+      Assert.That(f.OpenControl.device, Is.SameAs(f.Device));
+      if (cancel) InputSystem.DisableDevice(f.Device); else f.Release();
+      Assert.That(f.Completed, Is.EqualTo(1));
+      Assert.That(f.CompletionControl, Is.SameAs(f.OpenControl), "A transferred gesture must retain the same physical source.");
+    }
+
+    private sealed class PointerTransferFixture : IDisposable
+    {
+      private const string Feature = "RUN_PLAYER_UPDATES_IN_EDIT_MODE";
+      private readonly InputSettings settings = InputSystem.settings;
+      private readonly InputSettings.UpdateMode oldMode;
+      private readonly InputSettings.BackgroundBehavior oldBackground;
+      private readonly bool oldUpdates, touch;
+      private readonly Mouse oldMouse;
+      private readonly Touchscreen oldTouch;
+      private InputActionAsset asset;
+      private InputService source;
+      private ContextualInputCoordinator coordinator;
+      private IInputContextLease opener, destination;
+      private InputPressActivation press;
+      public InputDevice Device { get; private set; }
+      public bool Accepted, WasCancelled;
+      public int Completed;
+      public InputCommandOrigin OpenOrigin, CompletionOrigin;
+      public InputControl OpenControl, CompletionControl;
+
+      public PointerTransferFixture(bool touch)
+      {
+        this.touch = touch;
+        oldMode = settings.updateMode; oldBackground = settings.backgroundBehavior;
+        oldMouse = Mouse.current; oldTouch = Touchscreen.current;
+        var query = typeof(InputSettings).GetMethod("IsFeatureEnabled", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.That(query, Is.Not.Null);
+        oldUpdates = (bool)query.Invoke(settings, new object[] { Feature });
+        Assert.That(Object.FindFirstObjectByType<PlayerInput>(), Is.Null);
+        try
+        {
+          settings.updateMode = InputSettings.UpdateMode.ProcessEventsInDynamicUpdate;
+          settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+          settings.SetInternalFeatureFlag(Feature, true);
+          Device = touch ? (InputDevice)InputSystem.AddDevice<Touchscreen>() : InputSystem.AddDevice<Mouse>();
+          asset = ScriptableObject.CreateInstance<InputActionAsset>();
+          var map = asset.AddActionMap("PointerTransfer");
+          var action = map.AddAction("Open", InputActionType.Button,
+            touch ? "<Touchscreen>/primaryTouch/press" : "<Mouse>/leftButton");
+          source = new InputService(); source.Initialize(asset);
+          source.RuntimeActions.devices = new[] { Device }; source.Enable();
+          coordinator = new ContextualInputCoordinator(source);
+          var transfer = new InputGestureTransferCoordinator(coordinator);
+          var owner = new object(); var nextOwner = new object();
+          var gesture = new InputGestureId(Guid.NewGuid());
+          var release = new InputCommandId(Guid.NewGuid()); var cancel = new InputCommandId(Guid.NewGuid());
+          InputCommand Completion(InputCommandId id, bool cancelled) => InputCommand.CreateWithContext(id, nextOwner,
+            new InputCommandState(true, true), (_, context, __) =>
+            { Completed++; WasCancelled = cancelled; CompletionOrigin = context.Origin; CompletionControl = context.Control; return UniTask.FromResult(InputInvocationResult.Invoked); });
+          var openCommand = InputCommand.CreateWithContext(new InputCommandId(Guid.NewGuid()), owner,
+            new InputCommandState(true, true), (_, context, __) =>
+            {
+              OpenOrigin = context.Origin; OpenControl = context.Control;
+              destination = coordinator.Register(new InputContextSpec(nextOwner, new InputContextId(Guid.NewGuid()),
+                100, true, true, Array.Empty<InputContextClaim>(), directCommands: new[] { Completion(release, false), Completion(cancel, true) }));
+              Accepted = transfer.TryTransfer(opener, gesture, destination, release, cancel);
+              if (Accepted) opener.Dispose();
+              return UniTask.FromResult(InputInvocationResult.Invoked);
+            });
+          press = ScriptableObject.CreateInstance<InputPressActivation>();
+          var claim = new InputContextClaim(new InputRoleId(Guid.NewGuid()), action, openCommand, gesture, press);
+          opener = coordinator.Register(new InputContextSpec(owner, new InputContextId(Guid.NewGuid()),
+            10, false, false, new[] { claim }));
+        }
+        catch { Dispose(); throw; }
+      }
+
+      public void Press()
+      {
+        if (touch) InputSystem.QueueStateEvent(Device, new TouchState { touchId = 1, phase = UnityEngine.InputSystem.TouchPhase.Began, position = new Vector2(100, 100) });
+        else InputSystem.QueueStateEvent(Device, new MouseState().WithButton(MouseButton.Left));
+        InputSystem.Update();
+      }
+      public void Release()
+      {
+        if (touch) InputSystem.QueueStateEvent(Device, new TouchState { touchId = 1, phase = UnityEngine.InputSystem.TouchPhase.Ended, position = new Vector2(100, 100) });
+        else InputSystem.QueueStateEvent(Device, new MouseState());
+        InputSystem.Update();
+      }
+      public void Dispose()
+      {
+        destination?.Dispose(); opener?.Dispose(); coordinator?.Dispose(); source?.Dispose();
+        if (Device != null && Device.added) InputSystem.RemoveDevice(Device);
+        if (oldMouse != null && oldMouse.added) oldMouse.MakeCurrent();
+        if (oldTouch != null && oldTouch.added) oldTouch.MakeCurrent();
+        settings.SetInternalFeatureFlag(Feature, oldUpdates); settings.backgroundBehavior = oldBackground; settings.updateMode = oldMode;
+        if (press != null) Object.DestroyImmediate(press);
+        if (asset != null) Object.DestroyImmediate(asset);
+      }
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void OpeningGestureTransfersReleaseWithoutReplayingToNewOwner(bool openerFirst)

@@ -264,7 +264,7 @@ namespace MToolKit.Runtime.Input
     }
 
     // Pointer positions persist independently of a gesture, so they are not neutral-fenced.
-    private static bool IsHeld(InputControl control)
+    internal static bool IsHeld(InputControl control)
     {
       if (control is ButtonControl button) return button.isPressed;
       if (control.device is Pointer) return false;

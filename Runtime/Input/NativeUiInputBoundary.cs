@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using MToolKit.Runtime.Input.Prompts;
+using Serilog;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
@@ -12,7 +13,7 @@ using Object = UnityEngine.Object;
 namespace MToolKit.Runtime.Input
 {
   /// <summary>Native operations claimed by a scoped UI owner.</summary>
-  public enum NativeUiNavigationOperations { Cancel, All }
+  public enum NativeUiNavigationOperations { Cancel, All, Menu }
 
   /// <summary>Coordinates one explicitly supplied native UI endpoint with contextual input.</summary>
   public sealed class NativeUiInputBoundary : IDisposable, IInputStateChangeMonitor
@@ -39,7 +40,26 @@ namespace MToolKit.Runtime.Input
       }
     }
 
+    private sealed class TextFocusLease : IDisposable
+    {
+      private NativeUiInputBoundary owner;
+      public TextFocusLease(NativeUiInputBoundary owner) => this.owner = owner;
+      public void Dispose() { var current = owner; owner = null; current?.ReleaseTextFocus(); }
+    }
+
     private static readonly Dictionary<EventSystem, NativeUiInputBoundary> owners = new();
+    // Ownership transfer is transactional and must complete before optional observers run.
+    internal static event Action<EventSystem, NativeUiInputBoundary> OwnershipCreated;
+
+    /// <summary>Raised synchronously after an endpoint boundary is created.</summary>
+    public static event Action<EventSystem, NativeUiInputBoundary> Created;
+
+    /// <summary>Finds the boundary already responsible for an EventSystem without taking ownership of it.</summary>
+    public static bool TryGet(EventSystem events, out NativeUiInputBoundary boundary)
+    {
+      if (events == null) { boundary = null; return false; }
+      return owners.TryGetValue(events, out boundary);
+    }
     private readonly EventSystem events;
     private readonly InputSystemUIInputModule module;
     private readonly List<ReferenceSwap> swaps = new();
@@ -48,9 +68,12 @@ namespace MToolKit.Runtime.Input
     private Coroutine pending;
     private Coroutine cancelPending;
     private int leases;
+    private int menuLeases;
+    private int textFocusLeases;
     private int cancelLeases;
     private bool desiredNavigation;
     private bool fencing;
+    private bool navigationExposed;
     private bool cancelFencing;
     private bool monitoring;
     private InputActionReference detachedCancel;
@@ -84,11 +107,25 @@ namespace MToolKit.Runtime.Input
         Bind(() => module.trackedDeviceOrientation, value => module.trackedDeviceOrientation = value, source);
         transition = events.gameObject.AddComponent<NativeUiBoundaryTransition>();
         transition.Owner = this;
+        OwnershipCreated?.Invoke(events, this);
+        NotifyCreated();
       }
       catch
       {
         Finish();
         throw;
+      }
+    }
+
+    private void NotifyCreated()
+    {
+      var observers = Created;
+      if (observers == null) return;
+      foreach (Action<EventSystem, NativeUiInputBoundary> observer in observers.GetInvocationList())
+      {
+        try { observer(events, this); }
+        catch (Exception exception)
+        { Log.ForContext<NativeUiInputBoundary>().Warning(exception, "Native UI boundary observer failed"); }
       }
     }
 
@@ -139,7 +176,7 @@ namespace MToolKit.Runtime.Input
       if (disposed || finished) throw new ObjectDisposedException(nameof(NativeUiInputBoundary));
       if (events == null) throw new InvalidOperationException("The native UI endpoint was destroyed.");
       desiredNavigation = enabled;
-      if (!fencing) events.sendNavigationEvents = enabled;
+      if (!fencing || navigationExposed) events.sendNavigationEvents = enabled;
     }
 
     /// <summary>Notifies the boundary when endpoint activation or EventSystem routing changes.</summary>
@@ -161,6 +198,34 @@ namespace MToolKit.Runtime.Input
     }
 
     public IDisposable AcquireNavigationOwnership() => AcquireNavigationOwnership(NativeUiNavigationOperations.All);
+
+    /// <summary>Temporarily yields menu-owned navigation to an eligible native text field.</summary>
+    /// <remarks>Independent All leases remain exclusive. Exposure waits for neutral and a UI transition.</remarks>
+    public IDisposable AcquireTextFocus()
+    {
+      if (disposed || finished) throw new ObjectDisposedException(nameof(NativeUiInputBoundary));
+      if (events == null || module == null) throw new InvalidOperationException("The native UI endpoint was destroyed.");
+      textFocusLeases++;
+      try { if (fencing && !IsNavigationBlocked()) ScheduleIfNeutral(); }
+      catch { textFocusLeases--; throw; }
+      return new TextFocusLease(this);
+    }
+
+    private void ReleaseTextFocus()
+    {
+      if (finished || textFocusLeases == 0) return;
+      textFocusLeases--;
+      if (fencing && IsNavigationBlocked()) CloseNavigation();
+    }
+
+    private bool IsNavigationBlocked() => leases != 0 || (menuLeases != 0 && textFocusLeases == 0);
+
+    private void CloseNavigation()
+    {
+      CancelPending();
+      navigationExposed = false;
+      if (events != null) events.sendNavigationEvents = false;
+    }
 
     public IDisposable AcquireNavigationOwnership(NativeUiNavigationOperations operations)
     {
@@ -203,18 +268,23 @@ namespace MToolKit.Runtime.Input
         }
         return new Lease(this, operations);
       }
-      if (operations != NativeUiNavigationOperations.All) throw new ArgumentOutOfRangeException(nameof(operations));
-      if (leases++ == 0)
+      if (operations != NativeUiNavigationOperations.All && operations != NativeUiNavigationOperations.Menu)
+        throw new ArgumentOutOfRangeException(nameof(operations));
+      if (operations == NativeUiNavigationOperations.All) leases++; else menuLeases++;
+      if (!fencing)
       {
-        if (!fencing)
+        desiredNavigation = events.sendNavigationEvents;
+        fencing = true;
+        try { BeginMonitoring(); }
+        catch
         {
-          desiredNavigation = events.sendNavigationEvents;
-          fencing = true;
-          events.sendNavigationEvents = false;
-          BeginMonitoring();
+          fencing = false;
+          if (operations == NativeUiNavigationOperations.All) leases--; else menuLeases--;
+          throw;
         }
-        CancelPending();
       }
+      if (IsNavigationBlocked()) CloseNavigation();
+      else ScheduleIfNeutral();
       return new Lease(this, operations);
     }
 
@@ -225,8 +295,15 @@ namespace MToolKit.Runtime.Input
         if (!finished && cancelLeases > 0 && --cancelLeases == 0) ScheduleCancelIfNeutral();
         return;
       }
-      if (finished || leases == 0) return;
-      if (--leases == 0) ScheduleIfNeutral();
+      if (finished) return;
+      if (operations == NativeUiNavigationOperations.Menu)
+      { if (menuLeases == 0) return; menuLeases--; }
+      else
+      { if (leases == 0) return; leases--; }
+      if (IsNavigationBlocked()) CloseNavigation();
+      else if (navigationExposed && menuLeases == 0)
+      { fencing = false; navigationExposed = false; FinishTransitionIfIdle(); }
+      else ScheduleIfNeutral();
     }
 
     public void Dispose()
@@ -234,43 +311,66 @@ namespace MToolKit.Runtime.Input
       if (disposed) return;
       disposed = true;
       leases = 0;
+      menuLeases = 0;
+      textFocusLeases = 0;
       cancelLeases = 0;
+      navigationExposed = false;
       if (!fencing && !cancelFencing) Finish();
       else { ScheduleIfNeutral(); ScheduleCancelIfNeutral(); }
     }
 
     private void BeginMonitoring()
     {
+      bool started = !monitoring;
       if (!monitoring)
       {
         monitoring = true;
         InputSystem.onActionChange += OnActionChange;
         InputSystem.onDeviceChange += OnDeviceChange;
       }
-      RefreshControls();
+      try { RefreshControls(); }
+      catch { if (started) StopMonitoring(); throw; }
     }
 
     private void RefreshControls()
     {
+      var next = new List<InputControl>();
+      if (module != null)
+      {
+        AddControls(next, module.move);
+        AddControls(next, module.submit);
+        AddControls(next, module.cancel);
+        if (cancelFencing) AddControls(next, detachedCancel);
+      }
+      var added = new List<InputControl>();
+      try
+      {
+        foreach (var control in next)
+        {
+          if (controls.Contains(control)) continue;
+          InputState.AddChangeMonitor(control, this);
+          added.Add(control);
+        }
+      }
+      catch
+      {
+        foreach (var control in added)
+          if (control.device.added) InputState.RemoveChangeMonitor(control, this);
+        throw;
+      }
       foreach (var control in controls)
-        if (control.device.added) InputState.RemoveChangeMonitor(control, this);
-      controls.Clear();
-      if (module == null) return;
-      AddControls(module.move);
-      AddControls(module.submit);
-      AddControls(module.cancel);
-      if (cancelFencing) AddControls(detachedCancel);
+        if (control.device.added && !next.Contains(control)) InputState.RemoveChangeMonitor(control, this);
+      controls.Clear(); controls.AddRange(next);
     }
 
-    private void AddControls(InputActionReference reference)
+    private static void AddControls(List<InputControl> result, InputActionReference reference)
     {
       var action = reference != null ? reference.action : null;
       if (action == null) return;
       foreach (var control in action.controls)
       {
-        if (control == null || !control.device.added || controls.Contains(control)) continue;
-        controls.Add(control);
-        InputState.AddChangeMonitor(control, this);
+        if (control == null || !control.device.added || result.Contains(control)) continue;
+        result.Add(control);
       }
     }
 
@@ -283,7 +383,7 @@ namespace MToolKit.Runtime.Input
 
     private void ScheduleIfNeutral()
     {
-      if (finished || !fencing || leases != 0 || pending != null) return;
+      if (finished || !fencing || IsNavigationBlocked() || navigationExposed || pending != null) return;
       if (events == null || module == null || transition == null)
       {
         Finish(false);
@@ -299,12 +399,13 @@ namespace MToolKit.Runtime.Input
       // following EventSystem update; onAfterUpdate runs too early for this purpose.
       yield return null;
       pending = null;
-      if (finished || !fencing || leases != 0) yield break;
+      if (finished || !fencing || IsNavigationBlocked()) yield break;
       if (events == null || module == null) { Finish(false); yield break; }
       if (!IsNeutral() || EventSystem.current != events || events.currentInputModule != module || !module.isActiveAndEnabled)
         yield break;
-      fencing = false;
       events.sendNavigationEvents = desiredNavigation;
+      if (menuLeases != 0) { navigationExposed = true; yield break; }
+      fencing = false;
       FinishTransitionIfIdle();
     }
 

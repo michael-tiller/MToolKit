@@ -4,6 +4,7 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using MToolKit.ContextMenus.Configuration;
 using MToolKit.ContextMenus.Presentation;
+using MToolKit.Runtime.Input.Contexts;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -15,7 +16,8 @@ namespace MToolKit.ContextMenus.Hosting
       Vector2 screenPosition, string profileName = null, MenuProfile profile = null,
       IEnumerable<InputAction> gameplayActions = null, bool activationHeld = false,
       Func<MenuLabel, string> labelResolver = null, MenuAnchorPolicy? anchorOverride = null,
-      Func<bool> backInputAllowed = null)
+      Func<bool> backInputAllowed = null, IInputContextLease openingOwner = null,
+      InputGestureId openingGesture = default, Action<bool> gestureTransferResult = null)
     {
       if (actions == null) throw new ArgumentNullException(nameof(actions));
       var snapshot = new MenuAction[actions.Count];
@@ -26,6 +28,8 @@ namespace MToolKit.ContextMenus.Hosting
       ScreenPosition = screenPosition; ProfileName = profileName; Profile = profile;
       GameplayActions = gameplayActions; ActivationHeld = activationHeld; LabelResolver = labelResolver;
       AnchorOverride = anchorOverride; BackInputAllowed = backInputAllowed;
+      OpeningOwner = openingOwner; OpeningGesture = openingGesture;
+      this.gestureTransferResult = gestureTransferResult;
     }
     public IReadOnlyList<MenuAction> Actions { get; }
     public MenuContext Context { get; }
@@ -38,6 +42,14 @@ namespace MToolKit.ContextMenus.Hosting
     public Func<MenuLabel, string> LabelResolver { get; }
     public MenuAnchorPolicy? AnchorOverride { get; }
     public Func<bool> BackInputAllowed { get; }
+    public IInputContextLease OpeningOwner { get; }
+    public InputGestureId OpeningGesture { get; }
+    private Action<bool> gestureTransferResult;
+    internal void ReportGestureTransfer(bool accepted)
+    {
+      var callback = gestureTransferResult; gestureTransferResult = null;
+      callback?.Invoke(accepted);
+    }
   }
 
   public interface IContextMenuHostService : IDisposable

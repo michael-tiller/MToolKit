@@ -5,7 +5,7 @@ Open **Tools → MToolKit → Context Menus → Style Wizard**. It edits saved a
 ## Create shared settings and styles
 
 1. Choose **New default style configuration**. Source assets default to `Assets/Editor/MToolKit/Menus`. A configuration references one reusable `MenuCommonSettings` asset.
-2. Expand **Shared common settings** to assign shared state style assets. Input, accessibility, placement and fallback composition are in the separate collapsed section.
+2. Expand **Shared common settings** to assign shared state style assets. Input, accessibility, placement and fallback composition are in the separate collapsed section. Assign the shared `InputContextProfile` there; a style can explicitly override it, including clearing it to use legacy bindings. An empty shared reference preserves an existing output's contextual profile.
 3. Expand a style and assign its correctly typed **Theme set**, or use **Create**. Open **Details** to edit that source asset. Each family owns its own dimensions and visual composition.
 4. Choose **Preview all changes** or **Preview changes** for one style. Inspect diagnostics and the exact proposed runtime paths.
 5. Choose **Rebuild all styles** or **Rebuild this style**. Without a current preview, the first press creates the preview; press again after reviewing it.
@@ -26,7 +26,7 @@ Each recipe accepts one specific source asset type through Unity's typed object 
 
 These derive from Editor-only `MenuPresentationThemeSet`. A source also owns visible-item capacity, item/button size, center visibility, backdrop and optional presenter/item/center/secondary prefabs. Its `ThemeOverrides` reference supplies the per-style runtime state layer. Empty visual references inherit Common, then retain an existing output reference.
 
-An assigned theme source owns the family's visual geometry and composition. Existing recipe fields remain under **Advanced inline fallback** and apply when that source is absent. Input bindings, tool/gameplay behavior and recipe navigation policy are outside the theme source. Custom recipes retain their project-defined presenter and inline configuration.
+An assigned theme source owns the family's visual geometry and composition. Existing recipe fields remain under **Advanced inline fallback** and apply when that source is absent. Contextual input profiles, compatibility bindings, tool/gameplay behavior and recipe navigation policy are outside the theme source. Custom recipes retain their project-defined presenter and inline configuration.
 
 The shared layout `ApplyTo` methods serve both typed sources and legacy inline recipes. Rebuild copies effective values into the existing `MenuProfile`; runtime presenters read that profile. State changes never select another radius, row height or hit-test geometry from a state asset.
 

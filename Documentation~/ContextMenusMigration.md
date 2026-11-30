@@ -71,18 +71,20 @@ instances remain distinct. A host omits legacy rebinder registration when its in
 owns foreign clones and the service has no release contract. Application-owned direct-router
 registrations keep the legacy behavior.
 
-`MenuOpenRequest.GameplayActions` lists actions that must stop while the menu is open.
-The shared ownership coordinator restores each prior enabled state and quarantines held
-buttons until release. It does not infer a game's movement/fire maps or enable whole maps.
-Choose native uGUI or semantic navigation in each profile, and wire the corresponding UI
-module/actions. Use independent actions for independent operations.
+For contextual menus, author `InputContextProfile` roles, assign the profile to the menu
+profile, and supply the shared `IContextualInputCoordinator` and canonical action source.
+Track the gameplay maps through the shared ownership service; the modal menu restores their
+current desired state on close. The roles determine semantic navigation and pointer ownership.
+`MenuOpenRequest.GameplayActions` and the profile's `MenuInputBindings` remain the legacy
+fallback for profiles without contextual input. Use independent actions for independent operations.
 
 Supply `anchorOverride` to preserve a legacy per-call anchor without mutating a shared
 profile. Supply live `backInputAllowed` when an interaction/tool owner may consume the
 same Back edge first. Custom native presenters should consult the presentation context's
 `CanHandleBackInput`; do not send local submenu Back into MTK's full-screen navigation
-stack. Hold activation uses the configured action plus `activationHeld:true`, not raw
-controller button polling.
+stack. For contextual hold activation, transfer the opening invocation's lease and gesture
+with `activationHeld:true`; the shared coordinator owns release and cancellation without
+raw controller button polling.
 
 ## Dirigible's compatibility path
 

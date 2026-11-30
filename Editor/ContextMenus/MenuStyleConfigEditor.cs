@@ -19,7 +19,7 @@ namespace MToolKit.Editor.ContextMenus
     private readonly HashSet<string> composition = new HashSet<string>();
     private static readonly HashSet<string> BaseFields = new HashSet<string> {
       "Id", "AssetName", "Output", "PresenterPrefab", "ItemPrefab", "CenterPrefab", "SecondaryPrefab",
-      "ThemeOverrides", "ThemeSet", "Skin", "OverrideShowCenter", "ShowCenter", "OverrideInputBindings", "InputBindings", "MaximumVisibleItems", "WidgetSize", "Navigation"
+      "ThemeOverrides", "ThemeSet", "Skin", "OverrideShowCenter", "ShowCenter", "OverrideContextInputProfile", "ContextInputProfile", "OverrideInputBindings", "InputBindings", "MaximumVisibleItems", "WidgetSize", "Navigation"
     };
 
     private void OnDisable()
@@ -88,7 +88,9 @@ namespace MToolKit.Editor.ContextMenus
             }
             EditorGUI.indentLevel--;
           }
-          Draw(property, "Navigation", "OverrideInputBindings");
+          Draw(property, "Navigation", "OverrideContextInputProfile");
+          if (property.FindPropertyRelative("OverrideContextInputProfile").boolValue) Draw(property, "ContextInputProfile");
+          Draw(property, "OverrideInputBindings");
           if (property.FindPropertyRelative("OverrideInputBindings").boolValue) Draw(property, "InputBindings");
           EditorGUILayout.BeginHorizontal();
           if (GUILayout.Button("Geometry")) previewIndex = i;
@@ -146,7 +148,7 @@ namespace MToolKit.Editor.ContextMenus
           DrawFallbackSkin(common.FindProperty("Skin"));
           Draw(common, "ItemPrefab", "CenterPrefab", "SecondaryPrefab", "FallbackProfile", "ShowCenter", "ShowBackControl", "Backdrop");
           EditorGUILayout.LabelField("Input", EditorStyles.boldLabel);
-          Draw(common, "InputBindings", "AnalogDeadZone", "AnalogHysteresis", "AnalogSelectionResetDelay");
+          Draw(common, "ContextInputProfile", "InputBindings", "AnalogDeadZone", "AnalogHysteresis", "AnalogSelectionResetDelay");
           EditorGUILayout.LabelField("Accessibility and placement", EditorStyles.boldLabel);
           Draw(common, "Anchor", "MinimumTargetSize", "ReducedMotion", "Transition");
         }

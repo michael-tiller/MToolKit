@@ -271,6 +271,7 @@ namespace MToolKit.Editor.ContextMenus
         if (common.CenterPrefab != null) profile.CenterPrefab = common.CenterPrefab;
         if (common.SecondaryPrefab != null) profile.SecondaryPrefab = common.SecondaryPrefab;
         if (common.FallbackProfile != null) profile.FallbackProfile = common.FallbackProfile;
+        if (common.ContextInputProfile != null) profile.ContextInputProfile = common.ContextInputProfile;
         profile.InputBindings = Clone(common.InputBindings);
         profile.Transition = common.Transition;
         profile.Anchor = common.Anchor;
@@ -288,6 +289,7 @@ namespace MToolKit.Editor.ContextMenus
           if (recipe.SecondaryPrefab != null) profile.SecondaryPrefab = recipe.SecondaryPrefab;
           if (recipe.Skin != null) profile.Skin = recipe.Skin;
         }
+        if (recipe.OverrideContextInputProfile) profile.ContextInputProfile = recipe.ContextInputProfile;
         if (recipe.OverrideInputBindings) profile.InputBindings = Clone(recipe.InputBindings);
         recipe.ApplySpecialized(profile);
         // Unity materializes an unassigned serialized AssetReference as an empty wrapper when cloning assets.

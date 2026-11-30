@@ -57,6 +57,7 @@ using UnityEngine.InputSystem;
 // seam) and Registration.Seq. Making those public instead would let shipped code silence player-facing
 // errors, which is what the #if UNITY_INCLUDE_TESTS guard exists to prevent.
 [assembly: InternalsVisibleTo("MToolKit.Tests.Editor")]
+[assembly: InternalsVisibleTo("MToolKit.ContextMenus")]
 
 namespace MToolKit.Runtime.Installer
 {

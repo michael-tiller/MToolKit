@@ -22,8 +22,9 @@ namespace MToolKit.Tests.Editor.Runtime.Input
       Assert.That(InputStandardRoles.Back.Value, Is.EqualTo(Guid.Parse("d99e510f-f49e-47b0-a4a4-0e49e1b114df")));
       Assert.That(InputStandardRoles.Previous.Value, Is.EqualTo(Guid.Parse("b7189bce-3622-4386-ac3b-be3edad47c86")));
       Assert.That(InputStandardRoles.Next.Value, Is.EqualTo(Guid.Parse("19636178-8b8d-432c-9d63-fcdc20ee0099")));
+      Assert.That(InputStandardRoles.PointerSubmit.Value, Is.EqualTo(Guid.Parse("d2766d54-ab22-4a08-aa04-df4221ce2f40")));
       var all = new[] { InputStandardRoles.Navigate, InputStandardRoles.Point, InputStandardRoles.Scroll,
-        InputStandardRoles.Submit, InputStandardRoles.Back, InputStandardRoles.DismissAll,
+        InputStandardRoles.Submit, InputStandardRoles.PointerSubmit, InputStandardRoles.Back, InputStandardRoles.DismissAll,
         InputStandardRoles.Previous, InputStandardRoles.Next, InputStandardRoles.PreviousSecondary,
         InputStandardRoles.NextSecondary, InputStandardRoles.Auxiliary, InputStandardRoles.Additional,
         InputStandardRoles.FurtherAuxiliary1, InputStandardRoles.FurtherAuxiliary2,

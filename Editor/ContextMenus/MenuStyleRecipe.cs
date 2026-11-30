@@ -1,6 +1,7 @@
 using System;
 using MToolKit.ContextMenus.Configuration;
 using MToolKit.ContextMenus.Input;
+using MToolKit.Runtime.Input.Contexts;
 using UnityEngine;
 
 namespace MToolKit.Editor.ContextMenus
@@ -22,6 +23,9 @@ namespace MToolKit.Editor.ContextMenus
     public MenuSkin Skin;
     public bool OverrideShowCenter;
     public bool ShowCenter;
+    [Tooltip("Use this style's contextual input profile instead of the shared profile. An empty override selects legacy bindings.")]
+    public bool OverrideContextInputProfile;
+    public InputContextProfile ContextInputProfile;
     public bool OverrideInputBindings;
     public MenuInputBindings InputBindings = new MenuInputBindings();
     public int MaximumVisibleItems = 8;

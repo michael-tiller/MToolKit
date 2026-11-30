@@ -238,10 +238,10 @@ namespace MToolKit.ContextMenus.Presentation
         int selectedRing = ringIndex;
         var pointer = graphic.GetComponent<MenuSectorPointer>();
         if (pointer == null) pointer = graphic.gameObject.AddComponent<MenuSectorPointer>();
-        pointer.Configure(() => SelectPointerAction(action, selectedRing), Profile.InputBindings.RoutePointerClick || !action.Behavior.IsInteractive ? null
+        pointer.Configure(() => SelectPointerAction(action, selectedRing), SemanticPointerRouting || !action.Behavior.IsInteractive ? null
           : () => ActivateRingActionAsync(action, selectedRing).Forget(), () => ClearPointerHover(action), HandlePointerExit);
         item.Bind(StateFor(action, selected,
-          Profile.InputBindings.RoutePointerClick || !action.Behavior.IsInteractive ? null : () => ActivateRingActionAsync(action, selectedRing).Forget(),
+          SemanticPointerRouting || !action.Behavior.IsInteractive ? null : () => ActivateRingActionAsync(action, selectedRing).Forget(),
           () => SelectRingAction(action, selectedRing)));
         ConfigureNavigation(item);
         // Only factory-owned widgets defer their selection marker to the native sector.

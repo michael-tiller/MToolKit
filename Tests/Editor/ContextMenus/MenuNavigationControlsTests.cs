@@ -249,6 +249,49 @@ namespace MToolKit.Tests.Editor.ContextMenus
       Assert.That(output.Navigation, Is.EqualTo(MenuNavigationPolicy.Inline));
     }
 
+    [Test]
+    public void Contextual_input_authoring_inherits_shared_profile_and_honors_explicit_style_override()
+    {
+      var commonType = EditorType("MenuCommonSettings");
+      var recipeType = EditorType("ListMenuStyleRecipe");
+      var authoring = EditorType("MenuStyleAuthoring");
+      var common = Own(ScriptableObject.CreateInstance(commonType));
+      var shared = Own(ScriptableObject.CreateInstance<MToolKit.Runtime.Input.Contexts.InputContextProfile>());
+      var replacement = Own(ScriptableObject.CreateInstance<MToolKit.Runtime.Input.Contexts.InputContextProfile>());
+      var sharedField = commonType.GetField("ContextInputProfile");
+      var overrideField = recipeType.GetField("OverrideContextInputProfile");
+      var replacementField = recipeType.GetField("ContextInputProfile");
+      Assert.That(sharedField, Is.Not.Null, "Common settings must expose the shared contextual input profile.");
+      Assert.That(overrideField, Is.Not.Null, "Each style must be able to override the shared profile.");
+      Assert.That(replacementField, Is.Not.Null);
+      sharedField.SetValue(common, shared);
+      var recipe = Activator.CreateInstance(recipeType);
+      var candidate = authoring.GetMethod("CreateCandidate", BindingFlags.Static | BindingFlags.NonPublic);
+      Assert.That(candidate, Is.Not.Null);
+
+      var inherited = Own((MenuProfile)candidate.Invoke(null, new[] { common, recipe }));
+      Assert.That(inherited.ContextInputProfile, Is.SameAs(shared));
+      Assert.That(inherited.InputBindings, Is.Not.Null, "Legacy profile compatibility must remain available.");
+
+      overrideField.SetValue(recipe, true);
+      replacementField.SetValue(recipe, replacement);
+      var overridden = Own((MenuProfile)candidate.Invoke(null, new[] { common, recipe }));
+      Assert.That(overridden.ContextInputProfile, Is.SameAs(replacement));
+
+      replacementField.SetValue(recipe, null);
+      var cleared = Own((MenuProfile)candidate.Invoke(null, new[] { common, recipe }));
+      Assert.That(cleared.ContextInputProfile, Is.Null, "An explicit override can select legacy compatibility.");
+
+      var existing = Own(ScriptableObject.CreateInstance<MenuProfile>());
+      existing.ContextInputProfile = replacement;
+      recipeType.GetField("Output").SetValue(recipe, existing);
+      sharedField.SetValue(common, null);
+      overrideField.SetValue(recipe, false);
+      var retained = Own((MenuProfile)candidate.Invoke(null, new[] { common, recipe }));
+      Assert.That(retained.ContextInputProfile, Is.SameAs(replacement),
+        "An older authoring asset with no shared profile must not erase an existing output configuration.");
+    }
+
     private T Own<T>(T value) where T : Object { owned.Add(value); return value; }
     private InputActionReference Reference(InputAction action) => Own(InputActionReference.Create(action));
     private MenuAction Command(string id)

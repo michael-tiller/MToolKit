@@ -9,6 +9,7 @@ namespace MToolKit.Runtime.Input.Contexts
     public static readonly InputRoleId Point = new InputRoleId(new Guid("eb32691c-ec36-4fd2-9377-8624854560d9"));
     public static readonly InputRoleId Scroll = new InputRoleId(new Guid("e07aabc0-c06b-46d2-a86e-0fface04f9ae"));
     public static readonly InputRoleId Submit = new InputRoleId(new Guid("bd62c960-8702-47a9-ba49-93da44a6ff04"));
+    public static readonly InputRoleId PointerSubmit = new InputRoleId(new Guid("d2766d54-ab22-4a08-aa04-df4221ce2f40"));
     public static readonly InputRoleId Back = new InputRoleId(new Guid("d99e510f-f49e-47b0-a4a4-0e49e1b114df"));
     public static readonly InputRoleId DismissAll = new InputRoleId(new Guid("5313b20b-079c-45d1-898b-083581b4a5c9"));
     public static readonly InputRoleId Previous = new InputRoleId(new Guid("b7189bce-3622-4386-ac3b-be3edad47c86"));

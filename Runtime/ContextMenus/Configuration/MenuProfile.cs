@@ -51,6 +51,8 @@ namespace MToolKit.ContextMenus.Configuration
     [field: SerializeField] public MenuTransitionAsset Transition { get; set; }
     [field: SerializeField] public float MinimumTargetSize { get; set; } = 32;
     [field: SerializeField] public MenuInputBindings InputBindings { get; set; } = new MenuInputBindings();
+    /// <summary>Authored contextual input roles for this presentation.</summary>
+    [field: SerializeField] public MToolKit.Runtime.Input.Contexts.InputContextProfile ContextInputProfile { get; set; }
     [field: SerializeField] public float AnalogDeadZone { get; set; } = .25f;
     [field: SerializeField] public float AnalogHysteresis { get; set; } = 5;
     [field: SerializeField, Tooltip("Unscaled seconds at stick neutral before clearing selection. Zero clears immediately.")]
@@ -61,6 +63,9 @@ namespace MToolKit.ContextMenus.Configuration
 
     /// <summary>Authoring diagnostics never silently clamp hit targets or replace a caller's custom component.</summary>
     public bool Validate(out string diagnostic, bool requirePresenter = true)
+      => ValidateWithInheritedContext(out diagnostic, requirePresenter, false);
+
+    internal bool ValidateWithInheritedContext(out string diagnostic, bool requirePresenter, bool inheritedContext)
     {
       diagnostic = null;
       if (Transition != null && !Transition.Validate(out diagnostic)) return false;
@@ -89,8 +94,8 @@ namespace MToolKit.ContextMenus.Configuration
       if (!Finite(AnalogHysteresis) || AnalogHysteresis < 0) return Invalid(nameof(AnalogHysteresis), out diagnostic);
       if (!Finite(AnalogSelectionResetDelay) || AnalogSelectionResetDelay < 0)
         return Invalid(nameof(AnalogSelectionResetDelay), out diagnostic);
-      if (InputBindings == null) return Invalid(nameof(InputBindings), out diagnostic);
-      if (InputBindings.UseNativeUguiNavigation && InputBindings.RoutePointerClick)
+      if (!inheritedContext && ContextInputProfile == null && InputBindings == null) return Invalid(nameof(InputBindings), out diagnostic);
+      if (!inheritedContext && ContextInputProfile == null && InputBindings.UseNativeUguiNavigation && InputBindings.RoutePointerClick)
       {
         diagnostic = "Native uGUI navigation and semantic pointer-click routing must use separate profiles to avoid duplicate activation.";
         return false;

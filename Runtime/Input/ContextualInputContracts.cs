@@ -41,6 +41,16 @@ namespace MToolKit.Runtime.Input.Contexts
   public enum InputPropagation { Stop, ContinueAfterInvocation }
   public enum InputInvocationResult { Invoked, Unavailable, NotOwned, Cancelled }
 
+  /// <summary>Origin and exact physical control for a command invocation, when available.</summary>
+  public readonly struct InputCommandInvocationContext
+  {
+    public InputCommandInvocationContext(InputCommandOrigin origin, InputControl control)
+    { Origin = origin; Control = control; }
+    public InputCommandOrigin Origin { get; }
+    /// <summary>The physical triggering control, or null for direct invocations; its device may have been removed.</summary>
+    public InputControl Control { get; }
+  }
+
   public readonly struct InputCommandState
   {
     public InputCommandState(bool visible, bool enabled, string label = null, string disabledReason = null)
@@ -79,11 +89,23 @@ namespace MToolKit.Runtime.Input.Contexts
     internal object Target { get; }
     internal InputCommandState State { get; }
     internal Func<object, InputCommandOrigin, CancellationToken, UniTask<InputInvocationResult>> Invoke { get; }
+    internal Func<object, InputCommandInvocationContext, CancellationToken, UniTask<InputInvocationResult>> InvokeWithContext { get; private set; }
 
     public static InputCommand Create<TTarget>(InputCommandId id, TTarget target, InputCommandState state,
       Func<TTarget, InputCommandOrigin, CancellationToken, UniTask<InputInvocationResult>> invoke)
       where TTarget : class => new InputCommand(id, target, state,
         (actualTarget, origin, cancellation) => invoke((TTarget)actualTarget, origin, cancellation));
+
+    public static InputCommand CreateWithContext<TTarget>(InputCommandId id, TTarget target, InputCommandState state,
+      Func<TTarget, InputCommandInvocationContext, CancellationToken, UniTask<InputInvocationResult>> invoke)
+      where TTarget : class
+    {
+      if (invoke == null) throw new ArgumentNullException(nameof(invoke));
+      var command = Create<TTarget>(id, target, state,
+        (actualTarget, origin, cancellation) => invoke(actualTarget, new InputCommandInvocationContext(origin, null), cancellation));
+      command.InvokeWithContext = (actualTarget, context, cancellation) => invoke((TTarget)actualTarget, context, cancellation);
+      return command;
+    }
   }
 
   /// <summary>A specific authored or execution action whose overlapping controls conflict with a claim.</summary>
@@ -328,10 +350,13 @@ namespace MToolKit.Runtime.Input.Contexts
     private readonly Dictionary<InputAction, int> subscriptions = new Dictionary<InputAction, int>();
     private readonly Dictionary<InputControl, Gesture> gestures = new Dictionary<InputControl, Gesture>();
     private readonly Dictionary<InputAction, ValueGesture> valueGestures = new Dictionary<InputAction, ValueGesture>();
+    private readonly Dictionary<InputAction, ValueGesture> pendingValueTerminals = new Dictionary<InputAction, ValueGesture>();
+    private readonly Dictionary<InputAction, ValueActionFence> valueActionFences = new Dictionary<InputAction, ValueActionFence>();
+    private readonly Dictionary<InputAction, long> valueEventVersions = new Dictionary<InputAction, long>();
     private readonly Dictionary<InputAction, ValueGesture> pendingValueInterruptions = new Dictionary<InputAction, ValueGesture>();
     private readonly Dictionary<long, ValueGesture> valueMonitors = new Dictionary<long, ValueGesture>();
     private readonly List<ActiveInvocation> activeInvocations = new List<ActiveInvocation>();
-    private long nextMonitorIndex;
+    private long nextMonitorIndex, nextValueEventVersion;
     private bool watchingGestureDevices;
     private bool watchingTransferFocus;
     private bool watchingReconnectState;
@@ -645,12 +670,12 @@ namespace MToolKit.Runtime.Input.Contexts
       RefreshActivationActionSubscription();
       var target = cancelled ? transfer.Cancellation : transfer.Release;
       if (target == null || !CanInvoke(target, false) || !target.State.Visible || !target.State.Enabled) return;
-      ObserveTransferredInvocation(target).Forget();
+      ObserveTransferredInvocation(target, gesture.Origin, gesture.Control).Forget();
     }
 
-    private async UniTask ObserveTransferredInvocation(Candidate candidate)
+    private async UniTask ObserveTransferredInvocation(Candidate candidate, InputCommandOrigin origin, InputControl control)
     {
-      try { await InvokeCandidateAsync(candidate, InputCommandOrigin.KeyboardOrGamepad, CancellationToken.None, CancellationToken.None, false); }
+      try { await InvokeCandidateAsync(candidate, origin, CancellationToken.None, CancellationToken.None, false, sourceControl: control); }
       catch (Exception exception) { Serilog.Log.Error(exception, "Transferred input invocation failed."); }
     }
 
@@ -963,6 +988,16 @@ namespace MToolKit.Runtime.Input.Contexts
         if (activation == null) continue;
         if (claim.Claim.Gesture.Value == Guid.Empty)
           throw new ArgumentException("An activation requires a stable gesture ID.");
+        if (claim.Claim.ValueHandler != null)
+        {
+          if (!(activation is InputContinuousValueActivation) && !(activation is InputRepeatActivation))
+            throw new ArgumentException("A typed value claim requires a continuous or repeat activation.");
+          int count = 0;
+          foreach (var item in claims)
+            if (item.Claim.Gesture.Equals(claim.Claim.Gesture)) count++;
+          if (count != 1) throw new ArgumentException("A value gesture requires exactly one claim.");
+          continue;
+        }
         if (activation is InputReleaseCommitActivation || activation is InputPressActivation)
         {
           int count = 0;
@@ -1028,6 +1063,146 @@ namespace MToolKit.Runtime.Input.Contexts
         action.performed -= OnPerformed;
         action.canceled -= OnValueCanceled;
         subscriptions.Remove(action);
+        valueEventVersions.Remove(action);
+        if (valueActionFences.TryGetValue(action, out var fence)) fence.Dispose();
+      }
+    }
+
+    // Snapshot control state only around a potentially reentrant cancellation.
+    // These values identify changes; they are never dispatched as action values.
+    private sealed class ValueMutationWatch : IDisposable
+    {
+      private static readonly object Unknown = new object();
+      private readonly InputAction action;
+      private readonly Dictionary<InputControl, object> controls = new Dictionary<InputControl, object>();
+      internal ValueMutationWatch(InputAction action)
+      {
+        this.action = action;
+        foreach (var control in action.controls)
+        {
+          if (!control.device.added || controls.ContainsKey(control)) continue;
+          controls.Add(control, Read(control));
+        }
+      }
+      internal bool HasOtherChanges(InputControl original)
+      {
+        // A rebind or device change can change the resolved controls during the
+        // callback. Treat that as ambiguous instead of trusting the old source.
+        if (action.controls.Count != controls.Count) return true;
+        foreach (var control in action.controls)
+        {
+          if (!controls.TryGetValue(control, out var previous)) return true;
+          if (ReferenceEquals(control, original)) continue;
+          var current = Read(control);
+          if (ReferenceEquals(previous, Unknown) || ReferenceEquals(current, Unknown) || !Equals(previous, current)) return true;
+        }
+        return false;
+      }
+      private static object Read(InputControl control)
+      {
+        if (!control.device.added) return Unknown;
+        try { return control.ReadValueAsObject(); }
+        catch (Exception) { return Unknown; }
+      }
+      public void Dispose() { }
+    }
+
+    // A nested competing source cannot be reliably re-arbitrated by Unity until
+    // another input event. Fence the entire action until all resolved controls
+    // are neutral; only a subsequent real action event can rearm it.
+    private sealed class ValueActionFence : IInputStateChangeMonitor, IDisposable
+    {
+      private readonly ContextualInputCoordinator owner;
+      private readonly InputAction action;
+      private readonly List<InputControl> controls = new List<InputControl>();
+      private bool disposed;
+      private bool waitingForUpdateEnd;
+      private bool monitorFailed;
+      private bool refreshingControls;
+      internal ValueActionFence(ContextualInputCoordinator owner, InputAction action)
+      {
+        this.owner = owner; this.action = action;
+        InputSystem.onDeviceChange += OnDeviceChange;
+        InputSystem.onActionChange += OnActionChange;
+        RefreshControls();
+      }
+      private void OnDeviceChange(InputDevice device, InputDeviceChange change)
+      {
+        if (change == InputDeviceChange.Added || change == InputDeviceChange.Reconnected ||
+            change == InputDeviceChange.Removed || change == InputDeviceChange.Disconnected)
+        { RefreshControls(); TryRetire(); }
+      }
+      private void OnActionChange(object target, InputActionChange change)
+      {
+        if (change != InputActionChange.BoundControlsChanged || disposed) return;
+        var map = action.actionMap;
+        if (!ReferenceEquals(target, action) && !ReferenceEquals(target, map) &&
+            (map == null || !ReferenceEquals(target, map.asset))) return;
+        RefreshControls();
+        TryRetire();
+      }
+      private void RefreshControls()
+      {
+        if (disposed || monitorFailed || refreshingControls) return;
+        refreshingControls = true;
+        try
+        {
+          // Retain previously resolved controls too: an old held source must
+          // release even if a rebind removes it from the action.
+          foreach (var control in action.controls)
+          {
+            if (!control.device.added || controls.Contains(control)) continue;
+            InputState.AddChangeMonitor(control, this);
+            controls.Add(control);
+          }
+        }
+        catch (Exception exception)
+        {
+          // Without complete monitoring we cannot safely rearm. Keep the
+          // action fenced until its owning context is retired.
+          monitorFailed = true;
+          Serilog.Log.Error(exception, "Unable to monitor contextual value action {Action}; it remains fenced until its context is retired.", action.name);
+        }
+        finally { refreshingControls = false; }
+      }
+      public void NotifyControlStateChanged(InputControl control, double time, InputEventPtr eventPtr, long monitorIndex) => TryRetire();
+      public void NotifyTimerExpired(InputControl control, double time, long monitorIndex, int timerIndex) { }
+      internal void CheckInitialNeutral() => TryRetire();
+      private void TryRetire()
+      {
+        if (disposed || waitingForUpdateEnd || !AllNeutral()) return;
+        // The current state change may still have other action monitors to
+        // dispatch. Keep them fenced through the end of this input update.
+        waitingForUpdateEnd = true;
+        InputSystem.onAfterUpdate += OnAfterUpdate;
+      }
+      private bool AllNeutral()
+      {
+        if (monitorFailed) return false;
+        foreach (var control in controls)
+          if (control.device.added && InputOwnershipService.IsHeld(control)) return false;
+        return true;
+      }
+      private void OnAfterUpdate()
+      {
+        InputSystem.onAfterUpdate -= OnAfterUpdate;
+        waitingForUpdateEnd = false;
+        RefreshControls();
+        if (!disposed && AllNeutral()) Dispose();
+      }
+      public void Dispose()
+      {
+        if (disposed) return;
+        disposed = true;
+        if (waitingForUpdateEnd) InputSystem.onAfterUpdate -= OnAfterUpdate;
+        waitingForUpdateEnd = false;
+        InputSystem.onDeviceChange -= OnDeviceChange;
+        InputSystem.onActionChange -= OnActionChange;
+        foreach (var control in controls)
+          if (control.device.added) InputState.RemoveChangeMonitor(control, this);
+        controls.Clear();
+        if (owner.valueActionFences.TryGetValue(action, out var current) && ReferenceEquals(current, this))
+          owner.valueActionFences.Remove(action);
       }
     }
 
@@ -1058,12 +1233,30 @@ namespace MToolKit.Runtime.Input.Contexts
         return false;
       }
 
+      // Replacement exposes a fresh generation while the old physical value may
+      // still be held. Fence only this owner's active controls until neutral.
+      // Keep the old lease intact if registering a fence fails.
+      try
+      {
+        if (sourceOwnership != null)
+          foreach (var value in new List<ValueGesture>(valueGestures.Values))
+            if (ReferenceEquals(value.Candidate.Lease, lease) && value.Candidate.Generation == lease.Generation)
+              sourceOwnership.QuarantineControl(value.Control);
+      }
+      catch (Exception exception)
+      {
+        foreach (var claim in prepared) RemoveSubscription(claim.Action);
+        error = exception.Message;
+        return false;
+      }
+
       var oldClaims = lease.Claims;
       var oldCancellation = lease.ReplaceSnapshot(replacement, prepared);
       lease.UpdateModalOwnership(replacement.Modal);
       foreach (var claim in oldClaims) RemoveSubscription(claim.Action);
       try { oldCancellation.Cancel(); }
       catch (AggregateException exception) { UnityEngine.Debug.LogException(exception); }
+      RetirePendingValueTerminals(lease, true);
       ReconcileOwnership();
       PublishOwnershipChange();
       return true;
@@ -1239,25 +1432,85 @@ namespace MToolKit.Runtime.Input.Contexts
 
     private void OnValuePerformed(InputAction.CallbackContext context, Candidate candidate)
     {
+      if (valueActionFences.ContainsKey(context.action)) return;
       var handler = candidate.Claim.Claim.ValueHandler;
       if (handler == null || !CanInvoke(candidate, true)) return;
       var state = candidate.State;
       if (!state.Visible || !state.Enabled) return;
+      var eventControl = context.control;
       object value;
       try { value = handler.Read(context); }
       catch (Exception exception) { ReportInvocationFault(candidate, InputCommandOrigin.KeyboardOrGamepad, exception); return; }
+      long eventVersion = ++nextValueEventVersion;
+      valueEventVersions[context.action] = eventVersion;
+      long observedOwnershipVersion = ownershipVersion;
       if (handler.Repeat != null && !handler.IsActuated(value))
       {
-        if (valueGestures.TryGetValue(context.action, out var neutral)) StopValueGesture(neutral);
+        if (valueGestures.TryGetValue(context.action, out var neutral)) StopValueGesture(neutral, terminal: InputValuePhase.Ended);
         return;
       }
+
+      bool canCancelObserver = pendingValueTerminals.ContainsKey(context.action) ||
+        (valueGestures.TryGetValue(context.action, out var prior) &&
+         (prior.Candidate.Generation != candidate.Generation || !ReferenceEquals(prior.Candidate.Lease, candidate.Lease)));
+      ValueMutationWatch watch = null;
+      try
+      {
+        if (handler.ReportTerminal && canCancelObserver) watch = new ValueMutationWatch(context.action);
+      }
+      catch (Exception exception) { ReportInvocationFault(candidate, InputCommandOrigin.KeyboardOrGamepad, exception); return; }
+      using var cancellationWatch = watch;
+
+      // A new physical value makes an older delayed neutral/cancel stale.
+      bool refreshAfterCancellation = pendingValueTerminals.ContainsKey(context.action);
+      CancelPendingValueTerminal(context.action);
+      // A cancellation observer may synchronously retire or replace this owner.
+      if (!IsCurrentValueEvent(context.action, eventVersion) || !IsCurrentValueWinner(candidate, eventControl, observedOwnershipVersion) ||
+          !candidate.State.Visible || !candidate.State.Enabled) return;
 
       RetirePendingValueInterruption(context.action);
       if (valueGestures.TryGetValue(context.action, out var current) &&
           (current.Candidate.Generation != candidate.Generation || !ReferenceEquals(current.Candidate.Lease, candidate.Lease)))
-      { StopValueGesture(current); current = null; }
+      {
+        StopValueGesture(current);
+        refreshAfterCancellation = true;
+        // Cancellation observers can synchronously install an owner and send a newer value.
+        if (!IsCurrentValueEvent(context.action, eventVersion) || !IsCurrentValueWinner(candidate, eventControl, observedOwnershipVersion) ||
+            !candidate.State.Visible || !candidate.State.Enabled || valueGestures.ContainsKey(context.action)) return;
+        current = null;
+      }
+      if (watch != null && watch.HasOtherChanges(eventControl))
+      {
+        // Unity can suppress a nested callback and retain the old activeControl.
+        // Do not infer another binding's processed value or source from raw state.
+        try
+        {
+          if (!valueActionFences.ContainsKey(context.action))
+          {
+            var fence = new ValueActionFence(this, context.action);
+            valueActionFences.Add(context.action, fence);
+            // A reentrant change may already have released every source before
+            // the monitors were installed. No later neutral event is guaranteed.
+            fence.CheckInitialNeutral();
+          }
+        }
+        catch (Exception exception) { ReportInvocationFault(candidate, InputCommandOrigin.KeyboardOrGamepad, exception); }
+        return;
+      }
+      if (refreshAfterCancellation && handler.ReportTerminal && context.action.type == InputActionType.Value)
+      {
+        // A cancellation observer can synchronously change device state while Unity is
+        // already dispatching this action. Unity may suppress the nested action callback;
+        // read its processed value again before accepting the older event.
+        if (!ReferenceEquals(context.action.activeControl, eventControl)) return;
+        try { value = context.action.ReadValueAsObject(); }
+        catch (Exception exception) { ReportInvocationFault(candidate, InputCommandOrigin.KeyboardOrGamepad, exception); return; }
+        if (value == null || !handler.IsActuated(value)) return;
+      }
       bool started = current == null;
-      bool directionChanged = !started && handler.Repeat != null && !handler.SameDirection(current.LastValue, value);
+      bool sourceChanged = handler.ReportTerminal && !started && !ReferenceEquals(current.Control, context.control);
+      bool directionChanged = !started && handler.Repeat != null &&
+        (sourceChanged || !handler.SameDirection(current.LastValue, value));
       if (started)
       {
         current = new ValueGesture(candidate, handler, context.control, ++nextMonitorIndex, value, context.time);
@@ -1269,7 +1522,18 @@ namespace MToolKit.Runtime.Input.Contexts
         if (!current.Closed) current.OwnerRegistration = registration; else registration.Dispose();
         RefreshActivationActionSubscription();
       }
-      else current.LastValue = value;
+      else
+      {
+        if (sourceChanged)
+        {
+          // The value action can switch controls without ever passing through neutral.
+          CancelValueTimer(current);
+          if (current.Control.device.added) InputState.RemoveChangeMonitor(current.Control, this, current.MonitorIndex);
+          current.Control = context.control;
+          InputState.AddChangeMonitor(current.Control, this, current.MonitorIndex);
+        }
+        current.LastValue = value;
+      }
       if (current.Closed) return;
       if (handler.Repeat != null && (started || directionChanged))
       {
@@ -1278,25 +1542,47 @@ namespace MToolKit.Runtime.Input.Contexts
         PublishValueState(current, InputActivationPhase.Holding);
         if (current.Closed || !CanInvoke(candidate, true)) return;
       }
-      DispatchValue(current, value, started ? InputValuePhase.Started : InputValuePhase.Changed, context.time);
+      DispatchValue(current, value, started ? InputValuePhase.Started : InputValuePhase.Changed, context.time, context.control);
+    }
+
+    private bool IsCurrentValueEvent(InputAction action, long eventVersion)
+      => valueEventVersions.TryGetValue(action, out var current) && current == eventVersion;
+
+    private bool IsCurrentValueWinner(Candidate candidate, InputControl control, long observedOwnershipVersion)
+    {
+      if (control == null || !control.device.added || !CanInvoke(candidate, true) ||
+          (sourceOwnership != null && sourceOwnership.IsControlQuarantined(control))) return false;
+      // The caller already selected this winner before dispatch. Only re-arbitrate
+      // if a synchronous observer changed contextual ownership in the meantime.
+      if (ownershipVersion == observedOwnershipVersion) return true;
+      var candidates = BuildCandidates(control);
+      if (candidates.Count == 0) return false;
+      var winner = candidates[0];
+      return ReferenceEquals(winner.Lease, candidate.Lease) && winner.Generation == candidate.Generation &&
+        ReferenceEquals(winner.Claim, candidate.Claim);
     }
 
     private void OnValueCanceled(InputAction.CallbackContext context)
     {
+      // Cancellation is a newer value event even if a reentrant stop has already
+      // removed the active gesture; an older outer perform must never revive it.
+      if (disposed || context.action == null || !subscriptions.ContainsKey(context.action) ||
+          !valueEventVersions.ContainsKey(context.action)) return;
+      valueEventVersions[context.action] = ++nextValueEventVersion;
       if (!valueGestures.TryGetValue(context.action, out var gesture)) return;
       if (sourceOwnership != null && sourceOwnership.IsCapturing)
       {
-        StopValueGesture(gesture, InputActivationCancellationReason.CaptureInterrupted);
+        StopValueGesture(gesture, InputActivationCancellationReason.CaptureInterrupted, InputValuePhase.Cancelled);
         return;
       }
       if (!gesture.Control.device.added)
       {
-        StopValueGesture(gesture, InputActivationCancellationReason.DeviceLost);
+        StopValueGesture(gesture, InputActivationCancellationReason.DeviceLost, InputValuePhase.Cancelled);
         return;
       }
       if (UnityEngine.Mathf.Approximately(gesture.Control.EvaluateMagnitude(), 0f))
       {
-        StopValueGesture(gesture);
+        StopValueGesture(gesture, terminal: InputValuePhase.Ended);
         return;
       }
       // Unity cancels the action before publishing ActionDisabled. Keep a short
@@ -1307,7 +1593,7 @@ namespace MToolKit.Runtime.Input.Contexts
         InputSystem.onAfterUpdate += ClearPendingValueInterruptions;
         watchingValueInterruptionUpdates = true;
       }
-      StopValueGesture(gesture, InputActivationCancellationReason.Unknown);
+      StopValueGesture(gesture, InputActivationCancellationReason.Unknown, InputValuePhase.Cancelled);
     }
 
     private void RetirePendingValueInterruption(InputAction action)
@@ -1333,7 +1619,8 @@ namespace MToolKit.Runtime.Input.Contexts
     {
       if (change != InputDeviceChange.Removed && change != InputDeviceChange.Disconnected) return;
       foreach (var gesture in new List<ValueGesture>(valueGestures.Values))
-        if (ReferenceEquals(gesture.Control.device, device)) StopValueGesture(gesture, InputActivationCancellationReason.DeviceLost);
+        if (ReferenceEquals(gesture.Control.device, device))
+          StopValueGesture(gesture, InputActivationCancellationReason.DeviceLost, InputValuePhase.Cancelled);
     }
 
     private void ScheduleValueTimer(ValueGesture gesture, double deadline)
@@ -1368,7 +1655,7 @@ namespace MToolKit.Runtime.Input.Contexts
       ScheduleValueTimer(gesture, now + repeat.RepeatIntervalSeconds);
       PublishValueState(gesture, InputActivationPhase.Holding);
       if (gesture.Closed || !CanInvoke(gesture.Candidate, true)) return;
-      DispatchValue(gesture, gesture.LastValue, InputValuePhase.Repeated, now);
+      DispatchValue(gesture, gesture.LastValue, InputValuePhase.Repeated, now, gesture.Control);
     }
 
     private void PublishValueState(ValueGesture gesture, InputActivationPhase phase, InputActivationCancellationReason? reason = null)
@@ -1392,21 +1679,33 @@ namespace MToolKit.Runtime.Input.Contexts
       InputState.RemoveChangeMonitorTimeout(this, gesture.MonitorIndex, 2);
     }
 
-    private void DispatchValue(ValueGesture gesture, object value, InputValuePhase phase, double time)
+    private void DispatchValue(ValueGesture gesture, object value, InputValuePhase phase, double time, InputControl control)
     {
-      if (gesture.Closed || gesture.InFlight) return;
+      if (gesture.Closed) return;
+      if (gesture.InFlight)
+      {
+        // Legacy handlers keep their original coalescing behaviour. An opted-in owner
+        // receives the newest processed state/control after its current callback finishes.
+        if (gesture.Handler.ReportTerminal)
+        {
+          gesture.HasQueuedValue = true; gesture.QueuedValue = value;
+          gesture.QueuedPhase = phase; gesture.QueuedTime = time; gesture.QueuedControl = control;
+        }
+        return;
+      }
       gesture.InFlight = true;
-      ObserveValueInvocation(gesture, value, phase, time).Forget();
+      ObserveValueInvocation(gesture, value, phase, time, control).Forget();
     }
 
-    private async UniTask ObserveValueInvocation(ValueGesture gesture, object value, InputValuePhase phase, double time)
+    private async UniTask ObserveValueInvocation(ValueGesture gesture, object value, InputValuePhase phase, double time, InputControl control)
     {
       try
       {
-        await InvokeCandidateAsync(gesture.Candidate, InputCommandOrigin.KeyboardOrGamepad, CancellationToken.None,
+        var origin = OriginFor(control);
+        await InvokeCandidateAsync(gesture.Candidate, origin, CancellationToken.None,
           gesture.Cancellation.Token, true,
           cancellation => gesture.Handler.Invoke(gesture.Candidate.Command.Target, value, phase, time,
-            InputCommandOrigin.KeyboardOrGamepad, cancellation));
+            origin, control, cancellation));
       }
       catch (Exception exception) { Serilog.Log.Error(exception, "Contextual value dispatch failed."); }
       finally
@@ -1416,15 +1715,24 @@ namespace MToolKit.Runtime.Input.Contexts
           await ReturnToOwnerThreadAsync();
           gesture.InFlight = false;
           if (gesture.Closed) gesture.Cancellation.Dispose();
+          if (!gesture.Closed && gesture.HasQueuedValue)
+          {
+            var queuedValue = gesture.QueuedValue; var queuedPhase = gesture.QueuedPhase;
+            var queuedTime = gesture.QueuedTime; var queuedControl = gesture.QueuedControl;
+            gesture.HasQueuedValue = false; gesture.QueuedValue = null; gesture.QueuedControl = null;
+            DispatchValue(gesture, queuedValue, queuedPhase, queuedTime, queuedControl);
+          }
+          else TryDispatchValueTerminal(gesture);
         }
         catch (Exception exception) { Serilog.Log.Error(exception, "Contextual value cleanup failed."); }
       }
     }
 
-    private void StopValueGesture(ValueGesture gesture, InputActivationCancellationReason? reason = null)
+    private void StopValueGesture(ValueGesture gesture, InputActivationCancellationReason? reason = null, InputValuePhase? terminal = null)
     {
       if (gesture == null || gesture.Closed) return;
       gesture.Closed = true;
+      gesture.HasQueuedValue = false; gesture.QueuedValue = null; gesture.QueuedControl = null;
       if (valueGestures.TryGetValue(gesture.Candidate.Claim.Action, out var current) && ReferenceEquals(current, gesture))
         valueGestures.Remove(gesture.Candidate.Claim.Action);
       valueMonitors.Remove(gesture.MonitorIndex);
@@ -1440,6 +1748,59 @@ namespace MToolKit.Runtime.Input.Contexts
       if (valueGestures.Count == 0 && watchingValueDevices)
       { InputSystem.onDeviceChange -= OnValueDeviceChange; watchingValueDevices = false; }
       RefreshActivationActionSubscription();
+      if (terminal.HasValue && gesture.Handler.ReportTerminal && !disposed &&
+          !valueGestures.ContainsKey(gesture.Candidate.Claim.Action) && CanInvoke(gesture.Candidate, true))
+      {
+        gesture.Terminal = terminal;
+        gesture.TerminalTime = InputState.currentTime;
+        gesture.TerminalCancellation = new CancellationTokenSource();
+        pendingValueTerminals[gesture.Candidate.Claim.Action] = gesture;
+        TryDispatchValueTerminal(gesture);
+      }
+    }
+
+    private void TryDispatchValueTerminal(ValueGesture gesture)
+    {
+      if (gesture.InFlight || gesture.TerminalStarted || !gesture.Terminal.HasValue) return;
+      var action = gesture.Candidate.Claim.Action;
+      if (!pendingValueTerminals.TryGetValue(action, out var current) || !ReferenceEquals(current, gesture)) return;
+      if (disposed || !CanInvoke(gesture.Candidate, true)) { CancelPendingValueTerminal(action); return; }
+      gesture.TerminalStarted = true;
+      ObserveValueTerminal(gesture).Forget();
+    }
+
+    private void CancelPendingValueTerminal(InputAction action)
+    {
+      if (!pendingValueTerminals.TryGetValue(action, out var terminal)) return;
+      pendingValueTerminals.Remove(action);
+      try { terminal.TerminalCancellation.Cancel(); }
+      catch (AggregateException exception) { UnityEngine.Debug.LogException(exception); }
+      if (!terminal.TerminalStarted) terminal.TerminalCancellation.Dispose();
+    }
+
+    private async UniTask ObserveValueTerminal(ValueGesture gesture)
+    {
+      try
+      {
+        var origin = OriginFor(gesture.Control);
+        await InvokeCandidateAsync(gesture.Candidate, origin,
+          CancellationToken.None, gesture.TerminalCancellation.Token, true,
+          cancellation => gesture.Handler.Invoke(gesture.Candidate.Command.Target, gesture.Handler.NeutralValue,
+            gesture.Terminal.Value, gesture.TerminalTime, origin, gesture.Control, cancellation));
+      }
+      catch (Exception exception) { Serilog.Log.Error(exception, "Contextual value terminal dispatch failed."); }
+      finally
+      {
+        try
+        {
+          await ReturnToOwnerThreadAsync();
+          var action = gesture.Candidate.Claim.Action;
+          if (pendingValueTerminals.TryGetValue(action, out var current) && ReferenceEquals(current, gesture))
+            pendingValueTerminals.Remove(action);
+          gesture.TerminalCancellation.Dispose();
+        }
+        catch (Exception exception) { Serilog.Log.Error(exception, "Contextual value terminal cleanup failed."); }
+      }
     }
 
     private static bool AllowsPropagation(Lease modal, InputRoleId role)
@@ -1760,8 +2121,8 @@ namespace MToolKit.Runtime.Input.Contexts
     {
       try
       {
-        await InvokeCandidateAsync(candidate, InputCommandOrigin.KeyboardOrGamepad,
-          CancellationToken.None, gesture.Token, true);
+        await InvokeCandidateAsync(candidate, gesture.Origin,
+          CancellationToken.None, gesture.Token, true, sourceControl: gesture.Control);
       }
       catch (Exception exception)
       {
@@ -2038,8 +2399,8 @@ namespace MToolKit.Runtime.Input.Contexts
             if (!gesture.PhysicalReleased) BeginTapHoldActivation(gesture, candidate, tapHold, gesture.PressedAt);
             return;
           }
-          var result = await InvokeCandidateAsync(candidate, InputCommandOrigin.KeyboardOrGamepad,
-            CancellationToken.None, gesture.Token, true);
+          var result = await InvokeCandidateAsync(candidate, gesture.Origin,
+            CancellationToken.None, gesture.Token, true, sourceControl: gesture.Control);
           if (result != InputInvocationResult.Invoked || !CanInvoke(candidate, true) ||
               gesture.Token.IsCancellationRequested ||
               candidate.Claim.Claim.Propagation != InputPropagation.ContinueAfterInvocation) return;
@@ -2065,7 +2426,7 @@ namespace MToolKit.Runtime.Input.Contexts
 
     private async UniTask<InputInvocationResult> InvokeCandidateAsync(Candidate candidate, InputCommandOrigin origin,
       CancellationToken callerCancellation, CancellationToken gestureCancellation, bool physical,
-      Func<CancellationToken, UniTask<InputInvocationResult>> invocationOverride = null)
+      Func<CancellationToken, UniTask<InputInvocationResult>> invocationOverride = null, InputControl sourceControl = null)
     {
       if (!CanInvoke(candidate, physical)) return InputInvocationResult.NotOwned;
       if (callerCancellation.IsCancellationRequested || gestureCancellation.IsCancellationRequested)
@@ -2082,7 +2443,13 @@ namespace MToolKit.Runtime.Input.Contexts
         {
           InputInvocationResult result = InputInvocationResult.Cancelled;
           Exception failure = null;
-          try { result = await (invocationOverride != null ? invocationOverride(linked.Token) : command.Invoke(command.Target, origin, linked.Token)); }
+          try
+          {
+            result = await (invocationOverride != null ? invocationOverride(linked.Token)
+              : command.InvokeWithContext != null
+                ? command.InvokeWithContext(command.Target, new InputCommandInvocationContext(origin, sourceControl), linked.Token)
+                : command.Invoke(command.Target, origin, linked.Token));
+          }
           catch (Exception exception) { failure = exception; }
 
           await ReturnToOwnerThreadAsync();
@@ -2134,6 +2501,7 @@ namespace MToolKit.Runtime.Input.Contexts
     private void Remove(Lease lease)
     {
       if (!leases.Remove(lease)) return;
+      RetirePendingValueTerminals(lease, false);
       foreach (var claim in lease.Claims) RemoveSubscription(claim.Action);
       var children = new List<Lease>();
       foreach (var candidate in leases)
@@ -2142,12 +2510,24 @@ namespace MToolKit.Runtime.Input.Contexts
       ReconcileOwnership();
     }
 
+    private void RetirePendingValueTerminals(Lease lease, bool obsoleteOnly)
+    {
+      foreach (var entry in new List<KeyValuePair<InputAction, ValueGesture>>(pendingValueTerminals))
+        if (ReferenceEquals(entry.Value.Candidate.Lease, lease) &&
+            (!obsoleteOnly || entry.Value.Candidate.Generation != lease.Generation) &&
+            pendingValueTerminals.TryGetValue(entry.Key, out var current) && ReferenceEquals(current, entry.Value))
+          CancelPendingValueTerminal(entry.Key);
+    }
+
     public void Dispose()
     {
       if (disposed) return;
       if (Thread.CurrentThread.ManagedThreadId != ownerThread)
         throw new InvalidOperationException("Contextual input must be disposed on its owner thread.");
       disposed = true;
+      foreach (var fence in new List<ValueActionFence>(valueActionFences.Values)) fence.Dispose();
+      foreach (var action in new List<InputAction>(pendingValueTerminals.Keys)) CancelPendingValueTerminal(action);
+      valueEventVersions.Clear();
       if (watchingTransferFocus) UnityEngine.Application.focusChanged -= OnTransferFocusChanged;
       watchingTransferFocus = false;
       if (sourceOwnership != null) sourceOwnership.Changed -= OnSourceOwnershipChanged;
@@ -2205,6 +2585,10 @@ namespace MToolKit.Runtime.Input.Contexts
       }
     }
 
+    private static InputCommandOrigin OriginFor(InputControl control)
+      => control?.device is Touchscreen ? InputCommandOrigin.Touch
+        : control?.device is Pointer ? InputCommandOrigin.Pointer : InputCommandOrigin.KeyboardOrGamepad;
+
     private sealed class Gesture
     {
       private readonly CancellationTokenSource cancellation = new CancellationTokenSource();
@@ -2212,11 +2596,13 @@ namespace MToolKit.Runtime.Input.Contexts
       public Gesture(InputControl control, List<Candidate> candidates, long monitorIndex, double pressedAt)
       {
         Control = control;
+        Origin = OriginFor(control);
         Candidates = candidates;
         MonitorIndex = monitorIndex;
         PressedAt = pressedAt;
       }
       public InputControl Control { get; }
+      public InputCommandOrigin Origin { get; }
       public List<Candidate> Candidates { get; }
       public long MonitorIndex { get; }
       public bool Dispatched { get; set; }
@@ -2275,7 +2661,7 @@ namespace MToolKit.Runtime.Input.Contexts
       { Candidate = candidate; Handler = handler; Control = control; MonitorIndex = monitorIndex; LastValue = value; StartedAt = time; }
       public Candidate Candidate { get; }
       public IInputValueHandler Handler { get; }
-      public InputControl Control { get; }
+      public InputControl Control { get; set; }
       public long MonitorIndex { get; }
       public CancellationTokenSource Cancellation { get; } = new CancellationTokenSource();
       public CancellationTokenRegistration OwnerRegistration { get; set; }
@@ -2286,6 +2672,15 @@ namespace MToolKit.Runtime.Input.Contexts
       public bool NativeTimerArmed { get; set; }
       public bool InFlight { get; set; }
       public bool Closed { get; set; }
+      public bool HasQueuedValue { get; set; }
+      public object QueuedValue { get; set; }
+      public InputValuePhase QueuedPhase { get; set; }
+      public double QueuedTime { get; set; }
+      public InputControl QueuedControl { get; set; }
+      public InputValuePhase? Terminal { get; set; }
+      public double TerminalTime { get; set; }
+      public CancellationTokenSource TerminalCancellation { get; set; }
+      public bool TerminalStarted { get; set; }
     }
 
     private sealed class Candidate

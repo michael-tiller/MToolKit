@@ -10,6 +10,7 @@ using MToolKit.ContextMenus.Presentation;
 using MToolKit.ContextMenus.Rendering;
 using MToolKit.ContextMenus.Widgets;
 using MToolKit.Theme;
+using MToolKit.Runtime.Input;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -574,6 +575,65 @@ namespace MToolKit.ContextMenus.Samples.Tests
       Assert.That(gallery.State.VariantChanges, Is.EqualTo(1), "Semantic and native pointer callbacks duplicated or lost the auxiliary action: " + pointerTrace);
       Assert.That(gallery.State.CommandsExecuted, Is.Zero, "The primary wedge also executed through the overlapping center control");
       Assert.That(gallery.MenuService.IsOpen, Is.True);
+    }
+
+    [UnityTest]
+    public IEnumerator Saved_gallery_uses_shared_native_boundary_and_focus_installer()
+    {
+      Assert.That(NativeUiInputBoundary.TryGet(EventSystem.current, out var boundary), Is.True,
+        "The gallery EventSystem must have one shared native input boundary.");
+      Assert.That(boundary, Is.Not.Null);
+      var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+      var host = gallery.MenuService as ContextMenuHostService;
+      Assert.That(host, Is.Not.Null);
+      Assert.That(typeof(ContextMenuHostService).GetField("focusInstaller", flags).GetValue(host), Is.Not.Null,
+        "The gallery host must install native text focus through its shared coordinator.");
+      yield return null;
+    }
+
+    [UnityTest]
+    public IEnumerator Contextual_pointer_submit_does_not_duplicate_native_button_release_or_replace_a_child()
+    {
+      var profile = Object.Instantiate(gallery.HostConfig.Resolve(MenuGalleryController.PieContextMenu));
+      ownedObjects.Add(profile);
+      Assert.That(profile.ContextInputProfile, Is.Not.Null);
+      var original = profile.InputBindings;
+      var legacy = new MToolKit.ContextMenus.Input.MenuInputBindings();
+      legacy.Configure(navigate: original.Navigate, point: original.Point, click: original.Click,
+        submit: original.Submit, back: original.Back, cancel: original.Cancel,
+        pageForward: original.PageForward, pageBackward: original.PageBackward,
+        switchRing: original.SwitchRing, hold: original.Hold, routePointerClick: false);
+      profile.InputBindings = legacy;
+      int keepCount = 0, childCount = 0;
+      var keep = new MenuAction("once.keep", new MenuLabel("Keep open"),
+        new MenuCommandBehavior(_ => keepCount++, MenuActionOutcome.Keep));
+      var child = new MenuAction("once.child", new MenuLabel("Child"),
+        new MenuCommandBehavior(_ => childCount++, MenuActionOutcome.Keep));
+      var parent = new MenuAction("once.parent", new MenuLabel("Parent"), children: new[] { child });
+      var context = new MenuContext(gallery.State);
+      yield return gallery.MenuService.OpenAsync(new MenuOpenRequest(new[] { keep, parent }, context, gallery.Canvas,
+        new Vector2(Screen.width * .5f, Screen.height * .5f), profile: profile)).ToCoroutine();
+      yield return WaitForPresentationLayout();
+
+      Vector2 Center(string label)
+      {
+        var widget = FindWidget(label);
+        Assert.That(widget, Is.Not.Null, "Missing rendered item: " + label);
+        var rect = (RectTransform)widget.transform;
+        var position = RectTransformUtility.WorldToScreenPoint(null, rect.TransformPoint(rect.rect.center));
+        AssertTopRaycastIsInside(position, widget.transform);
+        return position;
+      }
+
+      yield return MouseClick(Center("Keep open"));
+      Assert.That(keepCount, Is.EqualTo(1), "A single physical click must execute a keep-open action only once.");
+      Assert.That(gallery.MenuService.IsOpen, Is.True);
+      yield return MouseClick(Center("Parent"));
+      Assert.That(gallery.MenuService.IsOpen, Is.True, "The parent click release must not dismiss the replacement.");
+      Assert.That(gallery.MenuService.Session.Path.Count, Is.EqualTo(1));
+      Assert.That(childCount, Is.Zero, "The parent click must not also activate its child.");
+      yield return MouseClick(Center("Child"));
+      Assert.That(childCount, Is.EqualTo(1), "The later child click must execute exactly once.");
     }
 
     [UnityTest]

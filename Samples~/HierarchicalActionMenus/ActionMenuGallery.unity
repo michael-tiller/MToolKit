@@ -911,6 +911,7 @@ MonoBehaviour:
   <HostConfig>k__BackingField: {fileID: 11400000, guid: 318b174ac62bffe449df9e0ae0cdd536, type: 2}
   <ActionSet>k__BackingField: {fileID: 11400000, guid: d90631555efe04b408af21f17fbbeecd, type: 2}
   <InputActions>k__BackingField: {fileID: -944628639613478452, guid: ac91e206cadb73246bd862554dcb89d3, type: 3}
+  <OpeningInputProfile>k__BackingField: {fileID: 11400000, guid: a63be8a12a0b4610ad55324af85023c9, type: 2}
   <PromptSettings>k__BackingField: {fileID: 11400000, guid: 532715a6e4abfa449bf1e2b2657ee4c3, type: 2}
   <Canvas>k__BackingField: {fileID: 104430124}
   <InputModule>k__BackingField: {fileID: 2144691970}

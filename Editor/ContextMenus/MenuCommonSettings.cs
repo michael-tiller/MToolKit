@@ -1,6 +1,7 @@
 using MToolKit.ContextMenus.Configuration;
 using MToolKit.ContextMenus.Input;
 using MToolKit.ContextMenus.Presentation;
+using MToolKit.Runtime.Input.Contexts;
 using UnityEngine;
 
 namespace MToolKit.Editor.ContextMenus
@@ -12,6 +13,9 @@ namespace MToolKit.Editor.ContextMenus
     [Tooltip("Sparse MTK theme tokens for this authoring layer. Null inherits the next layer.")]
     public MenuSkin ThemeOverrides;
     public MenuSkin Skin;
+    [Tooltip("Shared contextual input profile for generated menus. Empty retains an existing output's contextual profile.")]
+    public InputContextProfile ContextInputProfile;
+    [Tooltip("Compatibility bindings for profiles that do not use contextual input.")]
     public MenuInputBindings InputBindings = new MenuInputBindings();
     public MenuTransitionAsset Transition;
     public MenuAnchorPolicy Anchor = MenuAnchorPolicy.Centered;

@@ -238,16 +238,30 @@ execution or navigation owners.
 
 ## Input and focus
 
-Reference Input System actions in `MenuInputBindings`. The host resolves existing
-runtime-clone identities through `IInputActionSource`; foreign authored menu-only
-assets get a host-owned clone. Existing rebinding and prompt services keep their
-original ownership. Labels and secondary hints resolve the actual runtime binding.
+For new integrations assign an authored `InputContextProfile` to
+`MenuProfile.ContextInputProfile`. Configure its standard menu roles with the actions,
+activation policies and conflicts appropriate to the application. Supply the host
+with the canonical `IInputActionSource` used by gameplay and the shared
+`IContextualInputCoordinator`. The contextual router registers a modal menu context,
+routes those roles to semantic menu operations, and releases its lease on close.
+The same resolved runtime actions supply execution and binding hints. Profile resolution
+fails if the actions or roles cannot be resolved; a matching action GUID alone does not
+make an unrelated action asset the execution source.
+
+The style authoring window exposes a shared contextual profile in Common Settings and
+an optional per-style override. An explicit empty override selects the legacy path.
+Rebuilding from an older Common Settings asset with no contextual profile retains an
+existing output's contextual profile. Profiles without a contextual input profile retain
+the compatibility path using `MenuInputBindings`, `MenuInputRouter` and, where needed,
+host-owned clones for foreign menu-only action assets. Those legacy settings do not
+become a second input authority when contextual routing is active.
 
 `InputRebinderService` implements the optional `IScopedInputRebinderService`.
 `RegisterScopedAction(action)` returns an idempotent registration lease. Registrations
 distinguish actual `InputAction` instances even when names and GUIDs match; a permanent
-`RegisterAction` owner survives disposal of menu scopes. The router releases scopes before
-restoring input ownership, and the last scoped release cancels an owned interactive rebind.
+`RegisterAction` owner survives disposal of menu scopes. The legacy router releases its scopes
+before restoring input ownership; its final scoped release cancels an owned legacy interactive
+rebind. Independently owned scoped captures retain their own lifetime.
 A custom legacy rebinder can keep the existing permanent API for application-owned
 actions. Hosts with foreign cloned assets require scoped support to register those clones;
 the host omits unsupported legacy registration instead of retaining destroyed actions.
@@ -274,15 +288,18 @@ InputAction GUID alone does not establish ownership. MTK `InputService` resolves
 action only when its asset is the authored asset it initialized; unrelated assets can
 legitimately carry the same GUID. A consuming game that executes its canonical asset
 directly should supply an `IInputActionSource` preserving that exact instance and only
-delegate other known authored/runtime pairs. Pass the gameplay execution actions to
-`MenuOpenRequest.GameplayActions`; suspending a different clone does not suspend gameplay.
+delegate other known authored/runtime pairs. Contextual profiles share the coordinator's
+gameplay ownership and restore the current desired map state when the menu closes.
+`MenuOpenRequest.GameplayActions` is used by the legacy compatibility path; suspending
+a different clone does not suspend gameplay.
 
-Choose one navigation owner per profile: native uGUI navigation or semantic routing.
-Semantic profiles route direction, confirm, Back, cancel, page, ring focus and secondary
-commands through the presenter/session; they scope EventSystem navigation ownership
-to prevent the same submit/cancel edge from being processed twice. Native profiles
-use the EventSystem's configured UI actions. Pointer-origin confirmation remains
+Contextual roles determine semantic navigation and pointer ownership. Direction,
+confirm, Back, cancel, page, ring focus and secondary commands route through the
+presenter/session where their roles are configured. The native navigation boundary
+prevents duplicate EventSystem processing, while native controls retain their own
+appropriate pointer and text-focus handling. Pointer-origin confirmation remains
 distinct from keyboard submit so a custom center button can own an overlapping click.
+Legacy profiles retain their explicit native/semantic navigation configuration.
 
 Analog selection applies a dead zone and angular hysteresis. Concentric controller
 selection uses explicit ring focus/confirmation; stick magnitude is not a mouse radius.
@@ -291,8 +308,13 @@ their action context while being operated. `MenuProfile.AnalogSelectionResetDela
 the analog-neutral grace period in seconds: `.35` by default, `0` for immediate clearing;
 values must be finite and nonnegative. Shared Common Settings exposes the same value
 for explicit profile rebuilds. New interaction or menu cleanup cancels a pending reset.
-Bind a hold action and open with `activationHeld:true` for hold/release confirmation.
-The router uses event callbacks; it does not poll hardcoded gamepad controls.
+For a contextual hold/release opener, pass the opening context lease and gesture identity
+in `MenuOpenRequest` along with `activationHeld:true`. Open while that gesture is still
+owned by the opening invocation so the coordinator can transfer it to the menu; release
+commits the held selection and cancellation or device loss cancels it. The host acquires
+the menu context before an asynchronous presenter load, so a transferred release is not
+lost while loading. Legacy bindings retain their existing hold behavior. The router uses
+event callbacks; it does not poll hardcoded gamepad controls.
 
 Back is local session navigation and root cancellation. It does not publish MTK
 `BackRequestMessage` or pop unrelated navigation views. Focus and owned input state

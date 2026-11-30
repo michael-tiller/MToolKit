@@ -16,6 +16,8 @@ using UnityEngine.UI;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.UI;
 using MToolKit.ContextMenus.Input;
+using MToolKit.Runtime.Input;
+using MToolKit.Runtime.Input.Contexts;
 
 namespace MToolKit.ContextMenus.Presentation
 {
@@ -24,6 +26,7 @@ namespace MToolKit.ContextMenus.Presentation
   {
     private readonly List<MenuWidgetInstance> items = new List<MenuWidgetInstance>();
     private IDisposable themes, prompts;
+    private IDisposable focusScope;
     private UserUiScaleCanvas scaleCanvas;
     private MenuWidgetInstance center, secondaryTemplate;
     private GameObject backdrop, footer;
@@ -38,6 +41,7 @@ namespace MToolKit.ContextMenus.Presentation
     private GameObject previousFocus;
     private bool refreshing, analogLatched, holding;
     private long bindingGeneration;
+    private long refreshGeneration;
     private MenuNativeNavigationLease navigationLease;
     private readonly List<RaycastResult> pointerHits = new List<RaycastResult>();
     private PointerEventData pointerEvent;
@@ -63,6 +67,13 @@ namespace MToolKit.ContextMenus.Presentation
     protected MenuProfile Profile { get; private set; }
     protected MenuPresentationContext Context { get; private set; }
     protected bool IsBound => Session != null && Session.IsOpen;
+    private bool UseNativeNavigation => Context.UsesContextualInput
+      ? Context.ResolveRoleAction(InputStandardRoles.Navigate) == null
+        && Context.ResolveRoleAction(InputStandardRoles.Submit) == null
+        && Context.ResolveRoleAction(InputStandardRoles.Back) == null
+        && Context.ResolveRoleAction(InputStandardRoles.DismissAll) == null
+        && Context.ResolveRoleAction(InputStandardRoles.PointerSubmit) == null
+      : Profile.InputBindings.UseNativeUguiNavigation;
     /// <summary>A new binding has a new identity even when it reuses the session and context instances.</summary>
     protected long BindingGeneration => bindingGeneration;
     protected bool OwnsBinding(MenuSession observed, long generation)
@@ -84,7 +95,7 @@ namespace MToolKit.ContextMenus.Presentation
       bindingGeneration++;
       FitsViewport = true; PlacementDiagnostic = null;
       previousFocus = EventSystem.current != null ? EventSystem.current.currentSelectedGameObject : null;
-      navigationLease = MenuNativeNavigationLease.Acquire(EventSystem.current, Profile.InputBindings.UseNativeUguiNavigation, Context.InputOwnership);
+      navigationLease = MenuNativeNavigationLease.Acquire(EventSystem.current, UseNativeNavigation, Context.InputOwnership);
       Session.Changed += OnChanged;
       Context.LabelsChanged += OnChanged;
       var themeService = MenuSkin.Service(context.Themes);
@@ -93,7 +104,7 @@ namespace MToolKit.ContextMenus.Presentation
       UserUiScaleCanvas.Attached += OnScaleAttached;
       AttachScaleCanvas(context.Canvas.GetComponent<UserUiScaleCanvas>());
       CreateBackdrop();
-      if (!Profile.InputBindings.UseNativeUguiNavigation && EventSystem.current != null)
+      if (!UseNativeNavigation && EventSystem.current != null)
         EventSystem.current.SetSelectedGameObject(gameObject);
       Refresh(true);
     }
@@ -105,6 +116,7 @@ namespace MToolKit.ContextMenus.Presentation
       // Detach ownership before custom callbacks can synchronously bind a replacement.
       var oldSession = Session; var oldContext = Context;
       var oldThemes = themes; var oldPrompts = prompts;
+      var oldFocusScope = focusScope;
       var oldScale = scaleCanvas; var oldFocus = previousFocus;
       var oldItems = items.ToArray(); items.Clear();
       var oldCenter = center; var oldSecondary = secondaryTemplate;
@@ -113,7 +125,7 @@ namespace MToolKit.ContextMenus.Presentation
       var oldNavigation = navigationLease;
       var oldTransition = transition; var oldCancellation = transitionCancellation;
       Session = null; Profile = null; Context = null;
-      themes = null; prompts = null; scaleCanvas = null; previousFocus = null;
+      themes = null; prompts = null; focusScope = null; scaleCanvas = null; previousFocus = null;
       center = null; secondaryTemplate = null; backdrop = null; footer = null;
       backLabel = previousLabel = nextLabel = null;
       previousButton = nextButton = null;
@@ -143,6 +155,7 @@ namespace MToolKit.ContextMenus.Presentation
         if (oldTransition != null) CleanupOwned(oldTransition.Dispose, "transition disposal");
         if (oldThemes != null) CleanupOwned(oldThemes.Dispose, "theme subscription");
         if (oldPrompts != null) CleanupOwned(oldPrompts.Dispose, "prompt subscription");
+        if (oldFocusScope != null) CleanupOwned(oldFocusScope.Dispose, "text-focus installation");
         CleanupOwned(() =>
         {
           if (this == null || EventSystem.current == null) return;
@@ -184,12 +197,24 @@ namespace MToolKit.ContextMenus.Presentation
         return;
       }
       long generation = bindingGeneration;
+      long refresh = ++refreshGeneration;
       bool fitted = FitsViewport;
       string diagnostic = PlacementDiagnostic;
       var focusedControl = FocusedControl<ISubmitHandler>();
       refreshing = true;
       try { UpdateBackdrop(); Render(layout); }
       finally { refreshing = false; }
+      if (generation == bindingGeneration && IsBound && Context.FocusInstaller != null)
+      {
+        // Install the replacement before retiring the old scope so a focused
+        // field retains ownership during a layout or content refresh.
+        var nextScope = Context.FocusInstaller.Install(transform);
+        if (generation != bindingGeneration || refresh != refreshGeneration || !IsBound)
+        { nextScope?.Dispose(); return; }
+        var previousScope = focusScope;
+        focusScope = nextScope;
+        previousScope?.Dispose();
+      }
       if (generation == bindingGeneration && IsBound && FitsViewport) UpdateTransition();
       if (generation == bindingGeneration && focusedControl != null && focusedControl.activeInHierarchy &&
           EventSystem.current != null && !EventSystem.current.alreadySelecting &&
@@ -336,7 +361,7 @@ namespace MToolKit.ContextMenus.Presentation
     {
       VisibleWidgetCount = visible;
       for (int i = visible; i < items.Count; i++) items[i].Unbind();
-      if (Profile.InputBindings.UseNativeUguiNavigation && EventSystem.current != null && visible > 0)
+      if (UseNativeNavigation && EventSystem.current != null && visible > 0)
       {
         if (NativeControlHasFocus) return;
         for (int i = 0; i < visible; i++)
@@ -352,14 +377,14 @@ namespace MToolKit.ContextMenus.Presentation
     protected void ConfigureNavigation(MenuWidgetInstance item)
     {
       if (item.DefaultWidget?.Button == null) return;
-      item.DefaultWidget.Button.enabled = !Profile.InputBindings.RoutePointerClick || PreferNativeItemPointer;
+      item.DefaultWidget.Button.enabled = !SemanticPointerRouting || PreferNativeItemPointer;
       var navigation = item.DefaultWidget.Button.navigation;
-      navigation.mode = Profile.InputBindings.UseNativeUguiNavigation ? Navigation.Mode.Automatic : Navigation.Mode.None;
+      navigation.mode = UseNativeNavigation ? Navigation.Mode.Automatic : Navigation.Mode.None;
       item.DefaultWidget.Button.navigation = navigation;
     }
 
     protected MenuWidgetState StateFor(MenuAction action, bool selected, Action activate = null, Action select = null,
-      bool secondary = false, InputActionReference bindingOverride = null)
+      bool secondary = false, InputActionReference bindingOverride = null, bool useRole = false, InputRoleId? bindingRole = null)
     {
       var availability = action.Evaluate(Session.Context);
       IReadOnlyList<MenuWidgetState> secondaryStates = null;
@@ -371,18 +396,32 @@ namespace MToolKit.ContextMenus.Presentation
           var auxiliary = action.SecondaryActions[i];
           if (!auxiliary.Evaluate(Session.Context).Visible) continue;
           int index = i;
-          var hint = auxiliary.BindingHint ?? (index < Profile.InputBindings.Secondary.Count ? Profile.InputBindings.Secondary[index] : null);
-          states.Add(StateFor(auxiliary, false, () => InvokeSecondary(index), bindingOverride: hint));
+          var legacySecondary = Profile.InputBindings?.Secondary;
+          var hint = auxiliary.BindingHint ?? (legacySecondary != null && index < legacySecondary.Count ? legacySecondary[index] : null);
+          states.Add(StateFor(auxiliary, false, () => InvokeSecondary(index), bindingOverride: hint,
+            useRole: auxiliary.BindingHint == null, bindingRole: SecondaryRole(index)));
         }
         secondaryStates = states;
       }
       var bindingReference = bindingOverride;
-      var bindingAction = Context.ResolveInputAction(bindingReference);
-      string binding = Context.Prompts != null && bindingReference != null
+      var bindingAction = useRole ? Context.ResolveRoleAction(bindingRole, bindingReference) : Context.ResolveInputAction(bindingReference);
+      string binding = Context.Prompts != null && bindingAction != null
         ? Context.Prompts.Resolve(bindingAction, InputPromptStyle.Glyph) : string.Empty;
       return new MenuWidgetState(action, availability, selected, Context.Resolve(action.Label), Context.Resolve(action.Description),
         Profile.Skin, Context.Themes, activate, () => SelectWidget(select), binding, secondaryStates,
         Context.Prompts, bindingAction, IsPointerHovered(action), entered => HoverWidget(action, entered, select), Profile.GetTheme(Context.Themes), HandlePointerExit);
+    }
+
+    private static InputRoleId? SecondaryRole(int index)
+    {
+      switch (index)
+      {
+        case 0: return InputStandardRoles.Auxiliary;
+        case 1: return InputStandardRoles.Additional;
+        case 2: return InputStandardRoles.FurtherAuxiliary1;
+        case 3: return InputStandardRoles.FurtherAuxiliary2;
+        default: return null;
+      }
     }
 
     protected bool IsPointerHovered(MenuAction action)
@@ -467,7 +506,8 @@ namespace MToolKit.ContextMenus.Presentation
       if (center.DefaultWidget != null) MenuWidgetFactory.Place(center.Rect, Vector2.zero, new Vector2(170, 150));
       else center.Rect.anchoredPosition = Vector2.zero;
       center.Bind(StateFor(Session.Selected, true, secondary: true,
-        bindingOverride: Session.Selected.BindingHint ?? Profile.InputBindings.Submit));
+        bindingOverride: Session.Selected.BindingHint ?? Profile.InputBindings?.Submit,
+        useRole: Session.Selected.BindingHint == null, bindingRole: InputStandardRoles.Submit));
 
     }
 
@@ -488,7 +528,10 @@ namespace MToolKit.ContextMenus.Presentation
       finally { widgetConfirmation = false; }
     }
     protected Action PointerActivation(MenuAction action)
-      => Profile.InputBindings.RoutePointerClick && !PreferNativeItemPointer || !action.Behavior.IsInteractive ? null : () => ActivateAction(action);
+      => SemanticPointerRouting && !PreferNativeItemPointer || !action.Behavior.IsInteractive ? null : () => ActivateAction(action);
+    protected bool SemanticPointerRouting => Context.UsesContextualInput
+      ? Context.ResolveRoleAction(InputStandardRoles.PointerSubmit) != null
+      : Profile.InputBindings.RoutePointerClick;
     /// <summary>A native scrolling row may retain release/drag click ownership while navigation stays semantic.</summary>
     protected virtual bool PreferNativeItemPointer => false;
     protected virtual bool NativeItemPointerOwnsConfirmation() => false;
@@ -502,6 +545,7 @@ namespace MToolKit.ContextMenus.Presentation
       public Action Activate;
       public string Label;
       public InputActionReference Binding;
+      public InputRoleId Role;
       public bool Enabled = true, Hovered, Visible;
       public Vector2 Size, LabelSize, HintSize;
     }
@@ -584,11 +628,14 @@ namespace MToolKit.ContextMenus.Presentation
         if (!OwnsNavigation(control, session, generation)) return;
       }
       footerControls[0].Label = Session.Path.Count == 0 ? "Close" : "Back";
-      footerControls[0].Binding = Profile.InputBindings.Back;
+      footerControls[0].Binding = Profile.InputBindings?.Back;
+      footerControls[0].Role = InputStandardRoles.Back;
       footerControls[1].Label = "Previous"; footerControls[1].Enabled = pageIndex > 0;
-      footerControls[1].Binding = Profile.InputBindings.PageBackward;
+      footerControls[1].Binding = Profile.InputBindings?.PageBackward;
+      footerControls[1].Role = InputStandardRoles.Previous;
       footerControls[2].Label = "Next " + (pageIndex + 1) + "/" + pageCount;
-      footerControls[2].Binding = Profile.InputBindings.PageForward;
+      footerControls[2].Binding = Profile.InputBindings?.PageForward;
+      footerControls[2].Role = InputStandardRoles.Next;
       footerControls[2].Enabled = pageIndex + 1 < pageCount;
       footer.SetActive(Profile.ShowBackControl || pageCount > 1);
       ThemeFooterControls();
@@ -617,7 +664,7 @@ namespace MToolKit.ContextMenus.Presentation
       long generation = bindingGeneration;
       var events = navigationLease?.Owner != null ? navigationLease.Owner : EventSystem.current;
       bool selected = events != null && events.currentSelectedGameObject == control.Widget.gameObject;
-      var action = Context.ResolveInputAction(control.Binding);
+      var action = Context.ResolveRoleAction(control.Role, control.Binding);
       if (!OwnsNavigation(control, session, generation)) return;
       string hint = Context.Prompts != null && action != null
         ? Context.Prompts.Resolve(action, InputPromptStyle.Glyph) : string.Empty;
@@ -746,9 +793,9 @@ namespace MToolKit.ContextMenus.Presentation
       var button = backdrop.AddComponent<Button>();
       button.targetGraphic = image; button.transition = Selectable.Transition.None;
       // Routed presses already own item activation; a native release must not click a newly exposed backdrop.
-      routedOutsideClick = Profile.InputBindings.RoutePointerClick
-        && Context.ResolveInputAction(Profile.InputBindings.Point) != null
-        && Context.ResolveInputAction(Profile.InputBindings.Click) != null;
+      routedOutsideClick = SemanticPointerRouting
+        && Context.ResolveRoleAction(InputStandardRoles.Point, Profile.InputBindings?.Point) != null
+        && Context.ResolveRoleAction(InputStandardRoles.PointerSubmit, Profile.InputBindings?.Click) != null;
       button.enabled = !routedOutsideClick;
       var navigation = button.navigation; navigation.mode = Navigation.Mode.None; button.navigation = navigation;
       button.onClick.AddListener(Cancel);
@@ -895,7 +942,7 @@ namespace MToolKit.ContextMenus.Presentation
       if (widgetConfirmation) return false;
       if (holdConfirmation) return PointerControlOwnsInput || NativeControlHasFocus;
       if (pointerConfirmation) return PointerControlOwnsInput || NativeItemPointerOwnsConfirmation();
-      if (!IsBound || Profile.InputBindings.UseNativeUguiNavigation) return false;
+      if (!IsBound || UseNativeNavigation) return false;
       var control = FocusedControl<ISubmitHandler>();
       if (control == null) return false;
       ExecuteEvents.Execute(control, new BaseEventData(EventSystem.current), ExecuteEvents.submitHandler);
@@ -904,7 +951,7 @@ namespace MToolKit.ContextMenus.Presentation
 
     protected bool TryRouteControlNavigation(Vector2 direction, bool analog)
     {
-      if (!IsBound || Profile.InputBindings.UseNativeUguiNavigation) return false;
+      if (!IsBound || UseNativeNavigation) return false;
       var control = FocusedControl<IMoveHandler>();
       if (control == null) return false;
       if (analog)
@@ -937,7 +984,7 @@ namespace MToolKit.ContextMenus.Presentation
     {
       if (!IsBound) return;
       CancelSelectionReset();
-      if (!Profile.InputBindings.UseNativeUguiNavigation)
+      if (!UseNativeNavigation)
       {
         var control = FocusedControl<ICancelHandler>();
         if (control != null)
@@ -963,7 +1010,7 @@ namespace MToolKit.ContextMenus.Presentation
     }
     public void OnCancel(BaseEventData eventData)
     {
-      if (!IsBound || eventData.used || !Profile.InputBindings.UseNativeUguiNavigation || !Context.CanHandleBackInput) return;
+      if (!IsBound || eventData.used || !UseNativeNavigation || !Context.CanHandleBackInput) return;
       eventData.Use(); Back();
     }
 
@@ -986,19 +1033,30 @@ namespace MToolKit.ContextMenus.Presentation
       internal bool Previous;
       internal bool HandoffPending;
       internal long HandoffGeneration;
+      internal bool Transferred;
+      internal IDisposable HandoffLease;
       internal readonly List<MenuNativeNavigationLease> Leases = new List<MenuNativeNavigationLease>();
     }
     private static readonly Dictionary<EventSystem, State> States = new Dictionary<EventSystem, State>();
     private readonly State state;
     private readonly bool native;
     private readonly MenuInputOwnership ownership;
+    private readonly EventSystem boundaryOwner;
+    private IDisposable boundaryLease;
     private bool disposed;
+    static MenuNativeNavigationLease() => NativeUiInputBoundary.OwnershipCreated += TransferToBoundary;
     private MenuNativeNavigationLease(State state, bool native, MenuInputOwnership ownership)
     { this.state = state; this.native = native; this.ownership = ownership ?? MenuInputOwnership.Shared; }
-    internal EventSystem Owner => state.Owner;
+    private MenuNativeNavigationLease(EventSystem owner, IDisposable lease)
+    { boundaryOwner = owner; boundaryLease = lease; }
+    internal EventSystem Owner => state != null ? state.Owner : boundaryOwner;
     internal static MenuNativeNavigationLease Acquire(EventSystem events, bool native, MenuInputOwnership ownership = null)
     {
       if (events == null) return null;
+      // The host's native boundary owns this EventSystem. Never override another
+      // owner's capture fence or construct a second boundary for the endpoint.
+      if (NativeUiInputBoundary.TryGet(events, out var boundary))
+        return new MenuNativeNavigationLease(events, native ? null : boundary.AcquireNavigationOwnership(NativeUiNavigationOperations.Menu));
       if (!States.TryGetValue(events, out var state))
       {
         state = new State { Owner = events, Previous = events.sendNavigationEvents };
@@ -1013,7 +1071,14 @@ namespace MToolKit.ContextMenus.Presentation
     {
       if (disposed) return;
       disposed = true;
+      if (state == null) { boundaryLease?.Dispose(); return; }
       state.Leases.Remove(this);
+      if (state.Transferred)
+      {
+        boundaryLease?.Dispose(); boundaryLease = null;
+        if (state.Leases.Count == 0 && !state.HandoffPending) States.Remove(state.Owner);
+        return;
+      }
       bool restoreNative = state.Leases.Count == 0 ? state.Previous : state.Leases[state.Leases.Count - 1].native;
       bool semanticHandoff = !native && restoreNative;
       try
@@ -1045,7 +1110,34 @@ namespace MToolKit.ContextMenus.Presentation
       if (generation != state.HandoffGeneration
         || !States.TryGetValue(state.Owner, out var current) || !ReferenceEquals(state, current)) return;
       state.HandoffPending = false;
+      if (state.Transferred)
+      {
+        state.HandoffLease?.Dispose(); state.HandoffLease = null;
+        if (state.Leases.Count == 0) States.Remove(state.Owner);
+        return;
+      }
       Restore(state);
+    }
+
+    private static void TransferToBoundary(EventSystem events, NativeUiInputBoundary boundary)
+    {
+      if (!States.TryGetValue(events, out var state) || state.Transferred) return;
+      // Adopt all existing semantic owners before exposing the saved desired state.
+      // Native presenters never override an independent owner of this endpoint.
+      try
+      {
+        foreach (var lease in state.Leases)
+          if (!lease.native) lease.boundaryLease = boundary.AcquireNavigationOwnership(NativeUiNavigationOperations.Menu);
+        if (state.HandoffPending) state.HandoffLease = boundary.AcquireNavigationOwnership(NativeUiNavigationOperations.Menu);
+        boundary.SetDesiredNavigationEnabled(state.Previous);
+        state.Transferred = true;
+      }
+      catch
+      {
+        foreach (var lease in state.Leases) { lease.boundaryLease?.Dispose(); lease.boundaryLease = null; }
+        state.HandoffLease?.Dispose(); state.HandoffLease = null;
+        throw;
+      }
     }
 
     private static void Restore(State state)

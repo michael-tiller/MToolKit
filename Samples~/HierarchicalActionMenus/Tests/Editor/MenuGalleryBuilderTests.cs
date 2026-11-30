@@ -11,6 +11,9 @@ using MToolKit.ContextMenus.Widgets;
 using MToolKit.Theme.Spacing;
 using MToolKit.Theme.Typeset;
 using MToolKit.Runtime.Input.Prompts;
+using MToolKit.Runtime.Input;
+using MToolKit.Runtime.Input.Contexts;
+using UnityEngine.InputSystem;
 using TMPro;
 using MToolKit.ContextMenus.Samples.Editor;
 using NUnit.Framework;
@@ -188,6 +191,43 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
       Assert.That(File.ReadAllText(path), Is.EqualTo(diskBefore), "Sample generation wrote unrelated asset content");
       Assert.That(AssetDatabase.IsValidFolder(ownedRoot + "/Gallery"), Is.False, "Preflight created output before refusing the dirty edit");
       Assert.That(Directory.Exists(ownedRoot + "/Gallery"), Is.False);
+    }
+
+    [Test]
+    public void Generated_gallery_profiles_share_contextual_roles_and_execution_actions()
+    {
+      string output = ownedRoot + "/ContextGallery";
+      MenuGalleryAssetBuilder.Build(output);
+      var config = AssetDatabase.LoadAssetAtPath<MenuHostConfig>(output + "/Profiles/GalleryHost.asset");
+      var authored = AssetDatabase.LoadAssetAtPath<InputActionAsset>(output + "/Input/ActionMenuGallery.inputactions");
+      Assert.That(config, Is.Not.Null);
+      Assert.That(authored, Is.Not.Null);
+      using var source = new InputService();
+      source.Initialize(authored);
+      var expected = new Dictionary<InputRoleId, string>
+      {
+        [InputStandardRoles.Navigate] = "Menu/Navigate", [InputStandardRoles.Point] = "UI/Point",
+        [InputStandardRoles.Submit] = "Menu/Submit", [InputStandardRoles.PointerSubmit] = "UI/Click",
+        [InputStandardRoles.Back] = "Menu/Back", [InputStandardRoles.DismissAll] = "Menu/Cancel",
+        [InputStandardRoles.Next] = "Menu/PageForward", [InputStandardRoles.Previous] = "Menu/PageBackward",
+        [InputStandardRoles.CategoryNext] = "Menu/SwitchRing", [InputStandardRoles.Auxiliary] = "Menu/Secondary",
+        [InputStandardRoles.Additional] = "Menu/Inspect"
+      };
+      InputContextProfile shared = null;
+      foreach (var named in config.Profiles)
+      {
+        var inputProfile = named.Profile.ContextInputProfile;
+        Assert.That(inputProfile, Is.Not.Null, named.Name + " needs an authored contextual input profile.");
+        if (shared == null) shared = inputProfile;
+        Assert.That(inputProfile, Is.SameAs(shared), "All gallery presentations share the same input contract.");
+        foreach (var entry in expected)
+        {
+          Assert.That(inputProfile.TryResolve(source, entry.Key, out var binding), Is.True, named.Name + ": " + entry.Value);
+          Assert.That(binding.Action, Is.SameAs(source.RuntimeActions.FindAction(entry.Value, true)));
+        }
+      }
+      var replacement = AssetDatabase.LoadAssetAtPath<MenuProfile>(output + "/Profiles/ReplacementCards.asset");
+      Assert.That(replacement.ContextInputProfile, Is.SameAs(shared));
     }
 
     [Test]

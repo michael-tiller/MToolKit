@@ -31,13 +31,19 @@ namespace MToolKit.Runtime.Input.Contexts
     private EventSystem selectedEndpoint;
     private int selectionGeneration;
     private IDisposable changed;
+    private IDisposable navigationFocus;
+    private NativeUiInputBoundary focusBoundary;
     private bool refreshing, pending, disposed, observingInput;
 
     public NativeTextFocusViewInstaller(IContextualInputCoordinator coordinator)
     {
       ownership = coordinator as IContextualNativeExclusiveOwnership
         ?? throw new ArgumentException("The coordinator must support native focus ownership.", nameof(coordinator));
+      NativeUiInputBoundary.Created += OnBoundaryCreated;
     }
+
+    private void OnBoundaryCreated(EventSystem endpoint, NativeUiInputBoundary boundary)
+    { if (ReferenceEquals(selectedEndpoint, endpoint)) Refresh(); }
 
     public IDisposable Install(Transform root)
     {
@@ -138,13 +144,16 @@ namespace MToolKit.Runtime.Input.Contexts
           { ClearClaims(); continue; }
           var claims = ownership.CaptureNativeFocusClaims(selectedEndpoint, selected.gameObject, parent);
           if (ReferenceEquals(selected, activeSelected) && ReferenceEquals(parent, activeParent) &&
-              SameClaims(claims, activeClaims)) continue;
+              SameClaims(claims, activeClaims)) { UpdateNavigationFocus(); continue; }
           var replacement = new List<IInputContextLease>();
           try
           {
             foreach (var claim in claims)
               replacement.Add(ownership.RegisterNativeExclusive(selected, new InputContextId(Guid.NewGuid()),
                 int.MaxValue, parent, claim.Role, claim.Action, selectedEndpoint, selected.gameObject, claim.Conflicts));
+            // Never yield the menu fence unless every native-exclusive claim
+            // for this selected field was acquired successfully.
+            UpdateNavigationFocus();
           }
           catch
           {
@@ -187,9 +196,20 @@ namespace MToolKit.Runtime.Input.Contexts
 
     private void ClearClaims()
     {
+      navigationFocus?.Dispose(); navigationFocus = null; focusBoundary = null;
       var previous = new List<IInputContextLease>(activeLeases);
       activeLeases.Clear(); activeClaims = Array.Empty<NativeFocusClaim>(); activeParent = null; activeSelected = null;
       foreach (var lease in previous) lease.Dispose();
+    }
+
+    private void UpdateNavigationFocus()
+    {
+      NativeUiInputBoundary.TryGet(selectedEndpoint, out var boundary);
+      if (ReferenceEquals(boundary, focusBoundary)) return;
+      var replacement = boundary?.AcquireTextFocus();
+      var previous = navigationFocus;
+      navigationFocus = replacement; focusBoundary = boundary;
+      previous?.Dispose();
     }
 
     private void StopSelection()
@@ -224,6 +244,7 @@ namespace MToolKit.Runtime.Input.Contexts
     {
       if (disposed) return;
       disposed = true;
+      NativeUiInputBoundary.Created -= OnBoundaryCreated;
       StopSelection();
       foreach (var relay in new List<NativeTextFocusRelay>(relays.Keys))
         if (relay != null) relay.Detach(this);
