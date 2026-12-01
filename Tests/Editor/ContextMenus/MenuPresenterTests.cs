@@ -253,6 +253,10 @@ namespace MToolKit.Tests.Editor.ContextMenus
       var right = presenter.Root.Find("Right wedge hint").GetComponent<TMP_Text>();
       Assert.That(left.text, Is.EqualTo("Runtime hint"));
       Assert.That(right.text, Is.EqualTo("Runtime hint"));
+      Assert.That(presenter.Root.Find("Left wedge action").GetComponent<TMP_Text>().text, Is.EqualTo("Previous variant"));
+      Assert.That(presenter.Root.Find("Right wedge action").GetComponent<TMP_Text>().text, Is.EqualTo("Next variant"));
+      Assert.That(presenter.GetComponentInChildren<MenuCenterWidget>().BindingHint.text,
+        Does.Contain("Confirm").And.Contain("Runtime hint"));
       Assert.That(left.raycastTarget || right.raycastTarget, Is.False);
       Assert.That(left.rectTransform.anchoredPosition.x, Is.LessThan(right.rectTransform.anchoredPosition.x));
       var corner = canvas.transform.Find("Radial additional actions");
@@ -1190,7 +1194,7 @@ namespace MToolKit.Tests.Editor.ContextMenus
       public string ResolveReference(InputActionReference action, InputPromptStyle style = InputPromptStyle.Auto,
         InputPromptContext? context = null) => throw new AssertionException("Presenter must resolve the host-owned runtime clone first.");
       public string ResolvePath(string path, InputPromptStyle style = InputPromptStyle.Auto, InputPromptContext? context = null) => string.Empty;
-      public string Localize(string key, string fallback, params object[] arguments) => fallback;
+      public string Localize(string key, string fallback, params object[] arguments) => string.Format(fallback, arguments);
       public string Compose(string key, string fallback, params InputPromptArgument[] arguments) => fallback;
       public IDisposable Bind(TMP_Text text, Func<string> render) => Disposable.Empty;
     }

@@ -6,6 +6,8 @@ using MToolKit.ContextMenus.Geometry;
 using MToolKit.ContextMenus.Input;
 using MToolKit.ContextMenus.Rendering;
 using MToolKit.ContextMenus.Widgets;
+using MToolKit.Runtime.Input.Contexts;
+using MToolKit.Runtime.Input.Prompts;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -169,8 +171,23 @@ namespace MToolKit.ContextMenus.Presentation
       bool releaseMode = Context.IsActivationHeld && Context.Confirmation == MenuConfirmationPolicy.ReleaseToConfirm;
       bool showRelease = showConfirmation && releaseMode && !selected.HasChildren &&
         (focusedRing != 0 || OuterGeometry == null) && !PointerControlOwnsInput && !NativeControlHasFocus;
-      BindCenter(true, includeSecondary: false, showConfirmation: showConfirmation && !releaseMode,
-        resolveConfirmation: showRelease ? Context.ResolveHeldConfirmation : null);
+      Func<string> confirmationPrompt = null;
+      if (showRelease) confirmationPrompt = Context.ResolveHeldConfirmation;
+      else if (showConfirmation && !releaseMode) confirmationPrompt = () => ResolveExplicitConfirmation(selected);
+      BindCenter(true, includeSecondary: false, showConfirmation: false, resolveConfirmation: confirmationPrompt);
+    }
+
+    private string ResolveExplicitConfirmation(MenuAction selected)
+    {
+      var prompts = Context.Prompts;
+      var input = selected.BindingHint != null ? Context.ResolveInputAction(selected.BindingHint)
+        : Context.ResolveRoleAction(InputStandardRoles.Submit, Profile.InputBindings?.Submit);
+      if (prompts == null || input == null) return string.Empty;
+      string glyph = prompts.Resolve(input, InputPromptStyle.Glyph);
+      if (string.IsNullOrEmpty(glyph)) return string.Empty;
+      return selected.HasChildren
+        ? prompts.Localize("menu.prompt.openSubmenu", "Open {0}", glyph)
+        : prompts.Localize("menu.prompt.confirm", "Confirm {0}", glyph);
     }
 
     private RadialSegmentGeometry? FindSelectedSector(MenuAction selected)

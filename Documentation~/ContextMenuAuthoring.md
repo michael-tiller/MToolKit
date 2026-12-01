@@ -47,8 +47,8 @@ use the active bindings. A single wheel has no group strip.
 
 Assign **Radial Left Auxiliary Index** and **Radial Right Auxiliary Index** to
 the zero-based positions of the selected action’s secondary commands. Use
-`-1` to leave a side empty. The wedge shows glyphs when the bindings and
-sector space are available. Other auxiliary actions appear as clickable rows
+`-1` to leave a side empty. The wedge shows the action name with its glyph
+when the binding and sector space are available. Other auxiliary actions appear as clickable rows
 along the bottom right of the viewport.
 
 The center keeps the selected action’s details and variant. A held release

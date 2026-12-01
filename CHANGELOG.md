@@ -10,7 +10,6 @@ not a roadmap milestone.
 
 ## [Unreleased]
 
-
 ### Added
 
 - Add an optional radial prompt layout with a wheel-group strip, selected-wedge glyphs, a viewport action list, and confirmation hints that follow the active gesture. (v1.29.0)
@@ -66,6 +65,8 @@ not a roadmap milestone.
 - Consolidate the sample into WheelContextMenu, PieContextMenu, ListContextMenu and NestedWheelContextMenu, retaining the optional custom-center and custom-presenter examples. Preserve renamed profile GUIDs, remove the redundant single-ring preset, and supply shared authoring sources and reproducible themed widget prefabs. (v1.22.0)
 
 ### Fixed
+
+- Keep action names beside the cycle, wedge, and explicit confirmation glyphs in the radial prompt layout. (v1.29.1)
 
 - Enable contextual menu actions from dedicated input maps through shared ownership leases. Restore their prior enablement when the last menu closes and verify that held controller navigation stays fenced until neutral. (v1.27.1)
 

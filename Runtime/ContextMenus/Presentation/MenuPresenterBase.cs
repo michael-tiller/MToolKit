@@ -682,9 +682,6 @@ namespace MToolKit.ContextMenus.Presentation
         ? Context.Prompts.Resolve(action, InputPromptStyle.Glyph) : string.Empty;
       if (!OwnsNavigation(control, session, generation)) return;
       bool showHint = !string.IsNullOrEmpty(hint);
-      bool compactCycle = showHint && radialNavigation && Profile.UseRadialPromptLayout &&
-        (control.Role.Equals(MenuInputRoles.PreviousWheel) || control.Role.Equals(MenuInputRoles.NextWheel));
-      if (control.Widget.Label != null) control.Widget.Label.gameObject.SetActive(!compactCycle);
       if (control.Widget.BindingHint != null) control.Widget.BindingHint.gameObject.SetActive(showHint);
       control.Widget.Bind(new MenuWidgetState(null, new MenuActionState(true, control.Enabled), selected,
         label: control.Label, skin: Profile.Skin, themeService: Context.Themes,

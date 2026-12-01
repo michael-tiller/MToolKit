@@ -614,6 +614,10 @@ namespace MToolKit.ContextMenus.Samples.Tests
       Assert.That(right.text, Does.Contain("<sprite"));
       Assert.That(left.text, Is.Not.EqualTo(right.text), "Previous and next variant use independent bindings.");
       Assert.That(left.raycastTarget || right.raycastTarget, Is.False, "Wedge hints must leave selection with the wedge.");
+      Assert.That(WedgeHint("Left wedge action")?.text, Is.EqualTo("Previous variant"));
+      Assert.That(WedgeHint("Right wedge action")?.text, Is.EqualTo("Variant"));
+      Assert.That(FindWidget("Previous wheel")?.Label.isActiveAndEnabled, Is.True);
+      Assert.That(FindWidget("Next wheel")?.Label.isActiveAndEnabled, Is.True);
 
       var center = radial.Root.GetComponentInChildren<MenuCenterWidget>();
       Assert.That(center, Is.Not.Null);

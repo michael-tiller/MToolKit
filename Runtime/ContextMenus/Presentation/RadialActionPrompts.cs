@@ -44,8 +44,8 @@ namespace MToolKit.ContextMenus.Presentation
       var leftState = selected != null && sector.HasValue ? auxiliaryState(selected, leftIndex) : null;
       var rightState = selected != null && sector.HasValue && rightIndex != leftIndex
         ? auxiliaryState(selected, rightIndex) : null;
-      bool hasLeft = left.Bind(wheel, "Left wedge hint", sector, leftState, -1, profile.WidgetSize.x, theme);
-      bool hasRight = right.Bind(wheel, "Right wedge hint", sector, rightState, 1, profile.WidgetSize.x, theme);
+      bool hasLeft = left.Bind(wheel, "Left", sector, leftState, -1, profile.WidgetSize.x, theme);
+      bool hasRight = right.Bind(wheel, "Right", sector, rightState, 1, profile.WidgetSize.x, theme);
 
       int row = 0;
       if (selected != null)
@@ -173,6 +173,7 @@ namespace MToolKit.ContextMenus.Presentation
     {
       private readonly MenuWidgetThemeBindings styling = new();
       private TMP_Text text;
+      private TMP_Text label;
       private IDisposable binding;
 
       public bool Bind(RectTransform parent, string name, RadialSegmentGeometry? candidate,
@@ -180,38 +181,49 @@ namespace MToolKit.ContextMenus.Presentation
       {
         binding?.Dispose();
         binding = null;
-        if (!candidate.HasValue || state == null || string.IsNullOrEmpty(state.BindingHint))
-        {
-          if (text != null) text.gameObject.SetActive(false);
-          return false;
-        }
+        if (!candidate.HasValue || state == null || string.IsNullOrEmpty(state.BindingHint)) return Hide();
         var sector = candidate.Value;
         float halfSweep = Mathf.Abs(sector.SweepAngle) * .5f;
         float radius = sector.ContentAnchor.magnitude;
         float arcLength = halfSweep * Mathf.Deg2Rad * radius;
         float size = Mathf.Min(38, Mathf.Min(arcLength * .7f, (sector.OuterRadius - sector.InnerRadius) * .8f));
         float offset = Mathf.Max(size * 1.15f, contentWidth * .5f + size * .35f);
-        if (size < 16 || offset + size * .45f > arcLength)
-        {
-          if (text != null) text.gameObject.SetActive(false);
-          return false;
-        }
-        text ??= MenuWidgetFactory.Text(name, parent, 16);
+        float labelWidth = Mathf.Min(128, arcLength - offset + size);
+        if (size < 16 || labelWidth < 66) return Hide();
+        text ??= MenuWidgetFactory.Text(name + " wedge hint", parent, 16);
+        label ??= MenuWidgetFactory.Text(name + " wedge action", parent, 14);
         text.overflowMode = TextOverflowModes.Overflow;
+        label.textWrappingMode = TextWrappingModes.Normal;
         styling.ApplyTypography(text, theme.GetTypeset(true, state.ThemeState));
+        styling.ApplyTypography(label, theme.GetTypeset(true, state.ThemeState));
         text.color = theme.GetColor(MenuVisualRole.Description, state.ThemeState);
+        label.color = theme.GetColor(MenuVisualRole.Label, state.ThemeState);
+        label.text = state.Label;
+        float labelHeight = Mathf.Max(16, label.GetPreferredValues(label.text, labelWidth, float.PositiveInfinity).y);
+        if (labelHeight > 42) return Hide();
         float angle = sector.CenterAngle * Mathf.Deg2Rad;
         float angularOffset = Mathf.Atan2(offset, radius) * Mathf.Rad2Deg;
         // Keep the visual left/right order on both halves of the wheel.
         angle += side * (Mathf.Sin(angle) > 0 ? -1 : 1) * angularOffset * Mathf.Deg2Rad;
         var position = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * radius;
-        MenuWidgetFactory.Place(text.rectTransform, position, Vector2.one * size);
+        MenuWidgetFactory.Place(text.rectTransform, position + Vector2.up * (labelHeight * .5f),
+          Vector2.one * size);
+        MenuWidgetFactory.Place(label.rectTransform, position - Vector2.up * (size * .45f),
+          new Vector2(labelWidth, labelHeight));
         text.text = state.BindingHint;
         text.gameObject.SetActive(true);
+        label.gameObject.SetActive(true);
         if (state.PromptService != null && state.BindingAction != null)
           binding = state.PromptService.Bind(text, () =>
             state.PromptService.Resolve(state.BindingAction, InputPromptStyle.Glyph));
         return true;
+      }
+
+      private bool Hide()
+      {
+        if (text != null) text.gameObject.SetActive(false);
+        if (label != null) label.gameObject.SetActive(false);
+        return false;
       }
 
       public void Dispose()
@@ -220,7 +232,9 @@ namespace MToolKit.ContextMenus.Presentation
         binding = null;
         styling.Restore();
         Destroy(text);
+        Destroy(label);
         text = null;
+        label = null;
       }
     }
   }
