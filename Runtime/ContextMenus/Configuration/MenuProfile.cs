@@ -3,6 +3,7 @@ using MToolKit.ContextMenus.Input;
 using MToolKit.ContextMenus.Presentation;
 using MToolKit.ContextMenus.Widgets;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace MToolKit.ContextMenus.Configuration
 {
@@ -53,6 +54,9 @@ namespace MToolKit.ContextMenus.Configuration
     [field: SerializeField] public MenuInputBindings InputBindings { get; set; } = new MenuInputBindings();
     /// <summary>Authored contextual input roles for this presentation.</summary>
     [field: SerializeField] public MToolKit.Runtime.Input.Contexts.InputContextProfile ContextInputProfile { get; set; }
+    [field: SerializeField] public MenuConfirmationPolicy Confirmation { get; set; }
+    [field: SerializeField, Tooltip("First matching platform and opening device layout supplies the input configuration. Put specific overrides before broad ones.")]
+    public MenuDeviceInputProfile[] DeviceInputProfiles { get; set; } = Array.Empty<MenuDeviceInputProfile>();
     [field: SerializeField] public float AnalogDeadZone { get; set; } = .25f;
     [field: SerializeField] public float AnalogHysteresis { get; set; } = 5;
     [field: SerializeField, Tooltip("Unscaled seconds at stick neutral before clearing selection. Zero clears immediately.")]
@@ -60,6 +64,14 @@ namespace MToolKit.ContextMenus.Configuration
 
     public MenuThemeContext GetTheme(MToolKit.Theme.IThemeService themeService = null)
       => new MenuThemeContext(Skin, SharedThemeOverrides, ThemeOverrides, themeService);
+
+    internal MenuDeviceInputProfile ResolveDeviceInputProfile(RuntimePlatform platform, InputDevice device)
+    {
+      if (DeviceInputProfiles != null)
+        foreach (var profile in DeviceInputProfiles)
+          if (profile != null && profile.Matches(platform, device)) return profile;
+      return null;
+    }
 
     /// <summary>Authoring diagnostics never silently clamp hit targets or replace a caller's custom component.</summary>
     public bool Validate(out string diagnostic, bool requirePresenter = true)
@@ -72,6 +84,11 @@ namespace MToolKit.ContextMenus.Configuration
       if (!Enum.IsDefined(typeof(MenuNavigationPolicy), Navigation)) return Invalid(nameof(Navigation), out diagnostic);
       if (!Enum.IsDefined(typeof(MenuListOverflowPolicy), ListOverflow)) return Invalid(nameof(ListOverflow), out diagnostic);
       if (!Enum.IsDefined(typeof(MenuAnchorPolicy), Anchor)) return Invalid(nameof(Anchor), out diagnostic);
+      if (!Enum.IsDefined(typeof(MenuConfirmationPolicy), Confirmation)) return Invalid(nameof(Confirmation), out diagnostic);
+      if (DeviceInputProfiles != null)
+        foreach (var profile in DeviceInputProfiles)
+          if (profile != null && !Enum.IsDefined(typeof(MenuConfirmationPolicy), profile.Confirmation))
+            return Invalid(nameof(DeviceInputProfiles), out diagnostic);
       if (FallbackProfile == this) return Invalid(nameof(FallbackProfile), out diagnostic);
       if (!Finite(InnerRadius) || InnerRadius < 0) return Invalid(nameof(InnerRadius), out diagnostic);
       if (!Positive(RingWidth)) return Invalid(nameof(RingWidth), out diagnostic);

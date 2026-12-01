@@ -30,14 +30,15 @@ namespace MToolKit.ContextMenus.Hosting
     private readonly INativeFocusViewInstaller focusInstaller;
     private readonly IContextualInputCoordinator coordinator;
     private readonly MenuProfileActionSource profileActions;
-    private readonly InputTarget inputTarget;
     private readonly bool unityOwner;
     private CancellationTokenSource pending;
     private CancellationTokenRegistration requestCancellation;
     private MenuInputRouter router;
     private ContextualMenuInputRouter contextualRouter;
+    private InputTarget inputTarget;
     private GameObject contextRoot;
     private int pendingHold;
+    private bool holdActive;
     private bool pendingPointerRelease;
     private Vector2 pendingPoint, pendingDirection;
     private bool hasPendingPoint, hasPendingDirection, pendingAnalog, pendingLastWasPoint;
@@ -45,6 +46,9 @@ namespace MToolKit.ContextMenus.Hosting
     private MenuOpenRequest request;
     private GameObject instance, previousFocus;
     private MenuProfile rootProfile, activeProfile, logicalProfile;
+    private InputContextProfile contextInputProfile;
+    private MenuConfirmationPolicy confirmation;
+    private MenuWheelSet routedWheel;
     private long generation, presentationGeneration;
     private bool disposed, routingEnabled;
     private bool containmentScheduled;
@@ -60,7 +64,7 @@ namespace MToolKit.ContextMenus.Hosting
       this.focusInstaller = focusInstaller;
       this.coordinator = coordinator;
       unityOwner = PlayerLoopHelper.IsMainThread && PlayerLoopHelper.UnitySynchronizationContext != null;
-      prefabs = new MenuPrefabCache(assets); inputTarget = new InputTarget(this);
+      prefabs = new MenuPrefabCache(assets);
       profileActions = new MenuProfileActionSource(actions);
     }
 
@@ -79,13 +83,18 @@ namespace MToolKit.ContextMenus.Hosting
       ThrowIfDisposed();
       if (request == null) throw new ArgumentNullException(nameof(request));
       var profile = request.Profile != null ? request.Profile : config.Resolve(request.ProfileName);
-      Validate(profile);
+      var deviceProfile = profile != null ? profile.ResolveDeviceInputProfile(Application.platform, request.OpeningDevice) : null;
+      var effectiveInput = deviceProfile?.InputProfile ?? (profile != null ? profile.ContextInputProfile : null);
+      Validate(profile, effectiveInput != null);
       if (!request.Context.IsValid) return;
       long currentGeneration = ++generation;
       CancelPending();
       var retainedRouter = RetireCurrent(true);
       if (currentGeneration != generation) { retainedRouter?.Dispose(); return; }
       this.request = request; rootProfile = profile; logicalProfile = profile;
+      inputTarget = new InputTarget(this, currentGeneration);
+      contextInputProfile = effectiveInput;
+      confirmation = deviceProfile != null ? deviceProfile.Confirmation : profile.Confirmation;
       previousFocus = EventSystem.current != null ? EventSystem.current.currentSelectedGameObject : null;
       pending = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, request.Context.CancellationToken,
         request.Canvas.GetCancellationTokenOnDestroy());
@@ -100,9 +109,9 @@ namespace MToolKit.ContextMenus.Hosting
         { registration.Dispose(); return; }
         requestCancellation = registration;
         token.ThrowIfCancellationRequested();
-        if (request.OpeningOwner != null && profile.ContextInputProfile == null)
+        if (request.OpeningOwner != null && effectiveInput == null)
           throw new InvalidOperationException("A held opening gesture requires a contextual input profile.");
-        if (profile.ContextInputProfile != null)
+        if (effectiveInput != null)
         {
           if (actions == null || coordinator == null)
             throw new InvalidOperationException("A contextual menu input profile requires the shared input source and coordinator.");
@@ -111,8 +120,8 @@ namespace MToolKit.ContextMenus.Hosting
           root.SetParent(request.Canvas.transform, false);
           root.anchorMin = Vector2.zero; root.anchorMax = Vector2.one;
           root.offsetMin = Vector2.zero; root.offsetMax = Vector2.zero;
-          contextualRouter = new ContextualMenuInputRouter(inputTarget, profile.ContextInputProfile, actions,
-            coordinator, contextOwner: root);
+          contextualRouter = new ContextualMenuInputRouter(inputTarget, effectiveInput, actions,
+            coordinator, contextOwner: root, samplePointerOnHoldRelease: confirmation == MenuConfirmationPolicy.Legacy);
           if (request.OpeningOwner != null)
           {
             bool transferred = contextualRouter.TryTransferHeldActivation(request.OpeningOwner, request.OpeningGesture);
@@ -126,16 +135,18 @@ namespace MToolKit.ContextMenus.Hosting
         var prefab = await ResolvePrefabAsync(profile, token);
         if (currentGeneration != generation || disposed) return;
         if (request.Canvas == null || !request.Context.IsValid) { Close(); return; }
-        if (profile.ContextInputProfile == null) profileActions.Prepare(profile.InputBindings);
+        if (effectiveInput == null) profileActions.Prepare(profile.InputBindings);
         presentationContext = new MenuPresentationContext(request.Canvas, request.ScreenPosition, themes, prompts,
-          request.LabelResolver, action => (profile.ContextInputProfile != null ? actions : profileActions.ActiveSource)?.ResolveRuntimeAction(action) ?? action,
+          request.LabelResolver, action => (effectiveInput != null ? actions : profileActions.ActiveSource)?.ResolveRuntimeAction(action) ?? action,
           request.AnchorOverride, request.BackInputAllowed, inputOwnership, focusInstaller,
-          resolveRole: profile.ContextInputProfile != null ? ResolveContextRole : null);
+          resolveRole: effectiveInput != null ? ResolveContextRole : null);
         Session = new MenuSession();
-        Session.Open(request.Actions, request.Context);
+        if (request.WheelGroup == null) Session.Open(request.Actions, request.Context);
+        else Session.OpenGroup(request.WheelGroup, request.Context);
+        routedWheel = Session.ActiveWheel;
         Session.Closed += OnSessionClosed; Session.Changed += OnSessionChanged;
         await InstallPresenterAsync(prefab, profile, currentGeneration, token);
-        if (currentGeneration == generation && request.ActivationHeld && profile.ContextInputProfile == null) router?.AdoptHeldActivation();
+        if (currentGeneration == generation && request.ActivationHeld && effectiveInput == null) router?.AdoptHeldActivation();
       }
       catch (OperationCanceledException) { request.ReportGestureTransfer(false); if (currentGeneration == generation) Close(); }
       catch
@@ -155,9 +166,7 @@ namespace MToolKit.ContextMenus.Hosting
 
     private UnityEngine.InputSystem.InputAction ResolveContextRole(InputRoleId role)
     {
-      var profile = activeProfile != null && activeProfile.ContextInputProfile != null ? activeProfile : rootProfile;
-      var inputProfile = profile != null ? profile.ContextInputProfile : null;
-      return inputProfile != null && inputProfile.TryResolve(actions, role, out var binding) ? binding.Action : null;
+      return contextInputProfile != null && contextInputProfile.TryResolve(actions, role, out var binding) ? binding.Action : null;
     }
 
     private async UniTask<GameObject> ResolvePrefabAsync(MenuProfile profile, CancellationToken cancellationToken)
@@ -203,7 +212,8 @@ namespace MToolKit.ContextMenus.Hosting
           throw new ArgumentException("Menu presenter prefab root requires IContextMenuPresenter and a RectTransform: " + prefab.name);
         activeProfile = profile;
         if (contextualRouter == null) profileActions.Prepare(profile.InputBindings);
-        else if (profile.ContextInputProfile != null && profile.ContextInputProfile != rootProfile.ContextInputProfile)
+        else if (profile.ContextInputProfile != null && profile.ContextInputProfile != rootProfile.ContextInputProfile
+          && profile.ContextInputProfile != contextInputProfile)
           throw new InvalidOperationException("A presentation override cannot change contextual input while a menu session is active.");
         nextPresenter.Bind(bindingSession, profile, presentationContext);
         if (disposed || openGeneration != generation || swap != presentationGeneration
@@ -223,7 +233,8 @@ namespace MToolKit.ContextMenus.Hosting
         }
         if (contextualRouter == null)
           nextRouter = new MenuInputRouter(inputTarget, profile.InputBindings, profileActions.ActiveSource, inputOwnership,
-            request.GameplayActions, profileActions.HasOwnedActions && rebinder is not IScopedInputRebinderService ? null : rebinder);
+            request.GameplayActions, profileActions.HasOwnedActions && rebinder is not IScopedInputRebinderService ? null : rebinder,
+            samplePointerOnHoldRelease: confirmation == MenuConfirmationPolicy.Legacy);
         if (openGeneration != generation || swap != presentationGeneration || !IsOpen) return;
         Presenter = nextPresenter; instance = nextInstance; router = nextRouter;
         var installedPresenter = nextPresenter;
@@ -260,6 +271,11 @@ namespace MToolKit.ContextMenus.Hosting
         });
         return;
       }
+      if (!ReferenceEquals(routedWheel, Session.ActiveWheel))
+      {
+        routedWheel = Session.ActiveWheel;
+        ClearPendingAim();
+      }
       var desired = rootProfile;
       var path = Session.PathActions;
       for (int i = 0; i < path.Count; i++)
@@ -279,6 +295,7 @@ namespace MToolKit.ContextMenus.Hosting
       try
       {
         routingEnabled = false;
+        if (holdActive && pendingHold == 0) pendingHold = 1;
         if (instance != null) instance.SetActive(false);
         Validate(profile, contextualRouter != null);
         var token = pending != null ? pending.Token : CancellationToken.None;
@@ -349,9 +366,9 @@ namespace MToolKit.ContextMenus.Hosting
       var oldRouter = router; var oldContextualRouter = contextualRouter; var oldRoot = contextRoot;
       var oldContext = presentationContext; var focus = previousFocus;
       Session = null; Presenter = null; instance = null; router = null; presentationContext = null;
-      contextualRouter = null; contextRoot = null; pendingHold = 0; pendingPointerRelease = false;
-      hasPendingPoint = false; hasPendingDirection = false; pendingLastWasPoint = false;
-      pendingPoint = default; pendingDirection = default; pendingAnalog = false;
+      contextualRouter = null; inputTarget = null; contextRoot = null; pendingHold = 0; pendingPointerRelease = false;
+      holdActive = false; contextInputProfile = null; confirmation = MenuConfirmationPolicy.Legacy;
+      routedWheel = null; ClearPendingAim();
       previousFocus = null; activeProfile = null; logicalProfile = null; request = null;
       if (oldPresenter is IMenuContainmentEvents oldEvents)
         Cleanup(() => oldEvents.ContainmentChanged -= OnContainmentChanged, "containment subscription");
@@ -384,18 +401,34 @@ namespace MToolKit.ContextMenus.Hosting
       if (pendingHold == 0 || !routingEnabled || !IsOpen) return;
       var held = pendingHold; var pointer = pendingPointerRelease;
       var point = pendingPoint; var direction = pendingDirection; var analog = pendingAnalog;
-      bool replayPoint = hasPendingPoint && (held == 2 ? pointer : pendingLastWasPoint);
-      bool replayDirection = hasPendingDirection && (held == 2 ? !pointer : !pendingLastWasPoint);
+      bool aimWasPoint = held == 2 && confirmation == MenuConfirmationPolicy.Legacy ? pointer : pendingLastWasPoint;
+      bool replayPoint = hasPendingPoint && aimWasPoint;
+      bool replayDirection = hasPendingDirection && !aimWasPoint;
       pendingHold = 0; pendingPointerRelease = false;
-      hasPendingPoint = false; hasPendingDirection = false; pendingLastWasPoint = false;
-      pendingPoint = default; pendingDirection = default; pendingAnalog = false;
+      ClearPendingAim();
       var current = Presenter;
       current?.BeginHold();
       if (!ReferenceEquals(current, Presenter) || !IsOpen) return;
       if (replayPoint) current?.Point(point);
       else if (replayDirection) current?.Navigate(direction, analog);
       if (held != 2 || !ReferenceEquals(current, Presenter) || !IsOpen) return;
-      if (pointer && current is IMenuPointerConfirmationTarget pointerTarget) pointerTarget.EndPointerHold();
+      DispatchHoldRelease(current, pointer);
+    }
+
+    private void ClearPendingAim()
+    {
+      hasPendingPoint = false; hasPendingDirection = false; pendingLastWasPoint = false;
+      pendingPoint = default; pendingDirection = default; pendingAnalog = false;
+    }
+
+    private void DispatchHoldRelease(IContextMenuPresenter current, bool pointer)
+    {
+      if (confirmation == MenuConfirmationPolicy.ReleaseToConfirm)
+      {
+        if (current is IMenuHeldLeafConfirmationTarget leaf) leaf.EndLeafHold(pointer);
+        else Close();
+      }
+      else if (pointer && current is IMenuPointerConfirmationTarget pointerTarget) pointerTarget.EndPointerHold();
       else current?.EndHold();
     }
 
@@ -440,23 +473,26 @@ namespace MToolKit.ContextMenus.Hosting
       }
     }
 
-    private sealed class InputTarget : IMenuInputTarget, IMenuPointerConfirmationTarget
+    private sealed class InputTarget : IMenuInputTarget, IMenuPointerConfirmationTarget, IMenuWheelGroupInputTarget
     {
       private readonly ContextMenuHostService host;
-      public InputTarget(ContextMenuHostService host) { this.host = host; }
-      private IContextMenuPresenter Current => host.routingEnabled && host.IsOpen ? host.Presenter : null;
+      private readonly long requestGeneration;
+      public InputTarget(ContextMenuHostService host, long requestGeneration)
+      { this.host = host; this.requestGeneration = requestGeneration; }
+      private bool OwnsRequest => host.generation == requestGeneration && ReferenceEquals(host.inputTarget, this);
+      private IContextMenuPresenter Current => OwnsRequest && host.routingEnabled && host.IsOpen ? host.Presenter : null;
       public void Navigate(Vector2 value, bool analog)
       {
         var current = Current;
         if (current != null) current.Navigate(value, analog);
-        else if (host.pendingHold == 1)
+        else if (OwnsRequest && host.pendingHold == 1)
         { host.pendingDirection = value; host.pendingAnalog = analog; host.hasPendingDirection = true; host.pendingLastWasPoint = false; }
       }
       public void Point(Vector2 value)
       {
         var current = Current;
         if (current != null) current.Point(value);
-        else if (host.pendingHold == 1)
+        else if (OwnsRequest && host.pendingHold == 1)
         { host.pendingPoint = value; host.hasPendingPoint = true; host.pendingLastWasPoint = true; }
       }
       public void Confirm() => Current?.Confirm();
@@ -468,6 +504,7 @@ namespace MToolKit.ContextMenus.Hosting
       }
       public void Back()
       {
+        if (!OwnsRequest) return;
         var current = Current;
         if (!(host.request?.BackInputAllowed?.Invoke() ?? true)) return;
         if (current == null)
@@ -481,29 +518,33 @@ namespace MToolKit.ContextMenus.Hosting
       {
         var current = Current;
         if (current != null) current.Cancel();
-        else if (host.contextualRouter != null && host.pending != null) host.Close();
+        else if (OwnsRequest && host.contextualRouter != null && host.pending != null) host.Close();
       }
       public void InvokeSecondary(int index) => Current?.InvokeSecondary(index);
       public void Page(int direction) => Current?.Page(direction);
       public void SwitchRing() => Current?.SwitchRing();
+      public void CycleWheel(int direction)
+      {
+        if (OwnsRequest && host.IsOpen) host.Session.CycleWheel(direction);
+      }
       public void BeginHold()
       {
+        if (!OwnsRequest) return;
+        host.holdActive = true;
         var current = Current;
         if (current != null) current.BeginHold();
         else host.pendingHold = 1;
       }
-      public void EndHold()
+      public void EndHold() => FinishHold(false);
+      public void EndPointerHold() => FinishHold(true);
+      private void FinishHold(bool pointer)
       {
+        if (!OwnsRequest || !host.holdActive) return;
+        host.holdActive = false;
+        if (host.confirmation == MenuConfirmationPolicy.Explicit) { host.Close(); return; }
         var current = Current;
-        if (current != null) current.EndHold();
-        else if (host.pendingHold == 1) host.pendingHold = 2;
-      }
-      public void EndPointerHold()
-      {
-        var current = Current;
-        if (current is IMenuPointerConfirmationTarget pointer) pointer.EndPointerHold();
-        else if (current != null) current.EndHold();
-        else if (host.pendingHold == 1) { host.pendingHold = 2; host.pendingPointerRelease = true; }
+        if (current != null) host.DispatchHoldRelease(current, pointer);
+        else if (host.pendingHold == 1) { host.pendingHold = 2; host.pendingPointerRelease = pointer; }
       }
     }
   }

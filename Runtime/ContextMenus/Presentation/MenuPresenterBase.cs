@@ -30,8 +30,6 @@ namespace MToolKit.ContextMenus.Presentation
     private UserUiScaleCanvas scaleCanvas;
     private MenuWidgetInstance center, secondaryTemplate;
     private GameObject backdrop, footer;
-    private TMP_Text backLabel, previousLabel, nextLabel;
-    private Button previousButton, nextButton;
     private readonly List<FooterControl> footerControls = new();
     private Vector2 footerPosition;
     private float footerWidth, radialNavigationExtent, radialNavigationSpacing;
@@ -127,8 +125,6 @@ namespace MToolKit.ContextMenus.Presentation
       Session = null; Profile = null; Context = null;
       themes = null; prompts = null; focusScope = null; scaleCanvas = null; previousFocus = null;
       center = null; secondaryTemplate = null; backdrop = null; footer = null;
-      backLabel = previousLabel = nextLabel = null;
-      previousButton = nextButton = null;
       footerControls.Clear();
       NavigationControlSize = Vector2.zero;
       navigationLease = null; transition = null; transitionCancellation = null; transitionAsset = null;
@@ -579,42 +575,23 @@ namespace MToolKit.ContextMenus.Presentation
       if (footer == null)
       {
         footer = MenuWidgetFactory.Rect("Menu navigation", Root).gameObject;
-        Button Button(string name, Action callback, out TMP_Text label)
-        {
-          var rect = MenuWidgetFactory.Rect(name, footer.transform);
-          var image = rect.gameObject.AddComponent<Image>();
-          var button = rect.gameObject.AddComponent<Button>();
-          button.targetGraphic = image; button.transition = Selectable.Transition.None;
-          var navigation = button.navigation; navigation.mode = Navigation.Mode.None; button.navigation = navigation;
-          var layout = rect.gameObject.AddComponent<HorizontalLayoutGroup>();
-          layout.padding = new RectOffset(6, 6, 0, 0); layout.spacing = 6;
-          layout.childAlignment = TextAnchor.MiddleCenter;
-          layout.childControlWidth = layout.childControlHeight = true;
-          layout.childForceExpandWidth = layout.childForceExpandHeight = false;
-          var spacing = rect.gameObject.AddComponent<SpacingPreset>(); spacing.ConfigureTarget(layout);
-          label = MenuWidgetFactory.Text(name + " label", rect, 16);
-          label.gameObject.AddComponent<LayoutElement>();
-          var hint = MenuWidgetFactory.Text(name + " binding", rect, 16);
-          var hintLayout = hint.gameObject.AddComponent<LayoutElement>();
-          hintLayout.minWidth = 28; hintLayout.preferredWidth = -1;
-          var widget = rect.gameObject.AddComponent<MenuActionWidget>(); widget.Background = image;
-          widget.BackgroundRole = MenuVisualRole.Auxiliary; widget.Configure(label, null, null, null, button);
-          widget.BindingHint = hint;
-          widget.SpacingTargets = new[] { spacing };
-          footerControls.Add(new FooterControl { Widget = widget, Activate = callback, Label = name });
-          return button;
-        }
-        Button("Back", Back, out backLabel);
-        previousButton = Button("Previous", () => Page(-1), out previousLabel);
-        nextButton = Button("Next", () => Page(1), out nextLabel);
+        AddNavigationControl("Back", InputStandardRoles.Back, Back);
+        AddNavigationControl("Previous", InputStandardRoles.Previous, () => Page(-1));
+        AddNavigationControl("Next", InputStandardRoles.Next, () => Page(1));
+      }
+      bool showWheelControls = Session.CanCycleWheels;
+      if (showWheelControls && footerControls.Count == 3)
+      {
+        AddNavigationControl("Previous wheel", MenuInputRoles.PreviousWheel, () => Session.CycleWheel(-1));
+        AddNavigationControl("Next wheel", MenuInputRoles.NextWheel, () => Session.CycleWheel(1));
       }
       var session = Session;
       long generation = bindingGeneration;
       bool restoreItemFocus = false;
-      for (int i = 0; i < 3; i++)
+      for (int i = 0; i < footerControls.Count; i++)
       {
         var control = footerControls[i];
-        control.Visible = i == 0 ? Profile.ShowBackControl : pageCount > 1;
+        control.Visible = i == 0 ? Profile.ShowBackControl : i < 3 ? pageCount > 1 : showWheelControls;
         if (!control.Visible)
         {
           var events = navigationLease?.Owner != null ? navigationLease.Owner : EventSystem.current;
@@ -629,18 +606,40 @@ namespace MToolKit.ContextMenus.Presentation
       }
       footerControls[0].Label = Session.Path.Count == 0 ? "Close" : "Back";
       footerControls[0].Binding = Profile.InputBindings?.Back;
-      footerControls[0].Role = InputStandardRoles.Back;
       footerControls[1].Label = "Previous"; footerControls[1].Enabled = pageIndex > 0;
       footerControls[1].Binding = Profile.InputBindings?.PageBackward;
-      footerControls[1].Role = InputStandardRoles.Previous;
       footerControls[2].Label = "Next " + (pageIndex + 1) + "/" + pageCount;
       footerControls[2].Binding = Profile.InputBindings?.PageForward;
-      footerControls[2].Role = InputStandardRoles.Next;
       footerControls[2].Enabled = pageIndex + 1 < pageCount;
-      footer.SetActive(Profile.ShowBackControl || pageCount > 1);
+      footer.SetActive(Profile.ShowBackControl || pageCount > 1 || showWheelControls);
       ThemeFooterControls();
       if (generation == bindingGeneration && ReferenceEquals(session, Session) && restoreItemFocus)
         FinishItems(VisibleWidgetCount);
+    }
+
+    private void AddNavigationControl(string name, InputRoleId role, Action activate)
+    {
+      var rect = MenuWidgetFactory.Rect(name, footer.transform);
+      var image = rect.gameObject.AddComponent<Image>();
+      var button = rect.gameObject.AddComponent<Button>();
+      button.targetGraphic = image; button.transition = Selectable.Transition.None;
+      var navigation = button.navigation; navigation.mode = Navigation.Mode.None; button.navigation = navigation;
+      var layout = rect.gameObject.AddComponent<HorizontalLayoutGroup>();
+      layout.padding = new RectOffset(6, 6, 0, 0); layout.spacing = 6;
+      layout.childAlignment = TextAnchor.MiddleCenter;
+      layout.childControlWidth = layout.childControlHeight = true;
+      layout.childForceExpandWidth = layout.childForceExpandHeight = false;
+      var spacing = rect.gameObject.AddComponent<SpacingPreset>(); spacing.ConfigureTarget(layout);
+      var label = MenuWidgetFactory.Text(name + " label", rect, 16);
+      label.gameObject.AddComponent<LayoutElement>();
+      var hint = MenuWidgetFactory.Text(name + " binding", rect, 16);
+      var hintLayout = hint.gameObject.AddComponent<LayoutElement>();
+      hintLayout.minWidth = 28; hintLayout.preferredWidth = -1;
+      var widget = rect.gameObject.AddComponent<MenuActionWidget>(); widget.Background = image;
+      widget.BackgroundRole = MenuVisualRole.Auxiliary; widget.Configure(label, null, null, null, button);
+      widget.BindingHint = hint;
+      widget.SpacingTargets = new[] { spacing };
+      footerControls.Add(new FooterControl { Widget = widget, Activate = activate, Label = name, Role = role });
     }
 
     private void ThemeFooterControls()
@@ -723,13 +722,16 @@ namespace MToolKit.ContextMenus.Presentation
       if (count == 0) { NavigationControlSize = Vector2.zero; return; }
       if (radialNavigation)
       {
+        bool showWheelControls = Session.CanCycleWheels;
         MenuWidgetFactory.Place((RectTransform)footer.transform, Vector2.zero, Vector2.zero);
         for (int i = 0; i < footerControls.Count; i++)
         {
           var control = footerControls[i];
           if (!control.Visible) continue;
-          var direction = i == 0 ? new Vector2(.7071068f, -.7071068f) :
-            new Vector2(i == 1 ? -.8660254f : .8660254f, .5f);
+          Vector2 direction;
+          if (i == 0) direction = showWheelControls ? Vector2.down : new Vector2(.7071068f, -.7071068f);
+          else direction = new Vector2(i == 1 || i == 3 ? -.8660254f : .8660254f,
+            showWheelControls && i < 3 ? -.5f : .5f);
           float support = Mathf.Abs(direction.x) * control.Size.x * .5f + Mathf.Abs(direction.y) * control.Size.y * .5f;
           float spacing = Mathf.Max(radialNavigationSpacing, control.Widget.GetComponent<HorizontalLayoutGroup>().spacing);
           MenuWidgetFactory.Place((RectTransform)control.Widget.transform,
@@ -841,8 +843,7 @@ namespace MToolKit.ContextMenus.Presentation
       if (!OwnsBinding(observed, generation)) return;
       observed.InteractionMode = MenuInteractionMode.Pointer;
       if (!OwnsBinding(observed, generation)) return;
-      PointerControlOwnsInput = false;
-      PointerHitObject = null;
+      ClearPointerControl();
       var events = navigationLease?.Owner != null ? navigationLease.Owner : EventSystem.current;
       if (events == null) return;
       if (pointerEvent == null) pointerEvent = new PointerEventData(events);
@@ -864,6 +865,12 @@ namespace MToolKit.ContextMenus.Presentation
       if (handler == null || handler == backdrop) return;
       PointerControlOwnsInput = IsControl(handler) || !handler.transform.IsChildOf(transform);
       if (PointerControlOwnsInput) ClearPointerSelection();
+    }
+
+    protected void ClearPointerControl()
+    {
+      PointerControlOwnsInput = false;
+      PointerHitObject = null;
     }
 
     protected void ClearPointerSelection()

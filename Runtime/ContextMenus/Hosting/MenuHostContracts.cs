@@ -17,21 +17,29 @@ namespace MToolKit.ContextMenus.Hosting
       IEnumerable<InputAction> gameplayActions = null, bool activationHeld = false,
       Func<MenuLabel, string> labelResolver = null, MenuAnchorPolicy? anchorOverride = null,
       Func<bool> backInputAllowed = null, IInputContextLease openingOwner = null,
-      InputGestureId openingGesture = default, Action<bool> gestureTransferResult = null)
+      InputGestureId openingGesture = default, Action<bool> gestureTransferResult = null,
+      MenuWheelGroup wheelGroup = null, InputDevice openingDevice = null)
     {
-      if (actions == null) throw new ArgumentNullException(nameof(actions));
-      var snapshot = new MenuAction[actions.Count];
-      for (int i = 0; i < snapshot.Length; i++) snapshot[i] = actions[i];
-      Actions = Array.AsReadOnly(snapshot);
+      WheelGroup = wheelGroup;
+      if (wheelGroup != null)
+        Actions = wheelGroup.Wheels[wheelGroup.InitialIndex].Actions;
+      else
+      {
+        if (actions == null) throw new ArgumentNullException(nameof(actions));
+        var snapshot = new MenuAction[actions.Count];
+        for (int i = 0; i < snapshot.Length; i++) snapshot[i] = actions[i];
+        Actions = Array.AsReadOnly(snapshot);
+      }
       Context = context ?? throw new ArgumentNullException(nameof(context));
       Canvas = canvas != null ? canvas.rootCanvas : throw new ArgumentNullException(nameof(canvas));
       ScreenPosition = screenPosition; ProfileName = profileName; Profile = profile;
       GameplayActions = gameplayActions; ActivationHeld = activationHeld; LabelResolver = labelResolver;
       AnchorOverride = anchorOverride; BackInputAllowed = backInputAllowed;
-      OpeningOwner = openingOwner; OpeningGesture = openingGesture;
+      OpeningOwner = openingOwner; OpeningGesture = openingGesture; OpeningDevice = openingDevice;
       this.gestureTransferResult = gestureTransferResult;
     }
     public IReadOnlyList<MenuAction> Actions { get; }
+    public MenuWheelGroup WheelGroup { get; }
     public MenuContext Context { get; }
     public Canvas Canvas { get; }
     public Vector2 ScreenPosition { get; }
@@ -44,6 +52,8 @@ namespace MToolKit.ContextMenus.Hosting
     public Func<bool> BackInputAllowed { get; }
     public IInputContextLease OpeningOwner { get; }
     public InputGestureId OpeningGesture { get; }
+    /// <summary>The device that initiated the request, used to resolve authored input overrides for this session.</summary>
+    public InputDevice OpeningDevice { get; }
     private Action<bool> gestureTransferResult;
     internal void ReportGestureTransfer(bool accepted)
     {

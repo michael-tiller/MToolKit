@@ -40,6 +40,8 @@ namespace MToolKit.ContextMenus
     private long generation, navigationRequest, navigationIntent, nextExpansionRequest;
     private int pageSize = int.MaxValue;
     private MenuInteractionMode interactionMode;
+    private MenuWheelGroup wheelGroup;
+    private int activeWheelIndex;
 
     public MenuSession()
     { pathView = path.AsReadOnly(); rowsView = rows.AsReadOnly(); }
@@ -48,6 +50,8 @@ namespace MToolKit.ContextMenus
     public bool IsExecuting { get; private set; }
     public MenuContext Context { get; private set; }
     public MenuAction Selected { get; private set; }
+    public MenuWheelSet ActiveWheel => wheelGroup?.Wheels[activeWheelIndex];
+    public bool CanCycleWheels => IsOpen && wheelGroup != null && wheelGroup.Wheels.Count > 1;
     // Availability/provider refresh also advances navigationRequest; it does not change user intent.
     internal long NavigationRevision => navigationIntent;
     public IReadOnlyList<MenuAction> Actions => frames.Count == 0 ? Array.Empty<MenuAction>() : Current.VisibleView;
@@ -90,11 +94,25 @@ namespace MToolKit.ContextMenus
     private Frame Current => frames[frames.Count - 1];
 
     public void Open(IReadOnlyList<MenuAction> actions, MenuContext context, IDisposable inputLease = null)
+      => OpenCore(actions, context, inputLease, null);
+
+    public void OpenGroup(MenuWheelGroup group, MenuContext context, IDisposable inputLease = null)
+    {
+      if (group == null)
+      {
+        inputLease?.Dispose();
+        throw new ArgumentNullException(nameof(group));
+      }
+      OpenCore(group.Wheels[group.InitialIndex].Actions, context, inputLease, group);
+    }
+
+    private void OpenCore(IReadOnlyList<MenuAction> actions, MenuContext context, IDisposable inputLease,
+      MenuWheelGroup group)
     {
       if (disposed) throw new ObjectDisposedException(nameof(MenuSession));
       if (context == null) throw new ArgumentNullException(nameof(context));
       IReadOnlyList<MenuAction> snapshot;
-      try { snapshot = SnapshotAndValidate(actions); }
+      try { snapshot = group == null ? SnapshotAndValidate(actions) : actions; }
       catch { inputLease?.Dispose(); throw; }
       if (IsOpen) Close();
       // A Closed callback is allowed to open a newer session and owns its new lease.
@@ -106,6 +124,8 @@ namespace MToolKit.ContextMenus
       unityOwner = PlayerLoopHelper.IsMainThread && PlayerLoopHelper.UnitySynchronizationContext != null;
       generation++;
       navigationRequest++;
+      wheelGroup = group;
+      activeWheelIndex = group?.InitialIndex ?? 0;
       Context = context;
       this.inputLease = inputLease;
       cancellation = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken);
@@ -117,6 +137,23 @@ namespace MToolKit.ContextMenus
       catch { Close(); throw; }
     }
 
+    /// <summary>Switch roots while preserving the session context and input lease.</summary>
+    public bool CycleWheel(int direction)
+    {
+      if (direction == 0 || rebuilding || !EnsureValid() || !CanCycleWheels || IsExecuting) return false;
+      int count = wheelGroup.Wheels.Count;
+      activeWheelIndex = (activeWheelIndex + Math.Sign(direction) + count) % count;
+      navigationRequest++;
+      navigationIntent++;
+      path.Clear();
+      expanded.Clear();
+      expansionRequests.Clear();
+      frames.Clear();
+      frames.Add(new Frame(ActiveWheel.Actions) { SelectionCleared = true });
+      Rebuild();
+      return true;
+    }
+
     public void Close()
     {
       if (!IsOpen) return;
@@ -125,6 +162,8 @@ namespace MToolKit.ContextMenus
       navigationRequest++;
       IsOpen = false;
       IsExecuting = false;
+      wheelGroup = null;
+      activeWheelIndex = 0;
       var oldCancellation = cancellation;
       cancellation = null;
       var oldLease = inputLease;
@@ -438,7 +477,7 @@ namespace MToolKit.ContextMenus
       return SnapshotAndValidate(children);
     }
 
-    private static IReadOnlyList<MenuAction> SnapshotAndValidate(IReadOnlyList<MenuAction> source)
+    internal static IReadOnlyList<MenuAction> SnapshotAndValidate(IReadOnlyList<MenuAction> source)
     {
       if (source == null || source.Count == 0) return Array.Empty<MenuAction>();
       var ids = new HashSet<MenuActionId>();

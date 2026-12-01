@@ -66,10 +66,12 @@ namespace MToolKit.ContextMenus.Samples
       if (!IsValid || !CommandsEnabled) return;
       choices[group] = value; Record(id, label);
     }
-    public void CycleVariant()
+    public void CycleVariant(bool backwards = false)
     {
       if (!IsValid || !VariantsEnabled) return;
-      variant = (variant + 1) % Variants.Length; VariantChanges++; Changed?.Invoke();
+      variant = (variant + (backwards ? Variants.Length - 1 : 1)) % Variants.Length;
+      VariantChanges++;
+      Changed?.Invoke();
     }
     public void Take(StockEntry entry)
     {

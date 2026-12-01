@@ -18,15 +18,18 @@ namespace MToolKit.ContextMenus.Input
     private readonly InputCommandId releaseId = new InputCommandId(Guid.NewGuid());
     private readonly InputCommandId cancelId = new InputCommandId(Guid.NewGuid());
     private readonly InputAction point;
+    private readonly bool samplePointerOnHoldRelease;
     private readonly List<IDisposable> actionEnablement = new List<IDisposable>();
     private IInputContextLease lease;
     private bool disposed;
 
     public ContextualMenuInputRouter(IMenuInputTarget target, InputContextProfile profile,
       IInputActionSource source, IContextualInputCoordinator coordinator,
-      int priority = 100, bool modal = true, IInputContextLease parent = null, object contextOwner = null)
+      int priority = 100, bool modal = true, IInputContextLease parent = null, object contextOwner = null,
+      bool samplePointerOnHoldRelease = true)
     {
       this.target = target ?? throw new ArgumentNullException(nameof(target));
+      this.samplePointerOnHoldRelease = samplePointerOnHoldRelease;
       if (profile == null) throw new ArgumentNullException(nameof(profile));
       if (source == null) throw new ArgumentNullException(nameof(source));
       if (coordinator == null) throw new ArgumentNullException(nameof(coordinator));
@@ -70,6 +73,8 @@ namespace MToolKit.ContextMenus.Input
         else if (role.Equals(InputStandardRoles.Previous)) operation = _ => target.Page(-1);
         else if (role.Equals(InputStandardRoles.Next)) operation = _ => target.Page(1);
         else if (role.Equals(InputStandardRoles.CategoryNext)) operation = _ => target.SwitchRing();
+        else if (role.Equals(MenuInputRoles.PreviousWheel)) operation = _ => (target as IMenuWheelGroupInputTarget)?.CycleWheel(-1);
+        else if (role.Equals(MenuInputRoles.NextWheel)) operation = _ => (target as IMenuWheelGroupInputTarget)?.CycleWheel(1);
         else if (role.Equals(InputStandardRoles.Auxiliary)) operation = _ => target.InvokeSecondary(0);
         else if (role.Equals(InputStandardRoles.Additional)) operation = _ => target.InvokeSecondary(1);
         else if (role.Equals(InputStandardRoles.FurtherAuxiliary1)) operation = _ => target.InvokeSecondary(2);
@@ -88,7 +93,7 @@ namespace MToolKit.ContextMenus.Input
       {
         if (IsPointerOrigin(context.Origin) && router.target is IMenuPointerConfirmationTarget pointer)
         {
-          router.UpdatePointer(context.Control);
+          if (router.samplePointerOnHoldRelease) router.UpdatePointer(context.Control);
           pointer.EndPointerHold();
         }
         else router.target.EndHold();

@@ -19,7 +19,7 @@ MonoBehaviour:
     m_SubObjectType: 
     m_SubObjectGUID: 
     m_EditorAssetChanged: 0
-  <FallbackProfile>k__BackingField: {fileID: 11400000, guid: 489661d106aa95f45a67a85df6a70bc6, type: 2}
+  <FallbackProfile>k__BackingField: {fileID: 11400000, guid: b32d4763b6d55c9c9a86bbb7b72c8508, type: 2}
   <ItemPrefab>k__BackingField: {fileID: 3397992058179829663, guid: f86a5808bb02485489128d0f957c1ea0, type: 3}
   <CenterPrefab>k__BackingField: {fileID: 4184151602372344641, guid: 30d599ad9611a564bbc97a0dc15a7e1c, type: 3}
   <SecondaryPrefab>k__BackingField: {fileID: 6870953093944771511, guid: e16c226145e9dd646932818bb90f6319, type: 3}
@@ -48,7 +48,7 @@ MonoBehaviour:
   <ReducedMotion>k__BackingField: 1
   <Transition>k__BackingField: {fileID: 0}
   <MinimumTargetSize>k__BackingField: 40
-  <ContextInputProfile>k__BackingField: {fileID: 11400000, guid: a272a09f2a3642fc8ed2801c87b49263, type: 2}
+  <ContextInputProfile>k__BackingField: {fileID: 11400000, guid: fa03d231f113588c837f320319781d6b, type: 2}
   <InputBindings>k__BackingField:
     navigate: {fileID: 11400000, guid: a3be1d8671042f24285032f3aad44223, type: 2}
     point: {fileID: 11400000, guid: 6b1b8f13b75197445aebbc86e9a63a94, type: 2}
@@ -63,8 +63,10 @@ MonoBehaviour:
     secondary:
     - {fileID: 11400000, guid: 420737ea4fb50d145b7b3e112691c4bd, type: 2}
     - {fileID: 11400000, guid: bbc49c7aa7d06bb4bac7dd9f6e470529, type: 2}
+    - {fileID: 11400000, guid: 51703cca56165deebd14ecce9494f16d, type: 2}
     useNativeUguiNavigation: 0
     routePointerClick: 1
   <AnalogDeadZone>k__BackingField: 0.25
   <AnalogHysteresis>k__BackingField: 6
   <AnalogSelectionResetDelay>k__BackingField: 0.35
+  <Confirmation>k__BackingField: 1

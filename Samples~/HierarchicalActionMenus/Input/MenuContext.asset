@@ -101,3 +101,11 @@ MonoBehaviour:
       internallyBindable: 1
       visibleInSettings: 1
       playerMayRebind: 1
+  - stableGestureGuid: e417fd94-ae1b-530f-afef-4e955ae98c45
+    role: {fileID: 11400000, guid: 2125d589fd5651848d60c253f66d1256, type: 2}
+    action: {fileID: 11400000, guid: 51703cca56165deebd14ecce9494f16d, type: 2}
+    activation: {fileID: 11400000, guid: 3f346693d83f455790076020a18a7cfe, type: 2}
+    policy:
+      internallyBindable: 1
+      visibleInSettings: 1
+      playerMayRebind: 1

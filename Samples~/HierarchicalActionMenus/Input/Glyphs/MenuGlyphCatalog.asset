@@ -965,5 +965,47 @@ MonoBehaviour:
     BakedLabel: 
     KeycapContent: 0
     Platform: 0
+  - Kind: 0
+    DeviceLayout: 
+    Family: 4
+    ControlPath: dpad/left
+    SpriteAsset: {fileID: 11400000, guid: 237a41695dedb064e95a61c088bfc65e, type: 2}
+    SpriteName: menu-gamepad-dpad-left
+    Symbol: 
+    LocalizationKey: 
+    DisplayName: D Left
+    ImageSprite: {fileID: -380579018525446760, guid: 237a41695dedb064e95a61c088bfc65e, type: 2}
+    LocaleCode: 
+    BakedLabel: 
+    KeycapContent: 0
+    Platform: 0
+  - Kind: 0
+    DeviceLayout: 
+    Family: 4
+    ControlPath: dpad/right
+    SpriteAsset: {fileID: 11400000, guid: 237a41695dedb064e95a61c088bfc65e, type: 2}
+    SpriteName: menu-gamepad-dpad-right
+    Symbol: 
+    LocalizationKey: 
+    DisplayName: D Right
+    ImageSprite: {fileID: -3221348623755121690, guid: 237a41695dedb064e95a61c088bfc65e, type: 2}
+    LocaleCode: 
+    BakedLabel: 
+    KeycapContent: 0
+    Platform: 0
+  - Kind: 0
+    DeviceLayout: 
+    Family: 4
+    ControlPath: leftStickPress
+    SpriteAsset: {fileID: 11400000, guid: 237a41695dedb064e95a61c088bfc65e, type: 2}
+    SpriteName: menu-gamepad-leftstickpress
+    Symbol: 
+    LocalizationKey: 
+    DisplayName: LS
+    ImageSprite: {fileID: -5131015421262033937, guid: 237a41695dedb064e95a61c088bfc65e, type: 2}
+    LocaleCode: 
+    BakedLabel: 
+    KeycapContent: 0
+    Platform: 0
   layoutRules: []
   keyboardGlyphMode: 1

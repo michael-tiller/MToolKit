@@ -1,0 +1,127 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e0fb08059bd64f8aa276de10141d4f64, type: 3}
+  m_Name: WheelContext
+  m_EditorClassIdentifier:
+  bindings:
+  - stableGestureGuid: c91e0e3c-9b02-552d-afdb-b1ca17938a76
+    role: {fileID: 11400000, guid: b5eb67db84a44c5ea95d6ea5965de190, type: 2}
+    action: {fileID: 11400000, guid: 83132dfaabe15877b450413a5384f84d, type: 2}
+    activation: {fileID: 11400000, guid: 14bc11b9658049b189a1875c2e327395, type: 2}
+    policy:
+      internallyBindable: 1
+      visibleInSettings: 1
+      playerMayRebind: 1
+  - stableGestureGuid: 729db0d0-1f8b-547a-aa14-86504f2ae563
+    role: {fileID: 11400000, guid: c7346aeffd4b4ad08a3325ec08dc6a4f, type: 2}
+    action: {fileID: 11400000, guid: 6b1b8f13b75197445aebbc86e9a63a94, type: 2}
+    activation: {fileID: 11400000, guid: fdbd592d734d4a1c9e60a4fdc2a2ae91, type: 2}
+    policy:
+      internallyBindable: 1
+      visibleInSettings: 1
+      playerMayRebind: 1
+  - stableGestureGuid: f5862290-477f-5f88-b8a7-9a909fa25d8c
+    role: {fileID: 11400000, guid: 8da6705477e6476b9aabe6df36828a8c, type: 2}
+    action: {fileID: 11400000, guid: 17f7ed4a12844af498544589d09ea1dd, type: 2}
+    activation: {fileID: 11400000, guid: 3f346693d83f455790076020a18a7cfe, type: 2}
+    policy:
+      internallyBindable: 1
+      visibleInSettings: 1
+      playerMayRebind: 1
+  - stableGestureGuid: d7a2e8f7-4003-54a9-8d14-5dadf5d91e19
+    role: {fileID: 11400000, guid: ae9b9742e520438e90d5b07fe312e26f, type: 2}
+    action: {fileID: 11400000, guid: 925fd16f992982a43ac04b474d239402, type: 2}
+    activation: {fileID: 11400000, guid: 3f346693d83f455790076020a18a7cfe, type: 2}
+    policy:
+      internallyBindable: 1
+      visibleInSettings: 1
+      playerMayRebind: 1
+  - stableGestureGuid: df687762-c00b-540f-bb59-e1022d52e4ee
+    role: {fileID: 11400000, guid: 17ec82900efb4e078e154c54d1c55d30, type: 2}
+    action: {fileID: 11400000, guid: 7d9467f3ae6027049ab738c1cf1429f0, type: 2}
+    activation: {fileID: 11400000, guid: 3f346693d83f455790076020a18a7cfe, type: 2}
+    policy:
+      internallyBindable: 1
+      visibleInSettings: 1
+      playerMayRebind: 1
+  - stableGestureGuid: b007947f-8864-534f-a1a7-602a5494d8fc
+    role: {fileID: 11400000, guid: 107104f283a34612a7245bba481eeb9d, type: 2}
+    action: {fileID: 11400000, guid: e7d270b52a150254ca04b68d3ab4b4c7, type: 2}
+    activation: {fileID: 11400000, guid: 3f346693d83f455790076020a18a7cfe, type: 2}
+    policy:
+      internallyBindable: 1
+      visibleInSettings: 1
+      playerMayRebind: 1
+  - stableGestureGuid: bd8a1afc-93f4-5e8d-aa60-58f31d7b8f6d
+    role: {fileID: 11400000, guid: 3232b46c23cd4abf94a747f033d06fa3, type: 2}
+    action: {fileID: 11400000, guid: 7fb50e68f8c3659419c49c3df8495339, type: 2}
+    activation: {fileID: 11400000, guid: 3f346693d83f455790076020a18a7cfe, type: 2}
+    policy:
+      internallyBindable: 1
+      visibleInSettings: 1
+      playerMayRebind: 1
+  - stableGestureGuid: 62f7fdbd-0c06-5b1f-a42e-30ac16f1d452
+    role: {fileID: 11400000, guid: d3f8b8ba37ce4ae897b33560458cfe0b, type: 2}
+    action: {fileID: 11400000, guid: 9fc5bedb272dc9940a9d2286da1b950e, type: 2}
+    activation: {fileID: 11400000, guid: 3f346693d83f455790076020a18a7cfe, type: 2}
+    policy:
+      internallyBindable: 1
+      visibleInSettings: 1
+      playerMayRebind: 1
+  - stableGestureGuid: bcab54e4-5229-5ab8-9c19-f42fbaf08160
+    role: {fileID: 11400000, guid: 459086ef4b20436b9e4b959d085ca89e, type: 2}
+    action: {fileID: 11400000, guid: 42c56011cd9c68849b7d36e59eb5c172, type: 2}
+    activation: {fileID: 11400000, guid: 3f346693d83f455790076020a18a7cfe, type: 2}
+    policy:
+      internallyBindable: 1
+      visibleInSettings: 1
+      playerMayRebind: 1
+  - stableGestureGuid: f7afc730-c1b4-5ed0-9b4d-d9e356668e77
+    role: {fileID: 11400000, guid: 269c75e2e2a645109a1787cd9b70ec4e, type: 2}
+    action: {fileID: 11400000, guid: 420737ea4fb50d145b7b3e112691c4bd, type: 2}
+    activation: {fileID: 11400000, guid: 3f346693d83f455790076020a18a7cfe, type: 2}
+    policy:
+      internallyBindable: 1
+      visibleInSettings: 1
+      playerMayRebind: 1
+  - stableGestureGuid: 718a00d7-c601-5ac7-8e41-e66d0c0be61e
+    role: {fileID: 11400000, guid: c46fae5193884b0994117d6e81aedcc0, type: 2}
+    action: {fileID: 11400000, guid: bbc49c7aa7d06bb4bac7dd9f6e470529, type: 2}
+    activation: {fileID: 11400000, guid: 3f346693d83f455790076020a18a7cfe, type: 2}
+    policy:
+      internallyBindable: 1
+      visibleInSettings: 1
+      playerMayRebind: 1
+  - stableGestureGuid: 68445fcf-fa59-53fd-ba9c-b3f264ddf5d5
+    role: {fileID: 11400000, guid: 2125d589fd5651848d60c253f66d1256, type: 2}
+    action: {fileID: 11400000, guid: 51703cca56165deebd14ecce9494f16d, type: 2}
+    activation: {fileID: 11400000, guid: 3f346693d83f455790076020a18a7cfe, type: 2}
+    policy:
+      internallyBindable: 1
+      visibleInSettings: 1
+      playerMayRebind: 1
+  - stableGestureGuid: 61037044-0518-5dfd-a2bd-602ceddbcffd
+    role: {fileID: 11400000, guid: f772cfde6aab587982f1ba943450151c, type: 2}
+    action: {fileID: 11400000, guid: d746243a70835b9d98face751d28e14e, type: 2}
+    activation: {fileID: 11400000, guid: 3f346693d83f455790076020a18a7cfe, type: 2}
+    policy:
+      internallyBindable: 1
+      visibleInSettings: 1
+      playerMayRebind: 1
+  - stableGestureGuid: e9e07bac-4275-5208-887e-a326d6870c09
+    role: {fileID: 11400000, guid: 326bdeb95ceb52888b879304d03dc375, type: 2}
+    action: {fileID: 11400000, guid: b1bee7e6d30c523d93b8ac6459e300ef, type: 2}
+    activation: {fileID: 11400000, guid: 3f346693d83f455790076020a18a7cfe, type: 2}
+    policy:
+      internallyBindable: 1
+      visibleInSettings: 1
+      playerMayRebind: 1

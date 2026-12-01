@@ -3,7 +3,10 @@ using System.Collections.Generic;
 using Cysharp.Threading.Tasks;
 using MToolKit.ContextMenus.Configuration;
 using MToolKit.ContextMenus.Geometry;
+using MToolKit.ContextMenus.Input;
 using MToolKit.ContextMenus.Rendering;
+using MToolKit.ContextMenus.Widgets;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.EventSystems;
@@ -11,12 +14,15 @@ using UnityEngine.EventSystems;
 namespace MToolKit.ContextMenus.Presentation
 {
   /// <summary>Single, replacement and sliding concentric windows over the same session hierarchy.</summary>
-  public sealed class RadialMenuPresenter : MenuPresenterBase, ICanvasElement
+  public sealed class RadialMenuPresenter : MenuPresenterBase, ICanvasElement, IMenuHeldLeafConfirmationTarget
   {
     private readonly List<MenuAction> innerActions = new List<MenuAction>();
     private readonly List<MenuAction> outerActions = new List<MenuAction>();
     private readonly List<NativeRadialGraphic> graphics = new List<NativeRadialGraphic>();
     private RadialAnalogSelector selector;
+    private MenuWheelSet activeWheel;
+    private TMP_Text wheelTitle;
+    private readonly MenuWidgetThemeBindings wheelTitleTheme = new();
     private (int, int, float, float, float, float, float, bool, float, float, float, float, float) shapeKey;
     private bool hasShape, hasTarget = true;
     private int focusedRing;
@@ -33,6 +39,19 @@ namespace MToolKit.ContextMenus.Presentation
 
     protected override void Render(bool forceLayout)
     {
+      if (!ReferenceEquals(activeWheel, Session.ActiveWheel))
+      {
+        if (activeWheel != null)
+        {
+          branchRequest++;
+          focusedRing = 0;
+          hasTarget = false;
+          selector?.Reset();
+          CancelSelectionReset();
+          SetPointerHovered(null);
+        }
+        activeWheel = Session.ActiveWheel;
+      }
       if (Profile.RingWidth < Profile.MinimumTargetSize)
       { ReportCannotFit("The configured radial band is thinner than the minimum hit target; use the accessible fallback profile."); return; }
       bool concentric = Profile.Navigation == MenuNavigationPolicy.Concentric && Session.ParentActions.Count > 0;
@@ -107,11 +126,37 @@ namespace MToolKit.ContextMenus.Presentation
         pageIndex = parentStart / innerCapacity;
         pageCount = Math.Max(1, (Session.ParentActions.Count - 1) / innerCapacity + 1);
       }
-      float navigationGap = Profile.GetTheme(Context.Themes).GetSpacing()?.Gap ?? 8;
-      SetRadialNavigation(extent, navigationGap, pageIndex, pageCount);
+      var theme = Profile.GetTheme(Context.Themes);
+      float navigationGap = theme.GetSpacing()?.Gap ?? 8;
+      float navigationExtent = extent;
+      if (activeWheel != null && Profile.Navigation == MenuNavigationPolicy.Concentric &&
+          Profile.ChildRingWidth >= Profile.MinimumTargetSize)
+        navigationExtent = Mathf.Max(extent,
+          extent + outerRadius + Profile.RingGap + Profile.ChildRingWidth - maximumRadius);
+      SetRadialNavigation(navigationExtent, navigationGap, pageIndex, pageCount);
+      SetWheelTitle(theme, navigationExtent, navigationGap);
       BindCenter(true);
       PlaceBoundContent(false);
       QueueContentLayoutCheck();
+    }
+
+    private void SetWheelTitle(MenuThemeContext theme, float extent, float spacing)
+    {
+      string title = activeWheel == null ? string.Empty : Context.Resolve(activeWheel.Label);
+      if (string.IsNullOrWhiteSpace(title))
+      {
+        if (wheelTitle != null) wheelTitle.gameObject.SetActive(false);
+        return;
+      }
+      if (wheelTitle == null) wheelTitle = MenuWidgetFactory.Text("Wheel title", Root);
+      wheelTitle.text = title;
+      wheelTitleTheme.ApplyTypography(wheelTitle, theme.GetTypeset());
+      wheelTitle.color = theme.GetColor(MenuVisualRole.Label);
+      var size = wheelTitle.GetPreferredValues();
+      size.x = Mathf.Min(size.x, extent * 2);
+      MenuWidgetFactory.Place(wheelTitle.rectTransform,
+        Vector2.up * (extent + Mathf.Max(0, spacing) + size.y * .5f), size);
+      wheelTitle.gameObject.SetActive(true);
     }
 
     protected override void OnNavigationLayoutChanged() => QueueContentLayoutCheck();
@@ -418,6 +463,7 @@ namespace MToolKit.ContextMenus.Presentation
       hasTarget = selected >= 0;
       if (selected >= 0)
       {
+        ClearPointerControl();
         var actions = focusedRing == 1 ? outerActions : innerActions;
         SelectRingAction(actions[selected], focusedRing);
       }
@@ -464,6 +510,29 @@ namespace MToolKit.ContextMenus.Presentation
       base.EndHold();
     }
 
+    public void EndLeafHold(bool pointer)
+    {
+      var session = Session;
+      long generation = BindingGeneration;
+      if (!OwnsBinding(session, generation)) return;
+      var selected = session.Selected;
+      if (!hasTarget || focusedRing == 0 && OuterGeometry != null || PointerControlOwnsInput ||
+          NativeControlHasFocus || selected == null || selected.HasChildren || !selected.Behavior.IsInteractive)
+      {
+        Cancel();
+        return;
+      }
+      var availability = selected.Evaluate(session.Context);
+      if (!OwnsBinding(session, generation)) return;
+      if (!availability.Visible || !availability.Enabled || !ReferenceEquals(session.Selected, selected))
+      {
+        Cancel();
+        return;
+      }
+      if (pointer) EndPointerHold();
+      else EndHold();
+    }
+
     public override void InvokeSecondary(int index)
     { if (hasTarget || PointerControlOwnsInput || NativeControlHasFocus) base.InvokeSecondary(index); }
 
@@ -486,6 +555,14 @@ namespace MToolKit.ContextMenus.Presentation
       if (registered && !CanvasUpdateRegistry.IsRebuildingLayout() && !CanvasUpdateRegistry.IsRebuildingGraphics())
         CanvasUpdateRegistry.UnRegisterCanvasElementForRebuild(this);
       contentRects.Clear();
+      var oldTitle = wheelTitle;
+      wheelTitle = null;
+      activeWheel = null;
+      wheelTitleTheme.Restore();
+      if (oldTitle != null)
+      {
+        if (Application.isPlaying) Destroy(oldTitle.gameObject); else DestroyImmediate(oldTitle.gameObject);
+      }
       for (int i = 0; i < graphics.Count; i++)
       {
         if (graphics[i] == null) continue;

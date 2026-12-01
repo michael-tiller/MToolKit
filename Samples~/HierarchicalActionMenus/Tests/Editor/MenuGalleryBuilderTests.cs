@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using MToolKit.ContextMenus.Configuration;
 using MToolKit.ContextMenus.Hosting;
+using MToolKit.ContextMenus.Input;
 using MToolKit.ContextMenus.Samples;
 using MToolKit.ContextMenus.Widgets;
 using MToolKit.Theme.Spacing;
@@ -147,11 +148,11 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
             && entry.SpriteAsset != null && !string.IsNullOrEmpty(entry.SpriteName)),
             Is.True, "Missing OpenContext glyph for actual binding " + bindingPath);
         }
-        foreach (string control in new[] { "enter", "escape", "tab", "q", "r", "e", "backspace", "pageUp", "pageDown", "f2", "f8", "minus", "equals", "leftButton", "rightButton" })
+        foreach (string control in new[] { "enter", "escape", "tab", "q", "r", "e", "x", "z", "c", "backspace", "pageUp", "pageDown", "f2", "f8", "minus", "equals", "leftButton", "rightButton" })
           Assert.That(settings.Catalog.Entries.Any(entry => entry.Family == InputGlyphFamily.KeyboardAndMouse
             && entry.ControlPath == control && entry.SpriteAsset != null && !string.IsNullOrEmpty(entry.SpriteName)),
             Is.True, "Missing native keyboard/mouse glyph for " + control);
-        foreach (string control in new[] { "buttonSouth", "buttonEast", "buttonWest", "buttonNorth", "leftShoulder", "rightShoulder", "leftTrigger", "rightTrigger", "start", "rightStickPress" })
+        foreach (string control in new[] { "buttonSouth", "buttonEast", "buttonWest", "buttonNorth", "leftShoulder", "rightShoulder", "leftTrigger", "rightTrigger", "start", "rightStickPress", "leftStickPress", "dpad/left", "dpad/right" })
           Assert.That(settings.Catalog.Entries.Any(entry => entry.Family == InputGlyphFamily.Generic
             && entry.ControlPath == control && entry.SpriteAsset != null && !string.IsNullOrEmpty(entry.SpriteName)),
             Is.True, "Missing neutral controller glyph for " + control);
@@ -211,27 +212,66 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
         [InputStandardRoles.Back] = "Menu/Back", [InputStandardRoles.DismissAll] = "Menu/Cancel",
         [InputStandardRoles.Next] = "Menu/PageForward", [InputStandardRoles.Previous] = "Menu/PageBackward",
         [InputStandardRoles.CategoryNext] = "Menu/SwitchRing", [InputStandardRoles.Auxiliary] = "Menu/Secondary",
-        [InputStandardRoles.Additional] = "Menu/Inspect"
+        [InputStandardRoles.Additional] = "Menu/Inspect",
+        [InputStandardRoles.FurtherAuxiliary1] = "Menu/PreviousVariant"
       };
-      InputContextProfile shared = null;
+      var shared = config.Resolve(MenuGalleryController.ListContextMenu).ContextInputProfile;
+      var radial = config.Resolve(MenuGalleryController.NestedWheelContextMenu).ContextInputProfile;
       foreach (var named in config.Profiles)
       {
         var inputProfile = named.Profile.ContextInputProfile;
         Assert.That(inputProfile, Is.Not.Null, named.Name + " needs an authored contextual input profile.");
-        if (shared == null) shared = inputProfile;
-        Assert.That(inputProfile, Is.SameAs(shared), "All gallery presentations share the same input contract.");
+        bool isWheel = named.Name == MenuGalleryController.WheelContextMenu;
+        bool isRadial = named.Name == MenuGalleryController.NestedWheelContextMenu
+          || named.Name == MenuGalleryController.PieContextMenu;
+        if (!isWheel) Assert.That(inputProfile, Is.SameAs(isRadial ? radial : shared));
         foreach (var entry in expected)
         {
-          Assert.That(inputProfile.TryResolve(source, entry.Key, out var binding), Is.True, named.Name + ": " + entry.Value);
-          Assert.That(binding.Action, Is.SameAs(source.RuntimeActions.FindAction(entry.Value, true)));
+          string action = entry.Value;
+          if (entry.Key.Equals(InputStandardRoles.Navigate))
+          {
+            if (isWheel) action = "Menu/WheelNavigate";
+            else if (isRadial) action = "Menu/RadialNavigate";
+          }
+          Assert.That(inputProfile.TryResolve(source, entry.Key, out var binding), Is.True, named.Name + ": " + action);
+          Assert.That(binding.Action, Is.SameAs(source.RuntimeActions.FindAction(action, true)));
         }
       }
+      var wheel = config.Resolve(MenuGalleryController.WheelContextMenu);
+      Assert.That(wheel.Confirmation, Is.EqualTo(MenuConfirmationPolicy.Explicit));
+      Assert.That(wheel.DeviceInputProfiles, Has.Length.EqualTo(1));
+      Assert.That(wheel.DeviceInputProfiles[0].DeviceLayout, Is.EqualTo("Gamepad"));
+      Assert.That(wheel.DeviceInputProfiles[0].Confirmation, Is.EqualTo(MenuConfirmationPolicy.ReleaseToConfirm));
+      Assert.That(wheel.ContextInputProfile.TryResolve(source, MenuInputRoles.PreviousWheel, out var previous), Is.True);
+      Assert.That(wheel.ContextInputProfile.TryResolve(source, MenuInputRoles.NextWheel, out var next), Is.True);
+      Assert.That(previous.Action.bindings.Select(binding => binding.effectivePath), Does.Contain("<Gamepad>/dpad/left"));
+      Assert.That(next.Action.bindings.Select(binding => binding.effectivePath), Does.Contain("<Gamepad>/dpad/right"));
+      var aimPaths = source.RuntimeActions.FindAction("Menu/WheelNavigate", true).bindings
+        .Select(binding => binding.effectivePath).ToArray();
+      Assert.That(aimPaths, Does.Contain("<Gamepad>/rightStick"));
+      Assert.That(aimPaths, Does.Not.Contain("<Gamepad>/leftStick"));
+      Assert.That(aimPaths, Does.Not.Contain("<Gamepad>/dpad"));
+      var radialAimPaths = source.RuntimeActions.FindAction("Menu/RadialNavigate", true).bindings
+        .Select(binding => binding.effectivePath).ToArray();
+      Assert.That(radialAimPaths, Does.Contain("<Gamepad>/rightStick"));
+      Assert.That(radialAimPaths, Does.Not.Contain("<Gamepad>/leftStick"));
+      Assert.That(radialAimPaths, Does.Contain("<Gamepad>/dpad"));
       var replacement = AssetDatabase.LoadAssetAtPath<MenuProfile>(output + "/Profiles/ReplacementCards.asset");
-      Assert.That(replacement.ContextInputProfile, Is.SameAs(shared));
+      Assert.That(replacement.ContextInputProfile, Is.Null, "Visual overrides inherit the active input profile.");
+      var fallback = AssetDatabase.LoadAssetAtPath<MenuProfile>(output + "/Profiles/ListFallback.asset");
+      var list = config.Resolve(MenuGalleryController.ListContextMenu);
+      Assert.That(fallback.ContextInputProfile, Is.Null, "A responsive list inherits the active input profile.");
+      Assert.That(fallback.PresenterPrefab, Is.SameAs(list.PresenterPrefab));
+      Assert.That(fallback.ItemPrefab, Is.SameAs(list.ItemPrefab));
+      Assert.That(fallback.Navigation, Is.EqualTo(list.Navigation));
+      Assert.That(fallback.InputBindings, Is.Not.Null);
+      foreach (var profile in new[] { wheel, config.Resolve(MenuGalleryController.PieContextMenu),
+        config.Resolve(MenuGalleryController.NestedWheelContextMenu), replacement })
+        Assert.That(profile.FallbackProfile, Is.SameAs(fallback), profile.name);
     }
 
     [Test]
-    public void Fresh_gallery_authors_four_canonical_root_styles_and_one_custom_child()
+    public void Fresh_gallery_authors_four_root_styles_and_separate_child_and_fallback_profiles()
     {
       string output = ownedRoot + "/CanonicalGallery";
       MenuGalleryAssetBuilder.Build(output);
@@ -243,8 +283,7 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
       Assert.That(config.Profiles.Select(value => value.Name), Is.EquivalentTo(expected));
       var files = AssetDatabase.FindAssets("t:MenuProfile", new[] { output + "/Profiles" })
         .Select(AssetDatabase.GUIDToAssetPath).Select(Path.GetFileNameWithoutExtension).ToArray();
-      Assert.That(files, Is.EquivalentTo(expected.Concat(new[] { "ReplacementCards" })),
-        "The custom presentation remains a child demo; no duplicate wheel profile should be generated.");
+      Assert.That(files, Is.EquivalentTo(expected.Concat(new[] { "ReplacementCards", "ListFallback" })));
       foreach (string name in new[] { "ListRow", "RadialLabelIcon", "InteractionButton", "IconOnly", "SecondaryAction", "CenterInformation" })
       {
         var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(output + "/Prefabs/" + name + ".prefab");

@@ -47,7 +47,7 @@ namespace MToolKit.ContextMenus.Presentation
     {
       var capacity = MenuScreenPlacement.LogicalCapacity(Root, Context.Canvas);
       int rows = Math.Min(Profile.MaximumVisibleItems,
-        (int)((capacity.y - (Profile.ShowBackControl ? 44 : 0)) / Profile.RowHeight));
+        (int)((capacity.y - (Profile.ShowBackControl || Session.CanCycleWheels ? 44 : 0)) / Profile.RowHeight));
       if (rows < 1 || capacity.x < Profile.ListWidth)
       { ReportCannotFit("The list needs at least one full readable row and its configured width."); return; }
       var renderingSession = Session;

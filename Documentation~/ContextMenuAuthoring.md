@@ -1,5 +1,45 @@
 # Menu style authoring
 
+## Wheel groups and device input
+
+Create a **Wheel Group** asset and add one entry per root action set. Assign a
+stable ID, a label or localization key, and a **Menu Action Set** to each entry.
+The entry order determines Previous Wheel and Next Wheel. Set **Initial Wheel
+Id** to start on a specific entry.
+
+Create the group with `groupAsset.Create(context)` and pass it as `wheelGroup`
+on `MenuOpenRequest`. Runtime providers can construct a `MenuWheelGroup` with
+named `MenuWheelSet` instances. Each switch clears the active selection, page,
+and branch path. The session retains input ownership. Radial presenters show the
+active wheel name above the wheel and position the cycle controls at 10 and 2
+o'clock. List fallback shows the controls in its navigation row.
+
+Bind **Previous Wheel** and **Next Wheel** in the contextual input profile. Page
+Previous, Page Next, and Ring Focus still operate on the active wheel. A selected
+action can expose auxiliary commands through **Auxiliary**, **Additional**,
+**Further Auxiliary 1**, and **Further Auxiliary 2**.
+
+Bind radial **Navigate** to a whole `Vector2` stick control. The gallery uses
+`<Gamepad>/rightStick` for radial aim. A binding override or a different device
+profile can use `<Gamepad>/leftStick`. The complete vector carries diagonal
+direction and magnitude to the radial selector.
+
+Set **Confirmation** on the menu profile and optionally override it with
+**Device Input Profile** assets. The first matching runtime platform and
+controller layout wins. An empty platform list accepts any runtime platform.
+An empty device layout accepts any opener. Each asset can supply its own
+contextual profile or inherit the menu's bindings. Pass the originating
+`InputControl.device` as `openingDevice` so the host selects the input policy
+once per session. The glyph service resolves the active binding and device.
+
+**Explicit** uses click or Confirm and dismisses an unconfirmed held menu when
+the opener is released. **Release To Confirm** commits an eligible aimed leaf on
+release. Release cancels when the aim is clear or a branch is highlighted. Use
+explicit confirmation to enter a child ring. Existing profiles serialize
+**Legacy** by default.
+
+## Style Wizard
+
 Open **Tools → MToolKit → Context Menus → Style Wizard**. It edits saved authoring assets and explicitly bakes their settings into runtime `MenuProfile` assets. Existing profiles keep their GUIDs, and existing custom prefab contents are retained.
 
 ## Create shared settings and styles

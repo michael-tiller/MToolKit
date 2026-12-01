@@ -9,6 +9,18 @@ namespace MToolKit.ContextMenus.Input
     void EndPointerHold();
   }
 
+  /// <summary>Optional routing for changing the root action set of an open menu.</summary>
+  public interface IMenuWheelGroupInputTarget
+  {
+    void CycleWheel(int direction);
+  }
+
+  /// <summary>Completes a held activation only when the presenter has an eligible leaf target.</summary>
+  public interface IMenuHeldLeafConfirmationTarget
+  {
+    void EndLeafHold(bool pointer);
+  }
+
   /// <summary>Semantic menu operations. The target coordinates the session and its current presenter.</summary>
   public interface IMenuInputTarget
   {

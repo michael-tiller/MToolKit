@@ -40,8 +40,10 @@ namespace MToolKit.ContextMenus.Samples.Tests
     private Scene galleryScene, priorActiveScene;
     private Gamepad gamepad;
     private Mouse mouse;
+    private Keyboard keyboard;
     private readonly List<Object> ownedObjects = new();
     private Vector2 stick;
+    private Vector2 rightStick;
     private InputSettings.UpdateMode priorUpdateMode;
     private InputSettings.EditorInputBehaviorInPlayMode priorEditorInputBehavior;
     private InputSettings.BackgroundBehavior priorBackgroundBehavior;
@@ -125,10 +127,12 @@ namespace MToolKit.ContextMenus.Samples.Tests
       yield return null;
       if (gamepad != null && gamepad.added) InputSystem.RemoveDevice(gamepad);
       if (mouse != null && mouse.added) InputSystem.RemoveDevice(mouse);
+      if (keyboard != null && keyboard.added) InputSystem.RemoveDevice(keyboard);
       mouse = null;
+      keyboard = null;
       foreach (var owned in ownedObjects) if (owned != null) Object.Destroy(owned);
       ownedObjects.Clear();
-      gamepad = null; heldButtons.Clear(); stick = Vector2.zero;
+      gamepad = null; heldButtons.Clear(); stick = rightStick = Vector2.zero;
       if (capturedInputSettings)
       {
         InputSystem.settings.updateMode = priorUpdateMode;
@@ -551,6 +555,172 @@ namespace MToolKit.ContextMenus.Samples.Tests
     }
 
     [UnityTest]
+    public IEnumerator Saved_wheel_group_controls_cycle_root_actions_in_the_same_session()
+    {
+      yield return Open(MenuGalleryController.WheelContextMenu);
+      yield return WaitForPresentationLayout();
+      var session = gallery.MenuService.Session;
+      var root = gallery.MenuService.Presenter.Root;
+      var previous = FindWidget("Previous wheel");
+      var next = FindWidget("Next wheel");
+      Assert.That(previous, Is.Not.Null, "The grouped wheel needs a clickable Previous wheel control.");
+      Assert.That(next, Is.Not.Null, "The grouped wheel needs a clickable Next wheel control.");
+      AssertWheelControlAngle(root, previous, 150);
+      AssertWheelControlAngle(root, next, 30);
+
+      var nextRect = (RectTransform)next.transform;
+      var nextPoint = RectTransformUtility.WorldToScreenPoint(null, nextRect.TransformPoint(nextRect.rect.center));
+      AssertTopRaycastIsInside(nextPoint, nextRect);
+      yield return MouseClick(nextPoint);
+      Assert.That(gallery.MenuService.Session, Is.SameAs(session));
+      Assert.That(session.Path, Is.Empty);
+      Assert.That(HasRow("gallery.doors", 0), Is.True, "Next wheel should show the Workshop root actions.");
+      Assert.That(session.Selected, Is.Null, "Cycling must discard the prior selection.");
+      Assert.That(gallery.State.CommandsExecuted, Is.Zero);
+
+      yield return Open(MenuGalleryController.NestedWheelContextMenu);
+      Assert.That(FindWidget("Previous wheel"), Is.Null);
+      Assert.That(FindWidget("Next wheel"), Is.Null);
+    }
+
+    [UnityTest]
+    public IEnumerator Held_wheel_uses_right_stick_and_rejects_the_previous_wheels_aim()
+    {
+      gallery.Host.Close();
+      yield return Neutral();
+      yield return Hold(GamepadButton.LeftShoulder, true);
+      yield return WaitFor(() => gallery.MenuService.IsOpen, "Left shoulder did not open the wheel group.");
+      var session = gallery.MenuService.Session;
+      var radial = (RadialMenuPresenter)gallery.MenuService.Presenter;
+      rightStick = radial.InnerGeometry.Segments[1].ContentAnchor.normalized;
+      yield return Send();
+      Assert.That(session.Selected?.Id.Value, Is.EqualTo("gallery.equipment"),
+        "The saved wheel should aim directly with the right stick.");
+
+      yield return Tap(GamepadButton.DpadRight);
+      Assert.That(gallery.MenuService.Session, Is.SameAs(session));
+      Assert.That(HasRow("gallery.doors", 0), Is.True);
+      Assert.That(session.Selected, Is.Null);
+      yield return Hold(GamepadButton.LeftShoulder, false);
+      yield return WaitFor(() => !gallery.MenuService.IsOpen, "Release with no fresh selection should cancel.");
+      Assert.That(gallery.State.CommandsExecuted, Is.Zero);
+      Assert.That(gallery.State.GameplayMoveEvents, Is.Zero);
+      Assert.That(gallery.State.GameplayFireEvents, Is.Zero);
+
+      yield return Neutral();
+      yield return Hold(GamepadButton.LeftShoulder, true);
+      yield return WaitFor(() => gallery.MenuService.IsOpen, "Left shoulder did not reopen the wheel group.");
+      yield return WaitForPresentationLayout();
+      var nextWheel = FindWidget("Next wheel");
+      Assert.That(nextWheel, Is.Not.Null);
+      var nextRect = (RectTransform)nextWheel.transform;
+      var nextPoint = RectTransformUtility.WorldToScreenPoint(null, nextRect.TransformPoint(nextRect.rect.center));
+      yield return MouseClick(nextPoint);
+      Assert.That(HasRow("gallery.doors", 0), Is.True, "The mouse can cycle a gamepad-held wheel.");
+      radial = (RadialMenuPresenter)gallery.MenuService.Presenter;
+      rightStick = radial.InnerGeometry.Segments[1].ContentAnchor.normalized;
+      yield return Send();
+      Assert.That(gallery.MenuService.Session.Selected?.Id.Value, Is.EqualTo("gallery.wall"));
+      yield return Hold(GamepadButton.LeftShoulder, false);
+      yield return WaitFor(() => !gallery.MenuService.IsOpen, "Release did not commit the newly aimed action.");
+      Assert.That(gallery.State.CommandsExecuted, Is.EqualTo(1));
+      Assert.That(gallery.State.LastCommand, Does.Contain("gallery.wall"));
+    }
+
+    [UnityTest]
+    public IEnumerator Held_keyboard_wheel_requires_a_mouse_click_to_execute()
+    {
+      gallery.Host.Close();
+      mouse = InputSystem.AddDevice<Mouse>();
+      keyboard = InputSystem.AddDevice<Keyboard>();
+      gallery.InputModule.actionsAsset.devices = new InputDevice[] { gamepad, mouse, keyboard };
+      Vector2 screenCenter = new Vector2(Screen.width * .5f, Screen.height * .5f);
+      Vector2 wallPoint = default;
+
+      IEnumerator HoldTabAndAimAtWall()
+      {
+        InputSystem.QueueStateEvent(mouse, new MouseState { position = screenCenter });
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Tab));
+        yield return WaitFor(() => gallery.MenuService.IsOpen, "Holding Tab did not open the saved wheel.");
+        gallery.MenuService.Session.CycleWheel(1);
+        yield return WaitForPresentationLayout();
+        var radial = (RadialMenuPresenter)gallery.MenuService.Presenter;
+        wallPoint = RectTransformUtility.WorldToScreenPoint(null,
+          radial.Root.TransformPoint(radial.InnerGeometry.Segments[1].ContentAnchor));
+        InputSystem.QueueStateEvent(mouse, new MouseState { position = wallPoint });
+        yield return WaitFor(() => gallery.MenuService.Session.Selected?.Id.Value == "gallery.wall",
+          "The mouse did not aim at the Workshop wall.");
+      }
+
+      yield return HoldTabAndAimAtWall();
+      InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+      yield return WaitFor(() => !gallery.MenuService.IsOpen, "Releasing Tab with no click did not cancel.");
+      Assert.That(gallery.State.CommandsExecuted, Is.Zero);
+
+      yield return HoldTabAndAimAtWall();
+      InputSystem.QueueStateEvent(mouse, new MouseState { position = wallPoint, buttons = 1 });
+      yield return null;
+      InputSystem.QueueStateEvent(mouse, new MouseState { position = wallPoint });
+      yield return WaitFor(() => !gallery.MenuService.IsOpen, "Clicking the selected command did not confirm.");
+      InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+      yield return null;
+      Assert.That(gallery.State.CommandsExecuted, Is.EqualTo(1));
+      Assert.That(gallery.State.LastCommand, Does.Contain("gallery.wall"));
+      Assert.That(gallery.State.GameplayFireEvents, Is.Zero);
+    }
+
+    [UnityTest]
+    public IEnumerator Third_auxiliary_uses_its_own_binding_and_keeps_the_selected_action_open()
+    {
+      yield return Open(MenuGalleryController.NestedWheelContextMenu);
+      var radial = (RadialMenuPresenter)gallery.MenuService.Presenter;
+      yield return Aim(radial.InnerGeometry.Segments[1]);
+      yield return Tap(GamepadButton.South);
+      yield return WaitFor(() => gallery.MenuService.Session.Path.Count == 1, "Equipment did not open.");
+      radial = (RadialMenuPresenter)gallery.MenuService.Presenter;
+      yield return Aim(radial.OuterGeometry.Segments[0]);
+      var session = gallery.MenuService.Session;
+      Assert.That(session.Selected.Id.Value, Is.EqualTo("gallery.equipment/gallery.equip-revolver"));
+      yield return Tap(GamepadButton.LeftStick);
+      Assert.That(gallery.State.Variant, Is.EqualTo("Training ammunition"),
+        "Previous variant belongs to the third auxiliary binding.");
+      Assert.That(gallery.State.VariantChanges, Is.EqualTo(1));
+      Assert.That(gallery.MenuService.Session, Is.SameAs(session));
+      Assert.That(session.Selected.Id.Value, Is.EqualTo("gallery.equipment/gallery.equip-revolver"));
+      Assert.That(gallery.State.CommandsExecuted, Is.Zero);
+    }
+
+    [UnityTest]
+    public IEnumerator Saved_wheel_aim_can_be_rebound_to_the_left_stick()
+    {
+      yield return Open(MenuGalleryController.WheelContextMenu);
+      var radial = (RadialMenuPresenter)gallery.MenuService.Presenter;
+      var aim = gallery.RuntimeActions.FindAction("Menu/WheelNavigate", throwIfNotFound: true);
+      int stickBinding = -1;
+      for (int i = 0; i < aim.bindings.Count; i++)
+        if (aim.bindings[i].path == "<Gamepad>/rightStick") stickBinding = i;
+      Assert.That(stickBinding, Is.GreaterThanOrEqualTo(0));
+      var direction = radial.InnerGeometry.Segments[1].ContentAnchor.normalized;
+      var session = gallery.MenuService.Session;
+      var initialSelection = session.Selected;
+      yield return Stick(direction);
+      Assert.That(session.Selected, Is.SameAs(initialSelection), "Left stick should be reserved for another use by default.");
+      yield return Neutral();
+      aim.ApplyBindingOverride(stickBinding, "<Gamepad>/leftStick");
+      yield return Stick(direction);
+      Assert.That(session.Selected?.Id.Value, Is.EqualTo("gallery.equipment"));
+      Assert.That(gallery.State.CommandsExecuted, Is.Zero);
+    }
+
+    private static void AssertWheelControlAngle(RectTransform root, MenuActionWidget widget, float expected)
+    {
+      var bounds = (RectTransform)widget.transform;
+      var center = root.InverseTransformPoint(bounds.TransformPoint(bounds.rect.center));
+      float angle = Mathf.Atan2(center.y, center.x) * Mathf.Rad2Deg;
+      Assert.That(angle, Is.EqualTo(expected).Within(2));
+    }
+
+    [UnityTest]
     public IEnumerator Rendered_center_secondary_owns_an_overlapping_wedge_click_and_executes_once()
     {
       var profile = Object.Instantiate(gallery.HostConfig.Resolve(MenuGalleryController.WheelContextMenu));
@@ -568,7 +738,7 @@ namespace MToolKit.ContextMenus.Samples.Tests
       var center = radial.Root.GetComponentInChildren<MenuCenterWidget>();
       Assert.That(center, Is.Not.Null);
       var auxiliaries = center.SecondaryContainer.GetComponentsInChildren<Button>();
-      Assert.That(auxiliaries.Length, Is.EqualTo(2));
+      Assert.That(auxiliaries.Length, Is.EqualTo(3));
       var button = auxiliaries[0];
       Vector2 point = RectTransformUtility.WorldToScreenPoint(null,
         button.transform.TransformPoint(((RectTransform)button.transform).rect.center));
@@ -972,16 +1142,16 @@ namespace MToolKit.ContextMenus.Samples.Tests
       Assert.That(gallery.MenuService.IsOpen, Is.True, style);
       Assert.That(gallery.MenuService.Presenter, Is.Not.Null, style);
     }
-    private IEnumerator Aim(RadialSegmentGeometry geometry) => Stick(geometry.ContentAnchor.normalized);
+    private IEnumerator Aim(RadialSegmentGeometry geometry) { rightStick = geometry.ContentAnchor.normalized; yield return Send(); }
     private IEnumerator Stick(Vector2 direction) { stick = direction; yield return Send(); }
-    private IEnumerator Neutral() { heldButtons.Clear(); stick = Vector2.zero; yield return Send(); }
+    private IEnumerator Neutral() { heldButtons.Clear(); stick = rightStick = Vector2.zero; yield return Send(); }
     private IEnumerator Hold(GamepadButton button, bool value)
     { if (value) heldButtons.Add(button); else heldButtons.Remove(button); yield return Send(); }
     private IEnumerator Tap(GamepadButton button)
     { yield return Hold(button, true); yield return Hold(button, false); }
     private IEnumerator Send()
     {
-      var state = new GamepadState { leftStick = stick };
+      var state = new GamepadState { leftStick = stick, rightStick = rightStick };
       foreach (var button in heldButtons) state = state.WithButton(button);
       InputSystem.QueueStateEvent(gamepad, state);
       yield return null; yield return null;

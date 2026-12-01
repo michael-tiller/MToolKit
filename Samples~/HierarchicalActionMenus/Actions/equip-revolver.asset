@@ -25,6 +25,7 @@ MonoBehaviour:
   SecondaryActions:
   - {fileID: 11400000, guid: ea15eab1bd4158d4fb551c5fd77f7c30, type: 2}
   - {fileID: 11400000, guid: f2f6174b60548b84ebd43fc0958a9a96, type: 2}
+  - {fileID: 11400000, guid: 8c738003af895914b4113e12b379a11d, type: 2}
   <Outcome>k__BackingField: 2
   <CostText>k__BackingField: 'Equipment: sidearm'
   <UnavailableReason>k__BackingField: 

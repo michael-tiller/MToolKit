@@ -38,6 +38,28 @@ namespace MToolKit.Tests.Editor.ContextMenus
       Assert.That(actions[0].Description.Table, Is.EqualTo("Menus"));
     }
 
+    [Test] public void Wheel_group_materializes_named_localized_sets_with_a_configured_start()
+    {
+      var equipment = Asset<MenuActionSetSO>(); equipment.Actions = new[] { Asset<CommandDefinition>("equip") };
+      var supplies = Asset<MenuActionSetSO>(); supplies.Actions = new[] { Asset<CommandDefinition>("gather") };
+      var definition = Asset<MenuWheelGroupSO>();
+      definition.InitialWheelId = "supplies";
+      definition.Wheels = new[]
+      {
+        new MenuWheelGroupSO.Entry { Id = "equipment", Label = "Equipment", ActionSet = equipment },
+        new MenuWheelGroupSO.Entry
+        { Id = "supplies", Label = "Supplies", LabelKey = "supplies-wheel", TableName = "Menus", ActionSet = supplies }
+      };
+      var context = new MenuContext();
+      using var session = new MenuSession();
+      session.OpenGroup(definition.Create(context), context);
+      Assert.That(session.ActiveWheel.Id, Is.EqualTo("supplies"));
+      Assert.That(session.ActiveWheel.Label.Key, Is.EqualTo("supplies-wheel"));
+      Assert.That(session.Rows[0].Action.Id.Value, Is.EqualTo("gather"));
+      Assert.That(session.CycleWheel(1), Is.True);
+      Assert.That(session.ActiveWheel.Id, Is.EqualTo("equipment"));
+    }
+
     [Test] public void Reused_child_definitions_have_distinct_stable_placement_ids()
     {
       var child = Asset<CommandDefinition>("inspect");

@@ -72,11 +72,64 @@ namespace MToolKit.ContextMenus.Samples.Editor
       {
         foreach (var sprite in sprites) if (sprite != null) { var texture = sprite.texture; Object.DestroyImmediate(sprite); Object.DestroyImmediate(texture); }
       }
+      BakeWheelControlGlyphs(folder, catalog, keyboard, identity);
       var settings = ScriptableObject.CreateInstance<InputPromptSettings>();
       settings.Configure(catalog, InputPromptStyle.Glyph);
       AssetDatabase.CreateAsset(settings, folder + "/MenuPromptSettings.asset");
       AssetDatabase.SaveAssetIfDirty(catalog); AssetDatabase.SaveAssetIfDirty(keyboard); AssetDatabase.SaveAssetIfDirty(settings);
       return settings;
+    }
+
+    public static void BakeWheelControlGlyphs(string outputRoot)
+    {
+      string folder = outputRoot + "/Input/Glyphs";
+      var catalog = AssetDatabase.LoadAssetAtPath<InputGlyphCatalog>(folder + "/MenuGlyphCatalog.asset");
+      var keyboard = AssetDatabase.LoadAssetAtPath<InputKeycapBakeProfile>(folder + "/KeyboardGlyphRecipe.asset");
+      string identity = AssetDatabase.AssetPathToGUID(folder);
+      if (catalog == null || keyboard == null || !Guid.TryParseExact(identity, "N", out _))
+        throw new InvalidOperationException("The wheel glyph bake requires the saved gallery glyph catalog and keycap recipe.");
+      BakeWheelControlGlyphs(folder, catalog, keyboard, identity);
+    }
+
+    private static void BakeWheelControlGlyphs(string folder, InputGlyphCatalog catalog,
+      InputKeycapBakeProfile keyboard, string identity)
+    {
+      var controls = new[]
+      {
+        (Path: "dpad/left", Name: "menu-gamepad-dpad-left", Text: "D Left"),
+        (Path: "dpad/right", Name: "menu-gamepad-dpad-right", Text: "D Right"),
+        (Path: "leftStickPress", Name: "menu-gamepad-leftstickpress", Text: "LS")
+      };
+      var sprites = new List<InputGlyphSpriteAssetBuilder.NamedSprite>(controls.Length);
+      try
+      {
+        foreach (var control in controls)
+        {
+          var texture = InputKeycapBaker.Render(keyboard, control.Text);
+          var sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height),
+            new Vector2(.5f, .5f), 100, 0, SpriteMeshType.FullRect);
+          sprites.Add(new InputGlyphSpriteAssetBuilder.NamedSprite(control.Name, sprite));
+        }
+        var atlas = InputGlyphSpriteAssetBuilder.Bake(folder + "/W" + identity + ".asset", sprites);
+        var entries = catalog.Entries.Where(entry => entry.Family != InputGlyphFamily.Generic
+          || !controls.Any(control => string.Equals(control.Path, entry.ControlPath, StringComparison.OrdinalIgnoreCase))).ToList();
+        foreach (var control in controls)
+          entries.Add(new InputGlyphCatalog.Entry { Family = InputGlyphFamily.Generic, ControlPath = control.Path,
+            SpriteAsset = atlas, SpriteName = control.Name, ImageSprite = InputGlyphSpriteAssetBuilder.GetSprite(atlas, control.Name),
+            DisplayName = control.Text });
+        catalog.SetEntries(entries.ToArray());
+        EditorUtility.SetDirty(catalog);
+        AssetDatabase.SaveAssetIfDirty(catalog);
+      }
+      finally
+      {
+        foreach (var item in sprites)
+        {
+          var texture = item.Sprite.texture;
+          Object.DestroyImmediate(item.Sprite);
+          Object.DestroyImmediate(texture);
+        }
+      }
     }
   }
 }

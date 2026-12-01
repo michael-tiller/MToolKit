@@ -1,0 +1,19 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 888d4fc0d1634e88aca22e0b193581e4, type: 3}
+  m_Name: WorkshopActions
+  m_EditorClassIdentifier: MToolKit.ContextMenus::MToolKit.ContextMenus.Authoring.MenuActionSetSO
+  Actions:
+  - {fileID: 11400000, guid: a9ba68f615e21b445a3e8262aaa5bf5b, type: 2}
+  - {fileID: 11400000, guid: b3f1a9c8dddf9694799819699dd45bda, type: 2}
+  - {fileID: 11400000, guid: 3252f8a64d2ac7648b7ffce7a553afa1, type: 2}
+  - {fileID: 11400000, guid: 74394a56f4341534380bff0f6eb25653, type: 2}

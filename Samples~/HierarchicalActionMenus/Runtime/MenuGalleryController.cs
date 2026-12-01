@@ -38,6 +38,8 @@ namespace MToolKit.ContextMenus.Samples
     [field: SerializeField] public ContextMenuHost Host { get; set; }
     [field: SerializeField] public MenuHostConfig HostConfig { get; set; }
     [field: SerializeField] public MenuActionSetSO ActionSet { get; set; }
+    [field: SerializeField] public MenuActionSetSO WorkshopActions { get; set; }
+    [field: SerializeField] public MenuActionSetSO EquipmentActions { get; set; }
     [field: SerializeField] public InputActionAsset InputActions { get; set; }
     [field: SerializeField] public InputContextProfile OpeningInputProfile { get; set; }
     [field: SerializeField] public InputPromptSettings PromptSettings { get; set; }
@@ -175,12 +177,12 @@ namespace MToolKit.ContextMenus.Samples
           if (!foundTouch)
             position = context.Control?.device is Pointer pointer ? pointer.position.ReadValue() : point.ReadValue<Vector2>();
         }
-        OpenAsync(selectedStyle, position).Forget(Report);
+        OpenAsync(selectedStyle, position, openingDevice: context.Control?.device).Forget(Report);
       });
-      var holdClaim = Claim(hold, _ =>
+      var holdClaim = Claim(hold, context =>
       {
         if (!service.IsOpen) OpenAsync(WheelContextMenu, ScreenCenter(), openingOwner: openingLease,
-          openingGesture: hold.Gesture).Forget(Report);
+          openingGesture: hold.Gesture, openingDevice: context.Control?.device).Forget(Report);
       });
       openingLease = coordinator.Register(new InputContextSpec(this, new InputContextId(Guid.NewGuid()),
         0, false, false, new[] { openClaim, holdClaim }));
@@ -208,15 +210,25 @@ namespace MToolKit.ContextMenus.Samples
       OpenAsync(selectedStyle, new Vector2(Screen.width - 8, Screen.height - 8)).Forget(Report);
     }
     public async UniTask OpenAsync(string style, Vector2 position, bool activationHeld = false,
-      IInputContextLease openingOwner = null, InputGestureId openingGesture = default)
+      IInputContextLease openingOwner = null, InputGestureId openingGesture = default, InputDevice openingDevice = null)
     {
       Initialize();
       selectedStyle = style;
       currentContext = new MenuContext(state, () => this != null && isActiveAndEnabled && state.IsValid,
         cancellationToken: this.GetCancellationTokenOnDestroy());
-      await Host.OpenAsync(new MenuOpenRequest(ActionSet.Create(currentContext), currentContext, Canvas,
+      var actions = ActionSet.Create(currentContext);
+      MenuWheelGroup wheelGroup = null;
+      if (style == WheelContextMenu && WorkshopActions != null && EquipmentActions != null)
+        wheelGroup = new MenuWheelGroup(new[]
+        {
+          new MenuWheelSet("actions", new MenuLabel("Actions"), actions),
+          new MenuWheelSet("workshop", new MenuLabel("Workshop"), WorkshopActions.Create(currentContext)),
+          new MenuWheelSet("equipment", new MenuLabel("Equipment"), EquipmentActions.Create(currentContext))
+        });
+      await Host.OpenAsync(new MenuOpenRequest(actions, currentContext, Canvas,
         position, profileName: style, activationHeld: activationHeld, openingOwner: openingOwner,
-        openingGesture: openingGesture), this.GetCancellationTokenOnDestroy());
+        openingGesture: openingGesture, openingDevice: openingDevice, wheelGroup: wheelGroup),
+        this.GetCancellationTokenOnDestroy());
       RefreshStatus();
     }
     public void ToggleCommands() { state.ToggleCommands(); RefreshMenu(); }

@@ -490,6 +490,134 @@ namespace MToolKit.Tests.Editor.ContextMenus
       Assert.That(menu.Selected, Is.SameAs(parent));
     }
 
+    [Test]
+    public void CyclingWheelsWrapsAndClearsPathPageAndSelectionWithoutReleasingInput()
+    {
+      int calls = 0, closes = 0;
+      var leaf = Command("craft", _ => calls++);
+      var branch = Parent("workshop", Command("cut", _ => calls++), leaf);
+      var gear = Command("equip", _ => calls++);
+      var tools = new MenuWheelSet("tools", new MenuLabel("Tools"), new[] { branch, gear });
+      var inventory = new MenuWheelSet("inventory", new MenuLabel("Inventory"), new[] { gear });
+      var group = new MenuWheelGroup(new[] { tools, inventory }, initialWheelId: "tools");
+      var context = new MenuContext();
+      var lease = new CountingLease();
+      using var menu = new MenuSession { PageSize = 1 };
+      menu.Closed += () => closes++;
+      menu.OpenGroup(group, context, lease);
+      Run(menu.ExpandAsync(branch.Id));
+      Assert.That(menu.Rows[0].Expanded, Is.True);
+      Run(menu.EnterSubmenuAsync(branch.Id));
+      Assert.That(menu.Select(leaf.Id), Is.True);
+      Assert.That(menu.PageIndex, Is.EqualTo(1));
+
+      Assert.That(menu.CanCycleWheels, Is.True);
+      Assert.That(menu.CycleWheel(-1), Is.True);
+      Assert.That(menu.ActiveWheel, Is.SameAs(inventory));
+      Assert.That(menu.RootActions, Is.EqualTo(new[] { gear }));
+      Assert.That(menu.Path, Is.Empty);
+      Assert.That(menu.PageIndex, Is.Zero);
+      Assert.That(menu.Selected, Is.Null);
+      Run(menu.ActivateAsync());
+      Assert.That(calls, Is.Zero);
+      Assert.That(menu.Context, Is.SameAs(context));
+      Assert.That(menu.IsOpen, Is.True);
+      Assert.That(closes, Is.Zero);
+      Assert.That(lease.Disposals, Is.Zero);
+
+      Assert.That(menu.CycleWheel(1), Is.True);
+      Assert.That(menu.ActiveWheel, Is.SameAs(tools));
+      Assert.That(menu.Rows[0].Expanded, Is.False);
+      Assert.That(menu.Selected, Is.Null);
+      menu.Close();
+      Assert.That(menu.ActiveWheel, Is.Null);
+      Assert.That(menu.CanCycleWheels, Is.False);
+      Assert.That(lease.Disposals, Is.EqualTo(1));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void PendingWheelNavigationCannotApplyAfterCyclingAwayAndBack(bool expand)
+    {
+      var pending = new UniTaskCompletionSource<IReadOnlyList<MenuAction>>();
+      var parent = new MenuAction("parent", new MenuLabel("Parent"), childrenProvider:
+        new DelegateMenuChildrenProvider((_, __) => pending.Task));
+      var first = new MenuWheelSet("first", new MenuLabel("First"), new[] { parent });
+      var second = new MenuWheelSet("second", new MenuLabel("Second"),
+        new[] { Command("other", _ => { }) });
+      using var menu = new MenuSession();
+      menu.OpenGroup(new MenuWheelGroup(new[] { first, second }), new MenuContext());
+      var loading = expand ? menu.ExpandAsync(parent.Id) : menu.EnterSubmenuAsync(parent.Id);
+
+      Assert.That(menu.CycleWheel(1), Is.True);
+      Assert.That(menu.CycleWheel(1), Is.True);
+      pending.TrySetResult(new[] { Command("stale", _ => { }) });
+      Run(loading);
+      Assert.That(menu.ActiveWheel, Is.SameAs(first));
+      Assert.That(menu.Path, Is.Empty);
+      Assert.That(menu.Rows.Count, Is.EqualTo(1));
+      Assert.That(menu.Rows[0].Expanded, Is.False);
+      Assert.That(menu.Selected, Is.Null);
+    }
+
+    [Test]
+    public void WheelGroupSnapshotsItsInputsAndHonorsTheInitialIdentity()
+    {
+      var command = Command("command", _ => { });
+      var actions = new[] { command };
+      var first = new MenuWheelSet("first", new MenuLabel("First"), actions);
+      var second = new MenuWheelSet("second", new MenuLabel("Second"), actions);
+      var wheels = new[] { first, second };
+      var group = new MenuWheelGroup(wheels, initialWheelId: "second");
+      actions[0] = null;
+      wheels[1] = null;
+      using var menu = new MenuSession();
+      menu.OpenGroup(group, new MenuContext());
+
+      Assert.That(menu.ActiveWheel, Is.SameAs(second));
+      Assert.That(menu.RootActions, Is.EqualTo(new[] { command }));
+      Assert.That(menu.CycleWheel(0), Is.False);
+      menu.OpenGroup(new MenuWheelGroup(new[] { first }), new MenuContext());
+      Assert.That(menu.CanCycleWheels, Is.False);
+      Assert.That(menu.CycleWheel(1), Is.False);
+      menu.Open(new[] { command }, new MenuContext());
+      Assert.That(menu.ActiveWheel, Is.Null);
+      Assert.That(menu.CanCycleWheels, Is.False);
+    }
+
+    [Test]
+    public void WheelGroupRejectsInvalidOrAmbiguousRoots()
+    {
+      var action = Command("command", _ => { });
+      var wheel = new MenuWheelSet("valid", new MenuLabel("Valid"), new[] { action });
+      Assert.Throws<ArgumentException>(() => new MenuWheelSet("", default, new[] { action }));
+      Assert.Throws<ArgumentException>(() => new MenuWheelSet("empty", default, Array.Empty<MenuAction>()));
+      Assert.Throws<ArgumentException>(() => new MenuWheelSet("duplicate", default, new[] { action, action }));
+      Assert.Throws<ArgumentException>(() => new MenuWheelGroup(Array.Empty<MenuWheelSet>()));
+      Assert.Throws<ArgumentException>(() => new MenuWheelGroup(new[] { wheel, wheel }));
+      Assert.Throws<ArgumentException>(() => new MenuWheelGroup(new[] { wheel, null }));
+      Assert.Throws<ArgumentException>(() => new MenuWheelGroup(new[] { wheel }, "missing"));
+    }
+
+    [Test]
+    public void WheelCycleCannotRedirectAnInFlightActionOutcome()
+    {
+      var pending = new UniTaskCompletionSource<MenuActionOutcome>();
+      var action = new MenuAction("pending", new MenuLabel("Pending"),
+        new MenuCommandBehavior((_, __) => pending.Task));
+      var first = new MenuWheelSet("first", new MenuLabel("First"), new[] { action });
+      var second = new MenuWheelSet("second", new MenuLabel("Second"), new[] { action });
+      using var menu = new MenuSession();
+      menu.OpenGroup(new MenuWheelGroup(new[] { first, second }), new MenuContext());
+      var running = menu.ActivateAsync();
+      Assert.That(menu.CycleWheel(1), Is.False);
+      Assert.That(menu.ActiveWheel, Is.SameAs(first));
+      pending.TrySetResult(MenuActionOutcome.Keep);
+      Run(running);
+      Assert.That(menu.CycleWheel(1), Is.True);
+      Assert.That(menu.ActiveWheel, Is.SameAs(second));
+    }
+
     private static MenuAction Command(string id, Action<MenuContext> execute)
       => new MenuAction(id, new MenuLabel(id), new MenuCommandBehavior(execute));
     private static MenuAction Parent(string id, params MenuAction[] children)

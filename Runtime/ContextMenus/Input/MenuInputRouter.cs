@@ -20,14 +20,16 @@ namespace MToolKit.ContextMenus.Input
     private readonly List<IDisposable> registrations = new();
     private readonly HashSet<InputAction> uniqueActions = new();
     private readonly InputAction point, hold;
+    private readonly bool samplePointerOnHoldRelease;
     private IDisposable lease;
     private bool disposed, holding, lastNavigationWasAnalog;
 
     public MenuInputRouter(IMenuInputTarget target, MenuInputBindings bindings, IInputActionSource actionSource = null,
       MenuInputOwnership ownership = null, IEnumerable<InputAction> gameplayActions = null,
-      IInputRebinderService rebinder = null)
+      IInputRebinderService rebinder = null, bool samplePointerOnHoldRelease = true)
     {
       this.target = target ?? throw new ArgumentNullException(nameof(target));
+      this.samplePointerOnHoldRelease = samplePointerOnHoldRelease;
       if (bindings == null) throw new ArgumentNullException(nameof(bindings));
       if (actionSource != null && actionSource.RuntimeActions == null)
         throw new InvalidOperationException("Menu input requires the initialized IInputActionSource runtime asset; authored references cannot execute before it is ready.");
@@ -213,7 +215,7 @@ namespace MToolKit.ContextMenus.Input
         target.Cancel();
       else if (context.control.device is Pointer && target is IMenuPointerConfirmationTarget pointer)
       {
-        UpdatePointerPosition(context);
+        if (samplePointerOnHoldRelease) UpdatePointerPosition(context);
         if (!disposed) pointer.EndPointerHold();
       }
       else target.EndHold();

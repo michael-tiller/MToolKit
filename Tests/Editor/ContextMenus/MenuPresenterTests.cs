@@ -48,7 +48,8 @@ namespace MToolKit.Tests.Editor.ContextMenus
       capturedEventSystem = false; previousEventSystem = null;
     }
 
-    private T Presenter<T>(IReadOnlyList<MenuAction> actions, out MenuProfile profile, MenuContext openContext = null) where T : Component
+    private T Presenter<T>(IReadOnlyList<MenuAction> actions, out MenuProfile profile, MenuContext openContext = null,
+      MenuWheelGroup wheelGroup = null) where T : Component
     {
       var canvasObject = new GameObject("Menu presenter test canvas", typeof(RectTransform), typeof(Canvas));
       cleanup.Add(canvasObject);
@@ -60,7 +61,8 @@ namespace MToolKit.Tests.Editor.ContextMenus
       profile = ScriptableObject.CreateInstance<MenuProfile>();
       cleanup.Add(profile);
       session = new MenuSession();
-      session.Open(actions, openContext ?? new MenuContext());
+      if (wheelGroup == null) session.Open(actions, openContext ?? new MenuContext());
+      else session.OpenGroup(wheelGroup, openContext ?? new MenuContext());
       context = new MenuPresentationContext(canvas, Vector2.zero, labelOverride: label => label.Fallback);
       var component = root.AddComponent<T>();
       ((IContextMenuPresenter)component).Bind(session, profile, context);
@@ -153,6 +155,78 @@ namespace MToolKit.Tests.Editor.ContextMenus
       presenter.Navigate(Vector2.zero, true);
       presenter.EndHold();
       Assert.That(calls, Is.Zero);
+    }
+
+    [Test]
+    public void WheelSwitchControls_UseOuterPositionsAndClearTheHeldAim()
+    {
+      int calls = 0;
+      var sets = new MenuWheelGroup(new[]
+      {
+        new MenuWheelSet("equipment", new MenuLabel("Equipment"), new[] { Command("equip", () => calls++) }),
+        new MenuWheelSet("supplies", new MenuLabel("Supplies"), new[] { Command("supply", () => calls++) })
+      });
+      var presenter = Presenter<RadialMenuPresenter>(Array.Empty<MenuAction>(), out _, wheelGroup: sets);
+      presenter.BeginHold();
+      presenter.Navigate(Vector2.up, true);
+      Assert.That(session.Selected.Id.Value, Is.EqualTo("equip"));
+
+      var previous = (RectTransform)presenter.Root.Find("Menu navigation/Previous wheel");
+      var next = (RectTransform)presenter.Root.Find("Menu navigation/Next wheel");
+      Assert.That(previous, Is.Not.Null);
+      Assert.That(next, Is.Not.Null);
+      float radius = presenter.InnerGeometry.Segments[0].OuterRadius;
+      Assert.That(previous.anchoredPosition.x, Is.LessThan(0));
+      Assert.That(next.anchoredPosition.x, Is.GreaterThan(0));
+      Assert.That(Vector2.Angle(previous.anchoredPosition, Vector2.up), Is.EqualTo(60).Within(.1f));
+      Assert.That(Vector2.Angle(next.anchoredPosition, Vector2.up), Is.EqualTo(60).Within(.1f));
+      Assert.That(previous.anchoredPosition.magnitude, Is.GreaterThan(radius));
+      Assert.That(next.anchoredPosition.magnitude, Is.GreaterThan(radius));
+
+      next.GetComponent<Button>().onClick.Invoke();
+      Assert.That(presenter.Root.Find("Wheel title").GetComponent<TMP_Text>().text, Is.EqualTo("Supplies"));
+      Assert.That(session.Selected, Is.Null);
+      Assert.That(session.IsOpen, Is.True);
+      presenter.EndLeafHold(false);
+      Assert.That(calls, Is.Zero);
+      Assert.That(session.IsOpen, Is.False);
+    }
+
+    [Test]
+    public void SingleWheelDoesNotShowCycleControlsAndReleasingOnABranchDoesNotEnterIt()
+    {
+      int calls = 0;
+      var branch = new MenuAction("branch", new MenuLabel("Branch"), children: new[] { Command("child") },
+        primary: new MenuCommandBehavior(_ => calls++));
+      var sets = new MenuWheelGroup(new[] { new MenuWheelSet("equipment", new MenuLabel("Equipment"), new[] { branch }) });
+      var presenter = Presenter<RadialMenuPresenter>(Array.Empty<MenuAction>(), out _, wheelGroup: sets);
+      Assert.That(presenter.Root.Find("Menu navigation/Previous wheel"), Is.Null);
+      Assert.That(presenter.Root.Find("Menu navigation/Next wheel"), Is.Null);
+      presenter.BeginHold();
+      // Pointing down stays inside the sole full-circle sector, away from its seam.
+      presenter.Navigate(Vector2.down, true);
+      Assert.That(session.Selected, Is.SameAs(branch));
+      presenter.EndLeafHold(false);
+      Assert.That(calls, Is.Zero);
+      Assert.That(session.Path, Is.Empty);
+      Assert.That(session.IsOpen, Is.False);
+    }
+
+    [Test]
+    public void ListFallbackKeepsWheelSwitchControlsReachable()
+    {
+      var sets = new MenuWheelGroup(new[]
+      {
+        new MenuWheelSet("equipment", new MenuLabel("Equipment"), new[] { Command("equip") }),
+        new MenuWheelSet("supplies", new MenuLabel("Supplies"), new[] { Command("supply") })
+      });
+      var presenter = Presenter<ListMenuPresenter>(Array.Empty<MenuAction>(), out _, wheelGroup: sets);
+      var next = presenter.Root.Find("Menu navigation/Next wheel");
+      Assert.That(next, Is.Not.Null);
+      Assert.That(next.gameObject.activeInHierarchy, Is.True);
+      next.GetComponent<Button>().onClick.Invoke();
+      Assert.That(session.ActiveWheel.Id, Is.EqualTo("supplies"));
+      Assert.That(session.IsOpen, Is.True);
     }
 
     [Test]
