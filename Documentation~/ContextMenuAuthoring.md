@@ -38,6 +38,24 @@ release. Release cancels when the aim is clear or a branch is highlighted. Use
 explicit confirmation to enter a child ring. Existing profiles serialize
 **Legacy** by default.
 
+## Radial prompt layout
+
+Enable **Use Radial Prompt Layout** on a radial menu profile to show the
+available wheel names above the ring, with a marker for the current wheel.
+The previous and next controls stay at 10 and 2 o’clock outside the wheel and
+use the active bindings. A single wheel has no group strip.
+
+Assign **Radial Left Auxiliary Index** and **Radial Right Auxiliary Index** to
+the zero-based positions of the selected action’s secondary commands. Use
+`-1` to leave a side empty. The wedge shows glyphs when the bindings and
+sector space are available. Other auxiliary actions appear as clickable rows
+along the bottom right of the viewport.
+
+The center keeps the selected action’s details and variant. A held release
+prompt uses the control that opened that gesture, even when another input
+device is used to aim. A wheel that uses explicit confirmation shows its
+configured Confirm glyph for an available selection.
+
 ## Style Wizard
 
 Open **Tools → MToolKit → Context Menus → Style Wizard**. It edits saved authoring assets and explicitly bakes their settings into runtime `MenuProfile` assets. Existing profiles keep their GUIDs, and existing custom prefab contents are retained.

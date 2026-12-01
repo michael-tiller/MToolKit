@@ -173,6 +173,12 @@ namespace MToolKit.ContextMenus.Samples.Editor
       wheel.Confirmation = MenuConfirmationPolicy.Explicit;
       wheel.DeviceInputProfiles = new[] { heldGamepad };
       concentric.Confirmation = MenuConfirmationPolicy.Explicit;
+      foreach (var profile in new[] { wheel, concentric })
+      {
+        profile.UseRadialPromptLayout = true;
+        profile.RadialLeftAuxiliaryIndex = 2;
+        profile.RadialRightAuxiliaryIndex = 0;
+      }
       EditorUtility.SetDirty(heldGamepad);
       list.ContextInputProfile = inputProfiles.Menu;
       wheel.ContextInputProfile = inputProfiles.Wheel;

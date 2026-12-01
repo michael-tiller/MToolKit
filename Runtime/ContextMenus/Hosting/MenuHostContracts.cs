@@ -18,7 +18,8 @@ namespace MToolKit.ContextMenus.Hosting
       Func<MenuLabel, string> labelResolver = null, MenuAnchorPolicy? anchorOverride = null,
       Func<bool> backInputAllowed = null, IInputContextLease openingOwner = null,
       InputGestureId openingGesture = default, Action<bool> gestureTransferResult = null,
-      MenuWheelGroup wheelGroup = null, InputDevice openingDevice = null)
+      MenuWheelGroup wheelGroup = null, InputDevice openingDevice = null,
+      InputAction openingAction = null, InputControl openingControl = null)
     {
       WheelGroup = wheelGroup;
       if (wheelGroup != null)
@@ -35,7 +36,9 @@ namespace MToolKit.ContextMenus.Hosting
       ScreenPosition = screenPosition; ProfileName = profileName; Profile = profile;
       GameplayActions = gameplayActions; ActivationHeld = activationHeld; LabelResolver = labelResolver;
       AnchorOverride = anchorOverride; BackInputAllowed = backInputAllowed;
-      OpeningOwner = openingOwner; OpeningGesture = openingGesture; OpeningDevice = openingDevice;
+      OpeningOwner = openingOwner; OpeningGesture = openingGesture;
+      OpeningControl = openingControl; OpeningAction = openingAction;
+      OpeningDevice = openingControl?.device ?? openingDevice;
       this.gestureTransferResult = gestureTransferResult;
     }
     public IReadOnlyList<MenuAction> Actions { get; }
@@ -54,6 +57,10 @@ namespace MToolKit.ContextMenus.Hosting
     public InputGestureId OpeningGesture { get; }
     /// <summary>The device that initiated the request, used to resolve authored input overrides for this session.</summary>
     public InputDevice OpeningDevice { get; }
+    /// <summary>The runtime action that initiated a held open request.</summary>
+    public InputAction OpeningAction { get; }
+    /// <summary>The physical control that initiated the gesture and owns the resulting release.</summary>
+    public InputControl OpeningControl { get; }
     private Action<bool> gestureTransferResult;
     internal void ReportGestureTransfer(bool accepted)
     {

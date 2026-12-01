@@ -13,6 +13,7 @@ using MToolKit.Theme;
 using Serilog;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using Object = UnityEngine.Object;
 
 namespace MToolKit.ContextMenus.Hosting
@@ -39,6 +40,8 @@ namespace MToolKit.ContextMenus.Hosting
     private GameObject contextRoot;
     private int pendingHold;
     private bool holdActive;
+    private InputDevice heldDevice;
+    private string heldControlPath;
     private bool pendingPointerRelease;
     private Vector2 pendingPoint, pendingDirection;
     private bool hasPendingPoint, hasPendingDirection, pendingAnalog, pendingLastWasPoint;
@@ -140,6 +143,8 @@ namespace MToolKit.ContextMenus.Hosting
           request.LabelResolver, action => (effectiveInput != null ? actions : profileActions.ActiveSource)?.ResolveRuntimeAction(action) ?? action,
           request.AnchorOverride, request.BackInputAllowed, inputOwnership, focusInstaller,
           resolveRole: effectiveInput != null ? ResolveContextRole : null);
+        presentationContext.ConfigureConfirmation(confirmation, () => currentGeneration == generation && holdActive,
+          ResolveHeldPrompt);
         Session = new MenuSession();
         if (request.WheelGroup == null) Session.Open(request.Actions, request.Context);
         else Session.OpenGroup(request.WheelGroup, request.Context);
@@ -164,9 +169,38 @@ namespace MToolKit.ContextMenus.Hosting
       if (!profile.ValidateWithInheritedContext(out var diagnostic, true, inheritedContext)) throw new ArgumentException(diagnostic, nameof(profile));
     }
 
-    private UnityEngine.InputSystem.InputAction ResolveContextRole(InputRoleId role)
+    private InputAction ResolveContextRole(InputRoleId role)
     {
       return contextInputProfile != null && contextInputProfile.TryResolve(actions, role, out var binding) ? binding.Action : null;
+    }
+
+    private void CaptureHeldPrompt()
+    {
+      var control = request.OpeningControl;
+      var action = request.OpeningAction;
+      if (request.OpeningOwner == null && activeProfile != null)
+      {
+        var reference = activeProfile.InputBindings?.Hold;
+        var authored = reference != null ? reference.action : null;
+        action = profileActions.ActiveSource?.ResolveRuntimeAction(authored) ?? authored ?? action;
+        control = action?.activeControl ?? control;
+      }
+      control ??= action?.activeControl;
+      heldDevice = control?.device;
+      heldControlPath = control != null && control != heldDevice
+        ? $"<{heldDevice.layout}>" + control.path.Substring(heldDevice.path.Length) : null;
+    }
+
+    private string ResolveHeldPrompt(InputPromptStyle style)
+    {
+      return prompts == null || string.IsNullOrEmpty(heldControlPath) ? string.Empty
+        : prompts.ResolvePath(heldControlPath, style, new InputPromptContext(heldDevice));
+    }
+
+    private void ClearHeldPrompt()
+    {
+      heldDevice = null;
+      heldControlPath = null;
     }
 
     private async UniTask<GameObject> ResolvePrefabAsync(MenuProfile profile, CancellationToken cancellationToken)
@@ -368,6 +402,7 @@ namespace MToolKit.ContextMenus.Hosting
       Session = null; Presenter = null; instance = null; router = null; presentationContext = null;
       contextualRouter = null; inputTarget = null; contextRoot = null; pendingHold = 0; pendingPointerRelease = false;
       holdActive = false; contextInputProfile = null; confirmation = MenuConfirmationPolicy.Legacy;
+      ClearHeldPrompt();
       routedWheel = null; ClearPendingAim();
       previousFocus = null; activeProfile = null; logicalProfile = null; request = null;
       if (oldPresenter is IMenuContainmentEvents oldEvents)
@@ -531,6 +566,7 @@ namespace MToolKit.ContextMenus.Hosting
       {
         if (!OwnsRequest) return;
         host.holdActive = true;
+        host.CaptureHeldPrompt();
         var current = Current;
         if (current != null) current.BeginHold();
         else host.pendingHold = 1;
@@ -541,6 +577,7 @@ namespace MToolKit.ContextMenus.Hosting
       {
         if (!OwnsRequest || !host.holdActive) return;
         host.holdActive = false;
+        host.ClearHeldPrompt();
         if (host.confirmation == MenuConfirmationPolicy.Explicit) { host.Close(); return; }
         var current = Current;
         if (current != null) host.DispatchHoldRelease(current, pointer);

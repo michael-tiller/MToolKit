@@ -2,6 +2,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using Cysharp.Threading.Tasks;
 using MToolKit.ContextMenus.Configuration;
 using MToolKit.ContextMenus.Geometry;
@@ -11,7 +12,9 @@ using MToolKit.ContextMenus.Rendering;
 using MToolKit.ContextMenus.Widgets;
 using MToolKit.Theme;
 using MToolKit.Runtime.Input;
+using MToolKit.Runtime.Input.Prompts;
 using NUnit.Framework;
+using TMPro;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -253,6 +256,12 @@ namespace MToolKit.ContextMenus.Samples.Tests
         AssertContained();
       }
 
+      var legacyCenterProfile = Object.Instantiate(gallery.HostConfig.Resolve(MenuGalleryController.NestedWheelContextMenu));
+      ownedObjects.Add(legacyCenterProfile);
+      legacyCenterProfile.UseRadialPromptLayout = false;
+      var context = new MenuContext(gallery.State);
+      yield return gallery.MenuService.OpenAsync(new MenuOpenRequest(gallery.ActionSet.Create(context), context,
+        gallery.Canvas, new Vector2(Screen.width * .5f, Screen.height * .5f), profile: legacyCenterProfile)).ToCoroutine();
       var active = gallery.MenuService.Session;
       yield return active.EnterSubmenuAsync("gallery.equipment").ToCoroutine();
       Assert.That(active.Select("gallery.equipment/gallery.equip-revolver"), Is.True);
@@ -584,9 +593,78 @@ namespace MToolKit.ContextMenus.Samples.Tests
     }
 
     [UnityTest]
+    public IEnumerator Saved_radial_layout_keeps_local_glyphs_on_the_wedge_and_inspect_in_the_corner()
+    {
+      yield return Open(MenuGalleryController.WheelContextMenu);
+      var session = gallery.MenuService.Session;
+      Assert.That(session.CycleWheel(-1), Is.True, "The previous root from Actions is Equipment.");
+      var radial = (RadialMenuPresenter)gallery.MenuService.Presenter;
+      yield return Aim(radial.InnerGeometry.Segments[0]);
+      Assert.That(session.Selected?.Id.Value, Is.EqualTo("gallery.equip-revolver"));
+      yield return WaitForPresentationLayout();
+
+      TMP_Text WedgeHint(string name) => Array.Find(radial.Root.GetComponentsInChildren<TMP_Text>(), text => text.name == name);
+      RectTransform Corner() => Array.Find(gallery.Canvas.GetComponentsInChildren<RectTransform>(),
+        rect => rect.name == "Radial additional actions");
+      var left = WedgeHint("Left wedge hint");
+      var right = WedgeHint("Right wedge hint");
+      Assert.That(left, Is.Not.Null);
+      Assert.That(right, Is.Not.Null);
+      Assert.That(left.text, Does.Contain("<sprite"));
+      Assert.That(right.text, Does.Contain("<sprite"));
+      Assert.That(left.text, Is.Not.EqualTo(right.text), "Previous and next variant use independent bindings.");
+      Assert.That(left.raycastTarget || right.raycastTarget, Is.False, "Wedge hints must leave selection with the wedge.");
+
+      var center = radial.Root.GetComponentInChildren<MenuCenterWidget>();
+      Assert.That(center, Is.Not.Null);
+      Assert.That(center.Label.text, Is.EqualTo("Revolver"));
+      Assert.That(center.Variant.text, Is.EqualTo("Standard ammunition"));
+
+      var corner = Corner();
+      Assert.That(corner, Is.Not.Null);
+      var cornerTexts = corner.GetComponentsInChildren<TMP_Text>();
+      Assert.That(Array.Exists(cornerTexts, text => text.text == "Inspect"), Is.True);
+      Assert.That(Array.Exists(cornerTexts, text => text.text.Contains("variant", StringComparison.OrdinalIgnoreCase)), Is.False);
+      Assert.That(Array.Exists(cornerTexts, text => text.text.Contains("<sprite")), Is.True);
+      var hudRows = gallery.CommandHud.Rows;
+      bool GlobalHintVisible(string action) => Array.Find(hudRows, row => row.ActionPath == action)
+        .LabelTarget.gameObject.activeInHierarchy;
+      Assert.That(GlobalHintVisible("Menu/Submit"), Is.False);
+      Assert.That(GlobalHintVisible("Menu/Secondary"), Is.False);
+      Assert.That(GlobalHintVisible("Menu/Back"), Is.True);
+
+      var inspect = (RectTransform)corner.GetComponentInChildren<Button>().transform;
+      var inspectPosition = RectTransformUtility.WorldToScreenPoint(null, inspect.TransformPoint(inspect.rect.center));
+      AssertTopRaycastIsInside(inspectPosition, inspect);
+      yield return MouseClick(inspectPosition);
+      Assert.That(gallery.State.LastCommand, Does.Contain("gallery.inspect"));
+      Assert.That(session.Selected?.Id.Value, Is.EqualTo("gallery.equip-revolver"));
+      Assert.That(session.IsOpen, Is.True);
+
+      yield return Neutral();
+      yield return Aim(radial.InnerGeometry.Segments[0]);
+      yield return Neutral();
+      yield return WaitFor(() => session.Selected == null, "A neutral stick must clear the active action.");
+      yield return WaitForPresentationLayout();
+      Assert.That(WedgeHint("Left wedge hint")?.text, Is.Null.Or.Empty);
+      Assert.That(WedgeHint("Right wedge hint")?.text, Is.Null.Or.Empty);
+      var clearedCorner = Corner();
+      Assert.That(clearedCorner == null || !Array.Exists(clearedCorner.GetComponentsInChildren<TMP_Text>(),
+        text => !string.IsNullOrEmpty(text.text)), Is.True);
+      Assert.That(session.IsOpen, Is.True);
+    }
+
+    [UnityTest]
     public IEnumerator Held_wheel_uses_right_stick_and_rejects_the_previous_wheels_aim()
     {
       gallery.Host.Close();
+      bool hasXboxLayout = InputSystem.ListLayouts().Contains("XInputController");
+      if (hasXboxLayout)
+      {
+        InputSystem.RemoveDevice(gamepad);
+        gamepad = (Gamepad)InputSystem.AddDevice("XInputController");
+        gallery.InputModule.actionsAsset.devices = new InputDevice[] { gamepad };
+      }
       yield return Neutral();
       yield return Hold(GamepadButton.LeftShoulder, true);
       yield return WaitFor(() => gallery.MenuService.IsOpen, "Left shoulder did not open the wheel group.");
@@ -621,6 +699,12 @@ namespace MToolKit.ContextMenus.Samples.Tests
       rightStick = radial.InnerGeometry.Segments[1].ContentAnchor.normalized;
       yield return Send();
       Assert.That(gallery.MenuService.Session.Selected?.Id.Value, Is.EqualTo("gallery.wall"));
+      var center = radial.Root.GetComponentInChildren<MenuCenterWidget>();
+      string opener = gallery.PromptService.ResolvePath($"<{gamepad.layout}>/leftShoulder",
+        InputPromptStyle.Glyph, new InputPromptContext(gamepad));
+      if (hasXboxLayout) Assert.That(opener, Does.Contain("<sprite"), "The Xbox family has a shoulder glyph.");
+      Assert.That(center.BindingHint.text, Does.Contain("Release").And.Contain(opener),
+        "The center should display the real opening control during a held release gesture.");
       yield return Hold(GamepadButton.LeftShoulder, false);
       yield return WaitFor(() => !gallery.MenuService.IsOpen, "Release did not commit the newly aimed action.");
       Assert.That(gallery.State.CommandsExecuted, Is.EqualTo(1));
@@ -650,6 +734,7 @@ namespace MToolKit.ContextMenus.Samples.Tests
         InputSystem.QueueStateEvent(mouse, new MouseState { position = wallPoint });
         yield return WaitFor(() => gallery.MenuService.Session.Selected?.Id.Value == "gallery.wall",
           "The mouse did not aim at the Workshop wall.");
+        Assert.That(radial.Root.GetComponentInChildren<MenuCenterWidget>().BindingHint.text, Does.Not.Contain("Release"));
       }
 
       yield return HoldTabAndAimAtWall();
@@ -726,6 +811,7 @@ namespace MToolKit.ContextMenus.Samples.Tests
       var profile = Object.Instantiate(gallery.HostConfig.Resolve(MenuGalleryController.WheelContextMenu));
       ownedObjects.Add(profile);
       // This supported composition deliberately overlaps its standard center with the ring.
+      profile.UseRadialPromptLayout = false;
       profile.InnerRadius = 40; profile.RingWidth = 160;
       var context = new MenuContext(gallery.State);
       yield return gallery.MenuService.OpenAsync(new MenuOpenRequest(gallery.ActionSet.Create(context), context,

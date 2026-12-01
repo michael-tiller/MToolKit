@@ -66,6 +66,7 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
           Is.EquivalentTo(new[] { "WheelContextMenu", "NestedWheelContextMenu", "PieContextMenu", "ListContextMenu" }));
         foreach (var named in controller.HostConfig.Profiles)
           Assert.That(showBack.GetValue(named.Profile), Is.False, named.Name + ": global Back must be the only Back instruction.");
+        MenuGalleryBuilderTests.AssertWheelPromptProfiles(controller.HostConfig);
       }
       finally { EditorSceneManager.ClosePreviewScene(scene); }
     }
@@ -125,6 +126,36 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
         Assert.That(prompts.ActiveBindings, Is.Zero);
       }
       finally { Object.DestroyImmediate(root); Object.DestroyImmediate(actions); }
+    }
+
+    [Test]
+    public void Radial_prompt_layout_suppresses_duplicate_rows_and_reserves_corner_space_until_close()
+    {
+      var root = new GameObject("Owned command HUD", typeof(RectTransform), typeof(MenuGalleryCommandHud));
+      try
+      {
+        var frame = (RectTransform)root.transform;
+        frame.anchoredPosition = new Vector2(-24, 24);
+        var hud = root.GetComponent<MenuGalleryCommandHud>();
+        hud.Rows = CreateRows(root.transform);
+        var confirm = hud.Rows.Single(row => row.ActionPath == "Menu/Submit").LabelTarget.transform.parent.gameObject;
+        var variant = hud.Rows.Single(row => row.ActionPath == "Menu/Secondary").LabelTarget.transform.parent.gameObject;
+        var back = hud.Rows.Single(row => row.ActionPath == "Menu/Back").Button.gameObject;
+
+        hud.SetRadialPromptLayout(true, 44);
+        Assert.That(confirm.activeSelf, Is.False);
+        Assert.That(variant.activeSelf, Is.False);
+        Assert.That(back.activeSelf, Is.True, "The global Back row must remain reachable.");
+        Assert.That(frame.anchoredPosition, Is.EqualTo(new Vector2(-24, 68)));
+        hud.SetRadialPromptLayout(true, 24);
+        Assert.That(frame.anchoredPosition, Is.EqualTo(new Vector2(-24, 48)), "Repeated notifications must never accumulate padding.");
+
+        hud.Unbind();
+        Assert.That(confirm.activeSelf, Is.True);
+        Assert.That(variant.activeSelf, Is.True);
+        Assert.That(frame.anchoredPosition, Is.EqualTo(new Vector2(-24, 24)));
+      }
+      finally { Object.DestroyImmediate(root); }
     }
 
     private static string SuppliedScene()

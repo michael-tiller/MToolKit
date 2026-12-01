@@ -35,6 +35,8 @@ namespace MToolKit.ContextMenus.Presentation
     private readonly MenuLabelResolver labels;
     private readonly Func<InputAction, InputAction> resolveInput;
     private readonly Func<InputRoleId, InputAction> resolveRole;
+    private Func<bool> isActivationHeld;
+    private Func<InputPromptStyle, string> resolveHeldPrompt;
     public MenuPresentationContext(Canvas canvas, Vector2 screenPosition, IThemeService themes = null,
       IInputPromptService prompts = null, Func<MenuLabel, string> labelOverride = null,
       Func<InputAction, InputAction> resolveInput = null, MenuAnchorPolicy? anchorOverride = null,
@@ -77,7 +79,37 @@ namespace MToolKit.ContextMenus.Presentation
     public InputAction ResolveRoleAction(InputRoleId? role, InputActionReference legacyReference = null)
       => resolveRole != null ? role.HasValue ? resolveRole(role.Value) : null : ResolveInputAction(legacyReference);
     public bool UsesContextualInput => resolveRole != null;
+    /// <summary>The effective confirmation policy selected for the opening device.</summary>
+    public MenuConfirmationPolicy Confirmation { get; private set; }
+    public bool IsActivationHeld => isActivationHeld?.Invoke() ?? false;
+
+    /// <summary>Resolves the opening control from the held gesture, independently of the current prompt device.</summary>
+    public string ResolveHeldPrompt(InputPromptStyle style = InputPromptStyle.Glyph)
+      => IsActivationHeld ? resolveHeldPrompt?.Invoke(style) ?? string.Empty : string.Empty;
+
+    /// <summary>Returns a rich-text release hint while a release-confirm gesture is held.</summary>
+    public string ResolveHeldConfirmation()
+    {
+      if (Confirmation != MenuConfirmationPolicy.ReleaseToConfirm) return string.Empty;
+      var glyph = ResolveHeldPrompt();
+      return string.IsNullOrEmpty(glyph) ? string.Empty
+        : Prompts.Localize("menu.prompt.releaseConfirm", "Release {0} to confirm", glyph);
+    }
+
+    internal void ConfigureConfirmation(MenuConfirmationPolicy confirmation, Func<bool> isHeld,
+      Func<InputPromptStyle, string> resolvePrompt)
+    {
+      Confirmation = confirmation;
+      isActivationHeld = isHeld;
+      resolveHeldPrompt = resolvePrompt;
+    }
+
     private void OnLabelsChanged() => LabelsChanged?.Invoke();
-    public void Dispose() { labels.Changed -= OnLabelsChanged; labels.Dispose(); LabelsChanged = null; }
+    public void Dispose()
+    {
+      isActivationHeld = null;
+      resolveHeldPrompt = null;
+      labels.Changed -= OnLabelsChanged; labels.Dispose(); LabelsChanged = null;
+    }
   }
 }

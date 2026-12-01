@@ -182,7 +182,7 @@ namespace MToolKit.ContextMenus.Samples
       var holdClaim = Claim(hold, context =>
       {
         if (!service.IsOpen) OpenAsync(WheelContextMenu, ScreenCenter(), openingOwner: openingLease,
-          openingGesture: hold.Gesture, openingDevice: context.Control?.device).Forget(Report);
+          openingGesture: hold.Gesture, openingAction: hold.Action, openingControl: context.Control).Forget(Report);
       });
       openingLease = coordinator.Register(new InputContextSpec(this, new InputContextId(Guid.NewGuid()),
         0, false, false, new[] { openClaim, holdClaim }));
@@ -210,7 +210,8 @@ namespace MToolKit.ContextMenus.Samples
       OpenAsync(selectedStyle, new Vector2(Screen.width - 8, Screen.height - 8)).Forget(Report);
     }
     public async UniTask OpenAsync(string style, Vector2 position, bool activationHeld = false,
-      IInputContextLease openingOwner = null, InputGestureId openingGesture = default, InputDevice openingDevice = null)
+      IInputContextLease openingOwner = null, InputGestureId openingGesture = default, InputDevice openingDevice = null,
+      InputAction openingAction = null, InputControl openingControl = null)
     {
       Initialize();
       selectedStyle = style;
@@ -227,7 +228,8 @@ namespace MToolKit.ContextMenus.Samples
         });
       await Host.OpenAsync(new MenuOpenRequest(actions, currentContext, Canvas,
         position, profileName: style, activationHeld: activationHeld, openingOwner: openingOwner,
-        openingGesture: openingGesture, openingDevice: openingDevice, wheelGroup: wheelGroup),
+        openingGesture: openingGesture, openingDevice: openingDevice, wheelGroup: wheelGroup,
+        openingAction: openingAction, openingControl: openingControl),
         this.GetCancellationTokenOnDestroy());
       RefreshStatus();
     }
@@ -256,7 +258,7 @@ namespace MToolKit.ContextMenus.Samples
     private void BindHud()
     {
       if (CommandHud != null && prompts != null && input != null)
-        CommandHud.Bind(prompts, input.RuntimeActions, () => service?.Presenter?.Back());
+        CommandHud.Bind(prompts, input.RuntimeActions, () => service?.Presenter?.Back(), service);
     }
     private void RefreshStatus()
     {

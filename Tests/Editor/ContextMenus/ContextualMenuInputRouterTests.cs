@@ -12,6 +12,7 @@ using MToolKit.ContextMenus.Presentation;
 using MToolKit.Runtime.AssetLoader.Interfaces;
 using MToolKit.Runtime.Input;
 using MToolKit.Runtime.Input.Contexts;
+using MToolKit.Runtime.Input.Prompts;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
@@ -27,8 +28,9 @@ namespace MToolKit.Tests.Editor.ContextMenus
     public int Begins, Ends, Cancels, LeafEnds;
     public Vector2 LastPoint, LastDirection, PointAtRelease, DirectionAtRelease;
     public bool LastAnalog;
+    public MenuPresentationContext Presentation { get; private set; }
     public RectTransform Root => (RectTransform)transform;
-    public void Bind(MenuSession session, MenuProfile profile, MenuPresentationContext context) { }
+    public void Bind(MenuSession session, MenuProfile profile, MenuPresentationContext context) => Presentation = context;
     public void Unbind() { }
     public void Navigate(Vector2 direction, bool analog) { LastDirection = direction; LastAnalog = analog; }
     public void Point(Vector2 position) => LastPoint = position;
@@ -188,6 +190,66 @@ namespace MToolKit.Tests.Editor.ContextMenus
       }
       finally
       {
+        Object.DestroyImmediate(hostConfig);
+        Object.DestroyImmediate(gamepadProfile);
+        Object.DestroyImmediate(profile);
+        Object.DestroyImmediate(prefab);
+        Object.DestroyImmediate(canvas);
+      }
+    }
+
+    [Test]
+    public void HeldConfirmationUsesThePhysicalControlAfterThePromptDeviceChanges()
+    {
+      using var fixture = new Fixture();
+      var canvas = new GameObject("held-prompt-canvas", typeof(RectTransform), typeof(Canvas));
+      var prefab = new GameObject("held-prompt-presenter", typeof(RectTransform), typeof(ContextualHostHoldPresenter));
+      var profile = ScriptableObject.CreateInstance<MenuProfile>();
+      var gamepadProfile = ScriptableObject.CreateInstance<MenuDeviceInputProfile>();
+      var hostConfig = ScriptableObject.CreateInstance<MenuHostConfig>();
+      var catalog = ScriptableObject.CreateInstance<InputGlyphCatalog>();
+      var promptSettings = ScriptableObject.CreateInstance<InputPromptSettings>();
+      try
+      {
+        profile.PresenterPrefab = prefab;
+        profile.ContextInputProfile = fixture.Profile;
+        profile.Confirmation = MenuConfirmationPolicy.Explicit;
+        gamepadProfile.DeviceLayout = "Gamepad";
+        gamepadProfile.Confirmation = MenuConfirmationPolicy.ReleaseToConfirm;
+        profile.DeviceInputProfiles = new[] { gamepadProfile };
+        hostConfig.DefaultProfile = profile;
+        catalog.SetEntries(
+          new InputGlyphCatalog.Entry { Family = InputGlyphFamily.Generic, ControlPath = "leftShoulder", Symbol = "LB" },
+          new InputGlyphCatalog.Entry { Family = InputGlyphFamily.Generic, ControlPath = "rightShoulder", Symbol = "RB" },
+          new InputGlyphCatalog.Entry { Family = InputGlyphFamily.KeyboardAndMouse, ControlPath = "h", Symbol = "H" });
+        promptSettings.Configure(catalog, InputPromptStyle.Glyph);
+        using var prompts = new InputPromptService(promptSettings, fixture.Source);
+        using var host = new ContextMenuHostService(hostConfig, actions: fixture.Source, prompts: prompts,
+          coordinator: fixture.Coordinator);
+        fixture.BeginOpening((owner, gesture, action, control) =>
+        {
+          var request = new MenuOpenRequest(new[] { new MenuAction("leaf", new MenuLabel("Leaf")) },
+            new MenuContext(), canvas.GetComponent<Canvas>(), Vector2.zero, openingOwner: owner,
+            openingGesture: gesture, openingAction: action, openingControl: control);
+          host.OpenAsync(request).GetAwaiter().GetResult();
+        }, gamepadOpening: true);
+
+        var presentation = ((ContextualHostHoldPresenter)host.Presenter).Presentation;
+        Assert.That(presentation.Confirmation, Is.EqualTo(MenuConfirmationPolicy.ReleaseToConfirm));
+        Assert.That(presentation.IsActivationHeld, Is.True);
+        Assert.That(presentation.ResolveHeldConfirmation(), Is.EqualTo("Release LB to confirm"),
+          "The opened left shoulder must win over the earlier right-shoulder binding on the same action.");
+        prompts.SetContext(new InputPromptContext(fixture.KeyboardDevice));
+        Assert.That(presentation.ResolveHeldConfirmation(), Is.EqualTo("Release LB to confirm"),
+          "A new prompt device must not replace the control that still owns release.");
+        fixture.AimRightStick(Vector2.zero);
+        Assert.That(presentation.IsActivationHeld, Is.False);
+        Assert.That(presentation.ResolveHeldConfirmation(), Is.Empty);
+      }
+      finally
+      {
+        Object.DestroyImmediate(promptSettings);
+        Object.DestroyImmediate(catalog);
         Object.DestroyImmediate(hostConfig);
         Object.DestroyImmediate(gamepadProfile);
         Object.DestroyImmediate(profile);
@@ -861,6 +923,7 @@ namespace MToolKit.Tests.Editor.ContextMenus
         var ui = asset.AddActionMap("UI");
         authoredOpen = asset.AddActionMap("Opening").AddAction("Open", InputActionType.Button, "<Keyboard>/h");
         authoredOpen.AddBinding("<Mouse>/rightButton");
+        authoredOpen.AddBinding("<Gamepad>/rightShoulder");
         authoredOpen.AddBinding("<Gamepad>/leftShoulder");
         var menu = useDedicatedMenuMap ? asset.AddActionMap("Menu") : ui;
         AuthoredSubmit = menu.AddAction("Submit", InputActionType.Button, "<Keyboard>/enter");
@@ -986,16 +1049,20 @@ namespace MToolKit.Tests.Editor.ContextMenus
       }
 
       public void BeginOpening(Action<IInputContextLease, InputGestureId> open, bool pointer = false, bool gamepadOpening = false)
+        => BeginOpening((owner, gesture, _, _) => open(owner, gesture), pointer, gamepadOpening);
+
+      public void BeginOpening(Action<IInputContextLease, InputGestureId, InputAction, InputControl> open,
+        bool pointer = false, bool gamepadOpening = false)
       {
         var gesture = new InputGestureId(Guid.NewGuid());
-        var command = InputCommand.Create(new InputCommandId(Guid.NewGuid()), this,
-          new InputCommandState(true, true), (fixture, origin, cancellation) =>
+        var action = Source.ResolveRuntimeAction(authoredOpen);
+        var command = InputCommand.CreateWithContext(new InputCommandId(Guid.NewGuid()), this,
+          new InputCommandState(true, true), (fixture, context, cancellation) =>
           {
-            open(fixture.openingLease, gesture);
+            open(fixture.openingLease, gesture, action, context.Control);
             return UniTask.FromResult(InputInvocationResult.Invoked);
           });
-        var claim = new InputContextClaim(InputStandardRoles.OpenContext, Source.ResolveRuntimeAction(authoredOpen),
-          command, gesture, activation);
+        var claim = new InputContextClaim(InputStandardRoles.OpenContext, action, command, gesture, activation);
         openingLease = coordinator.Register(new InputContextSpec(this, new InputContextId(Guid.NewGuid()),
           10, false, false, new[] { claim }));
         if (pointer) MouseHold(new Vector2(20, 20), true);

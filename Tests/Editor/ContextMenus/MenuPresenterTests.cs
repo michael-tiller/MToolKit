@@ -230,6 +230,45 @@ namespace MToolKit.Tests.Editor.ContextMenus
     }
 
     [Test]
+    public void RadialPromptLayoutKeepsWedgeGlyphsAndCornerActionsOutsideTheCenter()
+    {
+      int inspectCalls = 0;
+      var owner = new MenuAction("owner", new MenuLabel("Owner"),
+        new MenuCommandBehavior(_ => { }, MenuActionOutcome.Keep),
+        secondaryActions: new[] { Command("Next variant"), Command("Inspect", () => inspectCalls++),
+          Command("Previous variant") });
+      var presenter = Presenter<RadialMenuPresenter>(new[] { owner }, out var profile);
+      profile.UseRadialPromptLayout = true;
+      profile.RadialLeftAuxiliaryIndex = 2;
+      profile.RadialRightAuxiliaryIndex = 0;
+      using var auxiliary = new InputAction("Auxiliary", InputActionType.Button, "<Keyboard>/q");
+      var canvas = presenter.GetComponentInParent<Canvas>();
+      presenter.Unbind();
+      context.Dispose();
+      context = new MenuPresentationContext(canvas, Vector2.zero, null, new RecordingPromptService(),
+        label => label.Fallback, null, null, null, null, null, _ => auxiliary);
+      presenter.Bind(session, profile, context);
+      presenter.Navigate(Vector2.down, true);
+      var left = presenter.Root.Find("Left wedge hint").GetComponent<TMP_Text>();
+      var right = presenter.Root.Find("Right wedge hint").GetComponent<TMP_Text>();
+      Assert.That(left.text, Is.EqualTo("Runtime hint"));
+      Assert.That(right.text, Is.EqualTo("Runtime hint"));
+      Assert.That(left.raycastTarget || right.raycastTarget, Is.False);
+      Assert.That(left.rectTransform.anchoredPosition.x, Is.LessThan(right.rectTransform.anchoredPosition.x));
+      var corner = canvas.transform.Find("Radial additional actions");
+      Assert.That(corner, Is.Not.Null, "Additional actions belong to the viewport rather than wheel bounds.");
+      var row = corner.GetComponentInChildren<MenuActionWidget>();
+      Assert.That(row.Label.text, Is.EqualTo("Inspect"));
+      Assert.That(row.BindingHint.text, Is.EqualTo("Runtime hint"));
+      row.Button.onClick.Invoke();
+      Assert.That(inspectCalls, Is.EqualTo(1));
+      Assert.That(session.Selected, Is.SameAs(owner));
+      session.ClearSelection();
+      Assert.That(left.gameObject.activeSelf || right.gameObject.activeSelf, Is.False);
+      Assert.That(corner.gameObject.activeSelf, Is.False);
+    }
+
+    [Test]
     public void SelectionChanges_ReuseCachedRadialGeometry()
     {
       var presenter = Presenter<RadialMenuPresenter>(new[] { Command("one"), Command("two") }, out _);

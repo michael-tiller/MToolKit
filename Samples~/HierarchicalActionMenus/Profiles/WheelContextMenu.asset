@@ -42,6 +42,9 @@ MonoBehaviour:
   <ListOverflow>k__BackingField: 0
   <WidgetSize>k__BackingField: {x: 96, y: 64}
   <ShowCenter>k__BackingField: 1
+  <UseRadialPromptLayout>k__BackingField: 1
+  <RadialLeftAuxiliaryIndex>k__BackingField: 2
+  <RadialRightAuxiliaryIndex>k__BackingField: 0
   <ShowBackControl>k__BackingField: 0
   <Backdrop>k__BackingField: 1
   <DrawSegments>k__BackingField: 1

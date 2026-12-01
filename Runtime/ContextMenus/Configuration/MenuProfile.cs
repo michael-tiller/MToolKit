@@ -44,6 +44,12 @@ namespace MToolKit.ContextMenus.Configuration
     [field: SerializeField] public MenuListOverflowPolicy ListOverflow { get; set; } = MenuListOverflowPolicy.Pagination;
     [field: SerializeField] public Vector2 WidgetSize { get; set; } = new Vector2(96, 64);
     [field: SerializeField] public bool ShowCenter { get; set; } = true;
+    [field: SerializeField, Tooltip("Show the group strip, selected wedge glyphs, and additional action rows on a radial presenter.")]
+    public bool UseRadialPromptLayout { get; set; }
+    [field: SerializeField, Tooltip("Zero-based secondary action shown beside the selected wedge. Use -1 to leave the left side empty.")]
+    public int RadialLeftAuxiliaryIndex { get; set; } = -1;
+    [field: SerializeField, Tooltip("Zero-based secondary action shown beside the selected wedge. Use -1 to leave the right side empty.")]
+    public int RadialRightAuxiliaryIndex { get; set; } = -1;
     [field: SerializeField, Tooltip("Show this presenter's Back control. Disable when a host supplies one shared Back control.")]
     public bool ShowBackControl { get; set; } = true;
     [field: SerializeField] public bool Backdrop { get; set; } = true;

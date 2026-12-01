@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.ExceptionServices;
+using MToolKit.ContextMenus.Hosting;
+using MToolKit.ContextMenus.Presentation;
 using MToolKit.Runtime.Input.Prompts;
 using TMPro;
 using UnityEngine;
@@ -27,11 +29,15 @@ namespace MToolKit.ContextMenus.Samples
 
     private readonly List<IDisposable> bindings = new();
     private readonly List<(Button Button, UnityAction Listener)> listeners = new();
+    private readonly List<GameObject> suppressedRows = new();
     private LayoutElement[] columns = Array.Empty<LayoutElement>();
     private float[] naturalWidths = Array.Empty<float>();
+    private IContextMenuHostService menu;
+    private Vector2 normalPosition;
+    private bool radialLayout;
     private long generation;
 
-    public void Bind(IInputPromptService prompts, InputActionAsset actions, Action back)
+    public void Bind(IInputPromptService prompts, InputActionAsset actions, Action back, IContextMenuHostService menu = null)
     {
       if (prompts == null) throw new ArgumentNullException(nameof(prompts));
       if (actions == null) throw new ArgumentNullException(nameof(actions));
@@ -80,8 +86,57 @@ namespace MToolKit.ContextMenus.Samples
             listeners.Add((row.Button, listener));
           }
         }
+        this.menu = menu;
+        if (menu != null)
+        {
+          // Use the installed presenter because the host can swap to an accessible
+          // fallback after a canvas resize.
+          Canvas.preWillRenderCanvases += UpdateRadialPromptLayout;
+          UpdateRadialPromptLayout();
+        }
       }
       catch { Unbind(); throw; }
+    }
+
+    private void UpdateRadialPromptLayout()
+    {
+      if (this == null) return;
+      var radial = menu?.Presenter as RadialMenuPresenter;
+      bool active = radial != null && radial.isActiveAndEnabled && radial.UsesRadialPromptLayout;
+      float height = active ? radial.CornerActionHudHeight : 0;
+      const float gap = 8;
+      SetRadialPromptLayout(active, height > 0 ? height + gap : 0);
+    }
+
+    public void SetRadialPromptLayout(bool active, float reservedBottom)
+    {
+      if (!(transform is RectTransform frame)) return;
+      if (radialLayout != active)
+      {
+        radialLayout = active;
+        if (active)
+        {
+          normalPosition = frame.anchoredPosition;
+          foreach (var row in Rows ?? Array.Empty<MenuGalleryHudRow>())
+          {
+            if (row == null || (row.ActionPath != "Menu/Submit" && row.ActionPath != "Menu/Secondary")) continue;
+            var rowRoot = row.LabelTarget != null ? row.LabelTarget.transform.parent : null;
+            if (rowRoot == null || rowRoot.parent != frame || !rowRoot.gameObject.activeSelf) continue;
+            suppressedRows.Add(rowRoot.gameObject);
+            rowRoot.gameObject.SetActive(false);
+          }
+        }
+        else
+        {
+          frame.anchoredPosition = normalPosition;
+          foreach (var row in suppressedRows)
+            if (row != null) row.SetActive(true);
+          suppressedRows.Clear();
+        }
+      }
+      if (!active) return;
+      Vector2 position = normalPosition + Vector2.up * Mathf.Max(0, reservedBottom);
+      if (frame.anchoredPosition != position) frame.anchoredPosition = position;
     }
 
     private void UpdateColumns()
@@ -99,6 +154,9 @@ namespace MToolKit.ContextMenus.Samples
     public void Unbind()
     {
       generation++;
+      Canvas.preWillRenderCanvases -= UpdateRadialPromptLayout;
+      menu = null;
+      SetRadialPromptLayout(false, 0);
       var oldBindings = bindings.ToArray(); bindings.Clear();
       var oldListeners = listeners.ToArray(); listeners.Clear();
       columns = Array.Empty<LayoutElement>(); naturalWidths = Array.Empty<float>();

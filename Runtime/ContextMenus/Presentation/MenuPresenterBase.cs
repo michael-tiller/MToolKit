@@ -156,7 +156,7 @@ namespace MToolKit.ContextMenus.Presentation
         {
           if (this == null || EventSystem.current == null) return;
           var selected = EventSystem.current.currentSelectedGameObject;
-          if (selected != null && selected.transform.IsChildOf(transform))
+          if (selected != null && (selected.transform.IsChildOf(transform) || OwnsAdditionalControl(selected)))
             EventSystem.current.SetSelectedGameObject(oldFocus != null && oldFocus.activeInHierarchy ? oldFocus : null);
         }, "focus restoration");
         for (int i = 0; i < oldItems.Length; i++) CleanupOwned(oldItems[i].Dispose, "item widget disposal");
@@ -380,7 +380,8 @@ namespace MToolKit.ContextMenus.Presentation
     }
 
     protected MenuWidgetState StateFor(MenuAction action, bool selected, Action activate = null, Action select = null,
-      bool secondary = false, InputActionReference bindingOverride = null, bool useRole = false, InputRoleId? bindingRole = null)
+      bool secondary = false, InputActionReference bindingOverride = null, bool useRole = false,
+      InputRoleId? bindingRole = null, Func<string> resolveBinding = null)
     {
       var availability = action.Evaluate(Session.Context);
       IReadOnlyList<MenuWidgetState> secondaryStates = null;
@@ -389,23 +390,30 @@ namespace MToolKit.ContextMenus.Presentation
         var states = new List<MenuWidgetState>();
         for (int i = 0; i < action.SecondaryActions.Count; i++)
         {
-          var auxiliary = action.SecondaryActions[i];
-          if (!auxiliary.Evaluate(Session.Context).Visible) continue;
-          int index = i;
-          var legacySecondary = Profile.InputBindings?.Secondary;
-          var hint = auxiliary.BindingHint ?? (legacySecondary != null && index < legacySecondary.Count ? legacySecondary[index] : null);
-          states.Add(StateFor(auxiliary, false, () => InvokeSecondary(index), bindingOverride: hint,
-            useRole: auxiliary.BindingHint == null, bindingRole: SecondaryRole(index)));
+          var auxiliary = AuxiliaryStateFor(action, i);
+          if (auxiliary != null) states.Add(auxiliary);
         }
         secondaryStates = states;
       }
       var bindingReference = bindingOverride;
       var bindingAction = useRole ? Context.ResolveRoleAction(bindingRole, bindingReference) : Context.ResolveInputAction(bindingReference);
-      string binding = Context.Prompts != null && bindingAction != null
-        ? Context.Prompts.Resolve(bindingAction, InputPromptStyle.Glyph) : string.Empty;
+      string binding = resolveBinding?.Invoke() ?? (Context.Prompts != null && bindingAction != null
+        ? Context.Prompts.Resolve(bindingAction, InputPromptStyle.Glyph) : string.Empty);
       return new MenuWidgetState(action, availability, selected, Context.Resolve(action.Label), Context.Resolve(action.Description),
         Profile.Skin, Context.Themes, activate, () => SelectWidget(select), binding, secondaryStates,
-        Context.Prompts, bindingAction, IsPointerHovered(action), entered => HoverWidget(action, entered, select), Profile.GetTheme(Context.Themes), HandlePointerExit);
+        Context.Prompts, bindingAction, IsPointerHovered(action), entered => HoverWidget(action, entered, select),
+        Profile.GetTheme(Context.Themes), HandlePointerExit) { ResolveBindingHint = resolveBinding };
+    }
+
+    protected MenuWidgetState AuxiliaryStateFor(MenuAction owner, int index)
+    {
+      if (index < 0 || index >= owner.SecondaryActions.Count) return null;
+      var auxiliary = owner.SecondaryActions[index];
+      if (!auxiliary.Evaluate(Session.Context).Visible) return null;
+      var legacy = Profile.InputBindings?.Secondary;
+      var hint = auxiliary.BindingHint ?? (legacy != null && index < legacy.Count ? legacy[index] : null);
+      return StateFor(auxiliary, false, () => InvokeSecondary(index), bindingOverride: hint,
+        useRole: auxiliary.BindingHint == null, bindingRole: SecondaryRole(index));
     }
 
     private static InputRoleId? SecondaryRole(int index)
@@ -482,13 +490,15 @@ namespace MToolKit.ContextMenus.Presentation
       if (changed && ReferenceEquals(before, observed.Selected) && mode == observed.InteractionMode) Refresh(false);
     }
 
-    protected void BindCenter(bool visible)
+    protected void BindCenter(bool visible, bool includeSecondary = true, bool showConfirmation = true,
+      Func<string> resolveConfirmation = null)
     {
       if (!visible || !Profile.ShowCenter || Session.Selected == null) { center?.Unbind(); return; }
       center ??= MenuWidgetFactory.CreateCenter(Root, Profile.CenterPrefab, Profile.SecondaryPrefab);
       if (center.DefaultWidget is MenuCenterWidget defaultCenter)
       {
-        if (Profile.SecondaryPrefab == null && Session.Selected.SecondaryActions.Count > 0 && secondaryTemplate == null)
+        if (includeSecondary && Profile.SecondaryPrefab == null &&
+            Session.Selected.SecondaryActions.Count > 0 && secondaryTemplate == null)
         {
           secondaryTemplate = MenuWidgetFactory.CreateItem(Root);
           secondaryTemplate.DefaultWidget.BackgroundRole = MenuVisualRole.Auxiliary;
@@ -501,9 +511,12 @@ namespace MToolKit.ContextMenus.Presentation
       // Only framework-created roots receive default dimensions. Custom center roots preserve authored composition.
       if (center.DefaultWidget != null) MenuWidgetFactory.Place(center.Rect, Vector2.zero, new Vector2(170, 150));
       else center.Rect.anchoredPosition = Vector2.zero;
-      center.Bind(StateFor(Session.Selected, true, secondary: true,
-        bindingOverride: Session.Selected.BindingHint ?? Profile.InputBindings?.Submit,
-        useRole: Session.Selected.BindingHint == null, bindingRole: InputStandardRoles.Submit));
+      var selected = Session.Selected;
+      bool useSubmit = showConfirmation && resolveConfirmation == null;
+      center.Bind(StateFor(selected, true, secondary: includeSecondary,
+        bindingOverride: useSubmit ? selected.BindingHint ?? Profile.InputBindings?.Submit : null,
+        useRole: useSubmit && selected.BindingHint == null, bindingRole: InputStandardRoles.Submit,
+        resolveBinding: resolveConfirmation));
 
     }
 
@@ -669,6 +682,9 @@ namespace MToolKit.ContextMenus.Presentation
         ? Context.Prompts.Resolve(action, InputPromptStyle.Glyph) : string.Empty;
       if (!OwnsNavigation(control, session, generation)) return;
       bool showHint = !string.IsNullOrEmpty(hint);
+      bool compactCycle = showHint && radialNavigation && Profile.UseRadialPromptLayout &&
+        (control.Role.Equals(MenuInputRoles.PreviousWheel) || control.Role.Equals(MenuInputRoles.NextWheel));
+      if (control.Widget.Label != null) control.Widget.Label.gameObject.SetActive(!compactCycle);
       if (control.Widget.BindingHint != null) control.Widget.BindingHint.gameObject.SetActive(showHint);
       control.Widget.Bind(new MenuWidgetState(null, new MenuActionState(true, control.Enabled), selected,
         label: control.Label, skin: Profile.Skin, themeService: Context.Themes,
@@ -854,7 +870,7 @@ namespace MToolKit.ContextMenus.Presentation
       PointerHitObject = hit;
       // Center information and auxiliary controls belong to the selected action. Crossing
       // from its sector into that authored affordance must not destroy the controls.
-      if (center?.GameObject != null && hit.transform.IsChildOf(center.Rect))
+      if (center?.GameObject != null && hit.transform.IsChildOf(center.Rect) || OwnsAdditionalControl(hit))
       {
         PointerControlOwnsInput = true;
         if (SetPointerHovered(null)) Refresh(false);
@@ -984,7 +1000,8 @@ namespace MToolKit.ContextMenus.Presentation
     }
     private bool IsControl(GameObject control)
       => center?.GameObject != null && control.transform.IsChildOf(center.Rect)
-        || footer != null && control.transform.IsChildOf(footer.transform);
+        || footer != null && control.transform.IsChildOf(footer.transform) || OwnsAdditionalControl(control);
+    protected virtual bool OwnsAdditionalControl(GameObject control) => false;
 
     public virtual void Confirm() { if (IsBound && !TryRouteControlSubmit()) Session.ActivateAsync().Forget(); }
     public virtual void Back()

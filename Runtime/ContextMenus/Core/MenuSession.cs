@@ -50,6 +50,8 @@ namespace MToolKit.ContextMenus
     public bool IsExecuting { get; private set; }
     public MenuContext Context { get; private set; }
     public MenuAction Selected { get; private set; }
+    /// <summary>The open group's ordered wheel sets, or an empty list for a standalone menu.</summary>
+    public IReadOnlyList<MenuWheelSet> Wheels => wheelGroup?.Wheels ?? Array.Empty<MenuWheelSet>();
     public MenuWheelSet ActiveWheel => wheelGroup?.Wheels[activeWheelIndex];
     public bool CanCycleWheels => IsOpen && wheelGroup != null && wheelGroup.Wheels.Count > 1;
     // Availability/provider refresh also advances navigationRequest; it does not change user intent.

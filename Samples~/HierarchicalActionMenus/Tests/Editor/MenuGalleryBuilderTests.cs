@@ -281,6 +281,7 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
 
       Assert.That(config.Profiles.Length, Is.EqualTo(4), "Visual variations of one wheel are configurations, not duplicate style roots.");
       Assert.That(config.Profiles.Select(value => value.Name), Is.EquivalentTo(expected));
+      AssertWheelPromptProfiles(config);
       var files = AssetDatabase.FindAssets("t:MenuProfile", new[] { output + "/Profiles" })
         .Select(AssetDatabase.GUIDToAssetPath).Select(Path.GetFileNameWithoutExtension).ToArray();
       Assert.That(files, Is.EquivalentTo(expected.Concat(new[] { "ReplacementCards", "ListFallback" })));
@@ -311,6 +312,18 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
         "The custom center retains ownership of its private layout.");
       Assert.That(customCenter.GetComponentsInChildren<TypesetPreset>(true), Is.Empty,
         "The custom center deliberately supplies its own typography.");
+    }
+
+    internal static void AssertWheelPromptProfiles(MenuHostConfig config)
+    {
+      foreach (var entry in config.Profiles)
+      {
+        bool wheel = entry.Name == MenuGalleryController.WheelContextMenu ||
+          entry.Name == MenuGalleryController.NestedWheelContextMenu;
+        Assert.That(entry.Profile.UseRadialPromptLayout, Is.EqualTo(wheel), entry.Name);
+        Assert.That(entry.Profile.RadialLeftAuxiliaryIndex, Is.EqualTo(wheel ? 2 : -1), entry.Name);
+        Assert.That(entry.Profile.RadialRightAuxiliaryIndex, Is.EqualTo(wheel ? 0 : -1), entry.Name);
+      }
     }
 
     [Test]

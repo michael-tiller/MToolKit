@@ -72,8 +72,10 @@ namespace MToolKit.ContextMenus.Widgets
     public IReadOnlyList<MenuWidgetState> SecondaryStates { get; }
     public IInputPromptService PromptService { get; }
     public InputAction BindingAction { get; }
+    internal Func<string> ResolveBindingHint { get; set; }
     public MenuWidgetState WithLabel(string label)
       => new MenuWidgetState(Action, Availability, IsSelected, label, Description, Skin, ThemeService,
-        Activate, Select, BindingHint, SecondaryStates, PromptService, BindingAction, IsHovered, HoverChanged, Theme, PointerExited);
+        Activate, Select, BindingHint, SecondaryStates, PromptService, BindingAction, IsHovered, HoverChanged, Theme,
+        PointerExited) { ResolveBindingHint = ResolveBindingHint };
   }
 }

@@ -22,6 +22,8 @@ namespace MToolKit.ContextMenus.Presentation
     private RadialAnalogSelector selector;
     private MenuWheelSet activeWheel;
     private TMP_Text wheelTitle;
+    private RadialWheelStrip wheelStrip;
+    private RadialActionPrompts actionPrompts;
     private readonly MenuWidgetThemeBindings wheelTitleTheme = new();
     private (int, int, float, float, float, float, float, bool, float, float, float, float, float) shapeKey;
     private bool hasShape, hasTarget = true;
@@ -36,6 +38,8 @@ namespace MToolKit.ContextMenus.Presentation
     public RadialRingGeometry InnerGeometry { get; private set; }
     public RadialRingGeometry OuterGeometry { get; private set; }
     public int FocusedRing => focusedRing;
+    public bool UsesRadialPromptLayout => IsBound && Profile.UseRadialPromptLayout;
+    public float CornerActionHudHeight => actionPrompts?.RailHeight ?? 0;
 
     protected override void Render(bool forceLayout)
     {
@@ -134,11 +138,51 @@ namespace MToolKit.ContextMenus.Presentation
         navigationExtent = Mathf.Max(extent,
           extent + outerRadius + Profile.RingGap + Profile.ChildRingWidth - maximumRadius);
       SetRadialNavigation(navigationExtent, navigationGap, pageIndex, pageCount);
-      SetWheelTitle(theme, navigationExtent, navigationGap);
-      BindCenter(true);
+      if (UsesRadialPromptLayout)
+      {
+        if (wheelTitle != null) wheelTitle.gameObject.SetActive(false);
+        (wheelStrip ??= new RadialWheelStrip(Root)).Bind(Session, Context, theme, navigationExtent, navigationGap);
+        BindRadialPrompts(theme);
+      }
+      else
+      {
+        wheelStrip?.Dispose();
+        wheelStrip = null;
+        actionPrompts?.Dispose();
+        actionPrompts = null;
+        SetWheelTitle(theme, navigationExtent, navigationGap);
+        BindCenter(true);
+      }
       PlaceBoundContent(false);
       QueueContentLayoutCheck();
     }
+
+    private void BindRadialPrompts(MenuThemeContext theme)
+    {
+      var selected = hasTarget ? Session.Selected : null;
+      var viewport = (RectTransform)Context.Canvas.transform;
+      (actionPrompts ??= new RadialActionPrompts(Root, viewport)).Bind(selected,
+        FindSelectedSector(selected), Profile, theme, AuxiliaryStateFor);
+      var availability = selected?.Evaluate(Session.Context);
+      bool showConfirmation = selected != null && selected.Behavior.IsInteractive &&
+        availability.HasValue && availability.Value.Visible && availability.Value.Enabled;
+      bool releaseMode = Context.IsActivationHeld && Context.Confirmation == MenuConfirmationPolicy.ReleaseToConfirm;
+      bool showRelease = showConfirmation && releaseMode && !selected.HasChildren &&
+        (focusedRing != 0 || OuterGeometry == null) && !PointerControlOwnsInput && !NativeControlHasFocus;
+      BindCenter(true, includeSecondary: false, showConfirmation: showConfirmation && !releaseMode,
+        resolveConfirmation: showRelease ? Context.ResolveHeldConfirmation : null);
+    }
+
+    private RadialSegmentGeometry? FindSelectedSector(MenuAction selected)
+    {
+      if (selected == null) return null;
+      int inner = innerActions.IndexOf(selected);
+      if (inner >= 0 && InnerGeometry != null) return InnerGeometry.Segments[inner];
+      int outer = outerActions.IndexOf(selected);
+      return outer >= 0 && OuterGeometry != null ? OuterGeometry.Segments[outer] : null;
+    }
+
+    protected override bool OwnsAdditionalControl(GameObject control) => actionPrompts?.Owns(control) == true;
 
     private void SetWheelTitle(MenuThemeContext theme, float extent, float spacing)
     {
@@ -382,9 +426,14 @@ namespace MToolKit.ContextMenus.Presentation
     {
       var observed = Session; long generation = BindingGeneration;
       if (!OwnsBinding(observed, generation)) return;
+      bool hadControl = PointerControlOwnsInput;
       base.Point(screenPosition);
       if (!OwnsBinding(observed, generation)) return;
-      if (PointerControlOwnsInput) return;
+      if (PointerControlOwnsInput)
+      {
+        if (!hadControl && UsesRadialPromptLayout && Context.IsActivationHeld) Refresh(false);
+        return;
+      }
       var camera = Context.Canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : Context.Canvas.worldCamera;
       if (!Profile.DrawSegments)
       {
@@ -555,6 +604,9 @@ namespace MToolKit.ContextMenus.Presentation
       if (registered && !CanvasUpdateRegistry.IsRebuildingLayout() && !CanvasUpdateRegistry.IsRebuildingGraphics())
         CanvasUpdateRegistry.UnRegisterCanvasElementForRebuild(this);
       contentRects.Clear();
+      var retiringPrompts = actionPrompts;
+      var retiringStrip = wheelStrip;
+      wheelStrip = null;
       var oldTitle = wheelTitle;
       wheelTitle = null;
       activeWheel = null;
@@ -571,7 +623,13 @@ namespace MToolKit.ContextMenus.Presentation
       graphics.Clear(); innerActions.Clear(); outerActions.Clear();
       InnerGeometry = OuterGeometry = null;
       selector = null; hasShape = false; hasTarget = true; focusedRing = 0;
-      base.Unbind();
+      try { base.Unbind(); }
+      finally
+      {
+        if (ReferenceEquals(actionPrompts, retiringPrompts)) actionPrompts = null;
+        retiringPrompts?.Dispose();
+        retiringStrip?.Dispose();
+      }
     }
   }
 

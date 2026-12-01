@@ -82,9 +82,11 @@ namespace MToolKit.ContextMenus.Widgets
       }
       ApplyVisuals();
       if (!Owns(generation, state)) return;
-      if (BindingHint != null && state.PromptService != null && state.BindingAction != null)
+      if (BindingHint != null && state.PromptService != null &&
+          (state.BindingAction != null || state.ResolveBindingHint != null))
       {
-        var binding = state.PromptService.Bind(BindingHint, () => state.PromptService.Resolve(state.BindingAction, InputPromptStyle.Glyph));
+        var binding = state.PromptService.Bind(BindingHint, state.ResolveBindingHint ??
+          (() => state.PromptService.Resolve(state.BindingAction, InputPromptStyle.Glyph)));
         if (!Owns(generation, state)) { binding.Dispose(); return; }
         promptBinding = binding;
       }

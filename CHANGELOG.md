@@ -13,6 +13,8 @@ not a roadmap milestone.
 
 ### Added
 
+- Add an optional radial prompt layout with a wheel-group strip, selected-wedge glyphs, a viewport action list, and confirmation hints that follow the active gesture. (v1.29.0)
+
 - Add grouped action wheels with independent wheel cycling, reusable wheel-group assets, and device-specific confirmation profiles. The gallery defaults to right-stick aim and supports rebinding to the left stick. (v1.28.0)
 
 - Route hierarchical menus through shared contextual input profiles and ownership, including authored role-based glyphs, held-gesture transfer, pointer and controller selection, and native text focus. Add shared and per-style profile authoring, migrate the shipped gallery, and retain legacy bindings for existing profiles. (v1.27.0)
