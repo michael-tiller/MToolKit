@@ -62,6 +62,7 @@ namespace MToolKit.ContextMenus.Presentation
       labels.Changed += OnLabelsChanged;
     }
     public Canvas Canvas { get; }
+    internal RectTransform Foreground { get; set; }
     public Vector2 ScreenPosition { get; }
     public IThemeService Themes { get; }
     public IInputPromptService Prompts { get; }

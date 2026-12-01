@@ -16,6 +16,9 @@ namespace MToolKit.ContextMenus.Hosting
   {
     [field: SerializeField] public MenuProfile DefaultProfile { get; set; }
     [field: SerializeField] public NamedMenuProfile[] Profiles { get; set; } = Array.Empty<NamedMenuProfile>();
+    /// <summary>Positive sorting offset from the host canvas for visible menu controls. Zero uses its normal order.</summary>
+    [field: SerializeField, Min(0)] public int ForegroundSortingOffset { get; set; }
+
     public MenuProfile Resolve(string name)
     {
       if (string.IsNullOrEmpty(name)) return DefaultProfile;

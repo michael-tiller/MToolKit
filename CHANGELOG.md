@@ -66,6 +66,8 @@ not a roadmap milestone.
 
 ### Fixed
 
+- Keep contextual menu controls above overlapping HUD widgets with an optional foreground canvas. Unobscured HUD controls remain clickable. (v1.29.2)
+
 - Keep action names beside the cycle, wedge, and explicit confirmation glyphs in the radial prompt layout. (v1.29.1)
 
 - Enable contextual menu actions from dedicated input maps through shared ownership leases. Restore their prior enablement when the last menu closes and verify that held controller navigation stays fenced until neutral. (v1.27.1)

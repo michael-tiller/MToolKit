@@ -162,7 +162,7 @@ namespace MToolKit.ContextMenus.Presentation
     private void BindRadialPrompts(MenuThemeContext theme)
     {
       var selected = hasTarget ? Session.Selected : null;
-      var viewport = (RectTransform)Context.Canvas.transform;
+      var viewport = Context.Foreground != null ? Context.Foreground : (RectTransform)Context.Canvas.transform;
       (actionPrompts ??= new RadialActionPrompts(Root, viewport)).Bind(selected,
         FindSelectedSector(selected), Profile, theme, AuxiliaryStateFor);
       var availability = selected?.Evaluate(Session.Context);

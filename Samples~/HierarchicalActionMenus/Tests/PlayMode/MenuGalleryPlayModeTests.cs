@@ -639,9 +639,25 @@ namespace MToolKit.ContextMenus.Samples.Tests
 
       var inspect = (RectTransform)corner.GetComponentInChildren<Button>().transform;
       var inspectPosition = RectTransformUtility.WorldToScreenPoint(null, inspect.TransformPoint(inspect.rect.center));
+      var foreground = radial.Root.GetComponentInParent<Canvas>();
+      var hud = gallery.CommandHud.GetComponentInParent<Canvas>();
+      Assert.That(foreground.overrideSorting, Is.True);
+      Assert.That(foreground.sortingOrder, Is.GreaterThan(hud.sortingOrder));
+      Assert.That(foreground.rootCanvas, Is.SameAs(gallery.Canvas));
+      Assert.That(corner.GetComponentInParent<Canvas>(), Is.SameAs(foreground));
+
+      var overlap = new GameObject("HUD button underneath Inspect", typeof(RectTransform), typeof(Image), typeof(Button));
+      var overlapRect = (RectTransform)overlap.transform;
+      overlapRect.SetParent(hud.transform, false);
+      overlapRect.sizeDelta = new Vector2(32, 32);
+      overlapRect.position = inspect.TransformPoint(inspect.rect.center);
+      int hudClicks = 0;
+      overlap.GetComponent<Button>().onClick.AddListener(() => hudClicks++);
+      yield return WaitForPresentationLayout();
       AssertTopRaycastIsInside(inspectPosition, inspect);
       yield return MouseClick(inspectPosition);
       Assert.That(gallery.State.LastCommand, Does.Contain("gallery.inspect"));
+      Assert.That(hudClicks, Is.Zero);
       Assert.That(session.Selected?.Id.Value, Is.EqualTo("gallery.equip-revolver"));
       Assert.That(session.IsOpen, Is.True);
 
@@ -656,6 +672,12 @@ namespace MToolKit.ContextMenus.Samples.Tests
       Assert.That(clearedCorner == null || !Array.Exists(clearedCorner.GetComponentsInChildren<TMP_Text>(),
         text => !string.IsNullOrEmpty(text.text)), Is.True);
       Assert.That(session.IsOpen, Is.True);
+
+      var back = (RectTransform)Array.Find(hudRows, row => row.ActionPath == "Menu/Back").Button.transform;
+      var backPosition = RectTransformUtility.WorldToScreenPoint(null, back.TransformPoint(back.rect.center));
+      AssertTopRaycastIsInside(backPosition, back);
+      yield return MouseClick(backPosition);
+      Assert.That(session.IsOpen, Is.False, "The foreground must leave the unobscured HUD Back button usable.");
     }
 
     [UnityTest]

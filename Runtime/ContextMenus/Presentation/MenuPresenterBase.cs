@@ -798,11 +798,13 @@ namespace MToolKit.ContextMenus.Presentation
 
     private void CreateBackdrop()
     {
-      var rect = MenuWidgetFactory.Rect("Menu outside click", Root.parent);
+      var foreground = Context.Foreground;
+      var aboveBackdrop = foreground != null ? foreground : Root;
+      var rect = MenuWidgetFactory.Rect("Menu outside click", aboveBackdrop.parent);
       backdrop = rect.gameObject;
       rect.anchorMin = Vector2.zero; rect.anchorMax = Vector2.one;
       rect.offsetMin = rect.offsetMax = Vector2.zero;
-      rect.SetSiblingIndex(Root.GetSiblingIndex());
+      rect.SetSiblingIndex(aboveBackdrop.GetSiblingIndex());
       var image = backdrop.AddComponent<Image>();
       image.color = Profile.Backdrop ? ColorFor(MenuVisualRole.Backdrop) : Color.clear;
       var button = backdrop.AddComponent<Button>();

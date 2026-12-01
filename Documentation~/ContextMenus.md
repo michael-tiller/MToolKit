@@ -15,6 +15,13 @@ Resolve `IContextMenuHostService` from a configured `ContextMenuPlugin`, or cons
 input, prompt, theme and rebinding services. A `ContextMenuHost` component can hold
 the same service. Configure a default profile or pass an explicit/named profile.
 
+Set the host's **Foreground Sorting Offset** to place its menu controls above an
+existing HUD. The host adds a nested canvas that uses the root canvas's sorting
+layer and adds the offset to its order. The presenter and its viewport-anchored
+action controls share that canvas and inherit the root's scale. The outside-click
+surface stays on the root canvas, so unobscured controls on a higher-sorted HUD
+can still receive clicks. Leave the offset at zero to use the root's normal order.
+
 ```csharp
 var targetContext = new MenuContext(target, () => target != null && target.CanInspect);
 var inspect = new MenuAction("object.inspect", new MenuLabel("Inspect", "inspect"),

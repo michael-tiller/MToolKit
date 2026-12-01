@@ -33,6 +33,8 @@ namespace MToolKit.ContextMenus.Samples.Editor
   /// <summary>Creates editable Unity assets; generated assets contain no editor-only factory dependency.</summary>
   public static class MenuGalleryAssetBuilder
   {
+    private const int HudSortingOrder = 1000;
+
     public static string DefaultOutputRoot
       => "Assets/Samples/MToolKit/" + (PackageInfo.FindForAssembly(typeof(MenuSession).Assembly)?.version ?? "Local")
         + "/HierarchicalActionMenus";
@@ -194,6 +196,7 @@ namespace MToolKit.ContextMenus.Samples.Editor
       var (actions, workshopActions, equipmentActions) = CreateActions(outputRoot, icons, artwork, refs, custom);
       var config = Asset<MenuHostConfig>(outputRoot + "/Profiles/GalleryHost.asset");
       config.DefaultProfile = concentric;
+      config.ForegroundSortingOffset = HudSortingOrder + 100;
       config.Profiles = new[]
       {
         new NamedMenuProfile { Name = MenuGalleryController.WheelContextMenu, Profile = wheel },
@@ -795,7 +798,7 @@ namespace MToolKit.ContextMenus.Samples.Editor
         controller.StandaloneTheme = current; controller.OwnStandaloneTheme = true; themeObject.SetActive(true);
         var controls = Rect("Gallery controls", canvas.transform);
         controls.anchorMin = Vector2.zero; controls.anchorMax = Vector2.one; controls.offsetMin = controls.offsetMax = Vector2.zero;
-        var overlay = controls.gameObject.AddComponent<Canvas>(); overlay.overrideSorting = true; overlay.sortingOrder = 1000;
+        var overlay = controls.gameObject.AddComponent<Canvas>(); overlay.overrideSorting = true; overlay.sortingOrder = HudSortingOrder;
         controls.gameObject.AddComponent<GraphicRaycaster>();
         var title = Text("Title", controls, font, 24); title.text = "One action hierarchy - four presentations";
         AnchorTop(title.rectTransform, new Vector2(0, -24), new Vector2(900, 40));

@@ -14,6 +14,7 @@ using Serilog;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
 namespace MToolKit.ContextMenus.Hosting
@@ -114,17 +115,19 @@ namespace MToolKit.ContextMenus.Hosting
         token.ThrowIfCancellationRequested();
         if (request.OpeningOwner != null && effectiveInput == null)
           throw new InvalidOperationException("A held opening gesture requires a contextual input profile.");
+        int foregroundOffset = config.ForegroundSortingOffset;
+        RectTransform sessionRoot = null;
+        if (effectiveInput != null || foregroundOffset > 0)
+        {
+          sessionRoot = CreateSessionViewport("Context Menu Root", request.Canvas.transform);
+          contextRoot = sessionRoot.gameObject;
+        }
         if (effectiveInput != null)
         {
           if (actions == null || coordinator == null)
             throw new InvalidOperationException("A contextual menu input profile requires the shared input source and coordinator.");
-          contextRoot = new GameObject("Context Menu Input Root", typeof(RectTransform));
-          var root = (RectTransform)contextRoot.transform;
-          root.SetParent(request.Canvas.transform, false);
-          root.anchorMin = Vector2.zero; root.anchorMax = Vector2.one;
-          root.offsetMin = Vector2.zero; root.offsetMax = Vector2.zero;
           contextualRouter = new ContextualMenuInputRouter(inputTarget, effectiveInput, actions,
-            coordinator, contextOwner: root, samplePointerOnHoldRelease: confirmation == MenuConfirmationPolicy.Legacy);
+            coordinator, contextOwner: sessionRoot, samplePointerOnHoldRelease: confirmation == MenuConfirmationPolicy.Legacy);
           if (request.OpeningOwner != null)
           {
             bool transferred = contextualRouter.TryTransferHeldActivation(request.OpeningOwner, request.OpeningGesture);
@@ -143,6 +146,8 @@ namespace MToolKit.ContextMenus.Hosting
           request.LabelResolver, action => (effectiveInput != null ? actions : profileActions.ActiveSource)?.ResolveRuntimeAction(action) ?? action,
           request.AnchorOverride, request.BackInputAllowed, inputOwnership, focusInstaller,
           resolveRole: effectiveInput != null ? ResolveContextRole : null);
+        if (foregroundOffset > 0)
+          presentationContext.Foreground = CreateForeground(sessionRoot, request.Canvas, foregroundOffset);
         presentationContext.ConfigureConfirmation(confirmation, () => currentGeneration == generation && holdActive,
           ResolveHeldPrompt);
         Session = new MenuSession();
@@ -161,6 +166,32 @@ namespace MToolKit.ContextMenus.Hosting
         throw;
       }
       finally { retainedRouter?.Dispose(); }
+    }
+
+    private static RectTransform CreateSessionViewport(string name, Transform parent)
+    {
+      var rect = (RectTransform)new GameObject(name, typeof(RectTransform)).transform;
+      rect.SetParent(parent, false);
+      rect.anchorMin = Vector2.zero; rect.anchorMax = Vector2.one;
+      rect.offsetMin = Vector2.zero; rect.offsetMax = Vector2.zero;
+      return rect;
+    }
+
+    private static RectTransform CreateForeground(RectTransform parent, Canvas rootCanvas, int sortingOffset)
+    {
+      var foreground = CreateSessionViewport("Context Menu Foreground", parent);
+      var canvas = foreground.gameObject.AddComponent<Canvas>();
+      canvas.overrideSorting = true;
+      canvas.sortingLayerID = rootCanvas.sortingLayerID;
+      canvas.sortingOrder = (int)Math.Min(short.MaxValue, (long)rootCanvas.sortingOrder + sortingOffset);
+      var raycaster = foreground.gameObject.AddComponent<GraphicRaycaster>();
+      if (rootCanvas.TryGetComponent<GraphicRaycaster>(out var rootRaycaster))
+      {
+        raycaster.ignoreReversedGraphics = rootRaycaster.ignoreReversedGraphics;
+        raycaster.blockingObjects = rootRaycaster.blockingObjects;
+        raycaster.blockingMask = rootRaycaster.blockingMask;
+      }
+      return foreground;
     }
 
     private static void Validate(MenuProfile profile, bool inheritedContext = false)
@@ -234,7 +265,10 @@ namespace MToolKit.ContextMenus.Hosting
         var bindingSession = Session;
         var bindingRequest = request;
         if (disposed || openGeneration != generation || !IsOpen || bindingRequest == null) return;
-        nextInstance = Object.Instantiate(prefab, contextRoot != null ? contextRoot.transform : bindingRequest.Canvas.transform, false);
+        Transform mount = presentationContext.Foreground;
+        if (mount == null)
+          mount = contextRoot != null ? contextRoot.transform : bindingRequest.Canvas.transform;
+        nextInstance = Object.Instantiate(prefab, mount, false);
         // Active prefab Awake/OnEnable callbacks can replace or close this request during Instantiate.
         // Retire that clone before it can bind the replacement's session or mutate its active profile.
         if (disposed || openGeneration != generation || swap != presentationGeneration
