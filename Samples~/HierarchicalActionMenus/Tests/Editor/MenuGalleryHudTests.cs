@@ -17,12 +17,11 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
 {
   public sealed class MenuGalleryHudTests
   {
-    private static readonly string[] Labels = { "Open", "Hold", "Confirm", "Back", "Ring", "Variant", "Theme", "Next style" };
-    private static readonly string[] Paths = { "Shared/OpenContext", "Shared/HoldWheel", "Menu/Submit", "Menu/Back",
-      "Menu/SwitchRing", "Menu/Secondary", "Shared/Theme", "Shared/NextStyle" };
+    private static readonly string[] Labels = { "Open", "Hold", "Confirm", "Back" };
+    private static readonly string[] Paths = { "Shared/OpenContext", "Shared/HoldWheel", "Menu/Submit", "Menu/Back" };
 
     [Test]
-    public void Supplied_gallery_has_top_right_status_and_eight_bottom_right_label_glyph_rows_for_all_styles()
+    public void Supplied_gallery_separates_left_demo_buttons_from_right_menu_hints()
     {
       string path = SuppliedScene();
       var scene = EditorSceneManager.OpenPreviewScene(path);
@@ -45,6 +44,15 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
         Assert.That(hud.GetComponent<VerticalLayoutGroup>(), Is.Not.Null, "Use native vertical row layout.");
         Assert.That(hud.Rows.Select(row => row.Label), Is.EqualTo(Labels));
         Assert.That(hud.Rows.Select(row => row.ActionPath), Is.EqualTo(Paths));
+        var buttons = controller.GetComponentsInChildren<Button>(true);
+        var theme = buttons.Single(button => button.onClick.GetPersistentEventCount() > 0 && button.onClick.GetPersistentMethodName(0) == "ToggleTheme");
+        var nextStyle = buttons.Single(button => button.onClick.GetPersistentEventCount() > 0 && button.onClick.GetPersistentMethodName(0) == "NextStyle");
+        var themeRect = (RectTransform)theme.transform;
+        var nextStyleRect = (RectTransform)nextStyle.transform;
+        Assert.That(themeRect.anchorMin, Is.EqualTo(Vector2.up));
+        Assert.That(nextStyleRect.anchorMin, Is.EqualTo(Vector2.up));
+        Assert.That(nextStyleRect.anchoredPosition.x, Is.EqualTo(themeRect.anchoredPosition.x));
+        Assert.That(nextStyleRect.anchoredPosition.y, Is.LessThan(themeRect.anchoredPosition.y));
         foreach (var row in hud.Rows)
         {
           Assert.That(row.LabelTarget, Is.Not.Null, row.Label);
@@ -83,7 +91,7 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
         hud.Rows = CreateRows(root.transform);
         AddActions(actions);
         hud.Bind(prompts, actions, () => { });
-        Assert.That(prompts.ActiveBindings, Is.EqualTo(8), "Each real glyph target owns a prompt binding.");
+        Assert.That(prompts.ActiveBindings, Is.EqualTo(Paths.Length), "Each real glyph target owns a prompt binding.");
         Assert.That(prompts.ResolvedActions, Is.EquivalentTo(Paths.Select(path => actions.FindAction(path, true))),
           "Resolve the actual execution asset's actions; do not fall back to authored or unrelated global action instances.");
         Assert.That(prompts.Styles.All(style => style == InputPromptStyle.Glyph), Is.True);
@@ -117,7 +125,7 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
         Action back = () => backs++;
         hud.Bind(prompts, actions, back);
         hud.Bind(prompts, actions, back);
-        Assert.That(prompts.ActiveBindings, Is.EqualTo(8), "Replacing a binding must retire the old eight observers.");
+        Assert.That(prompts.ActiveBindings, Is.EqualTo(Paths.Length), "Replacing a binding must retire its old observers.");
         hud.Rows.Single(row => row.ActionPath == "Menu/Back").Button.onClick.Invoke();
         Assert.That(backs, Is.EqualTo(1), "One pointer confirmation must call the existing semantic Back operation once.");
         hud.Unbind();
@@ -139,12 +147,10 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
         var hud = root.GetComponent<MenuGalleryCommandHud>();
         hud.Rows = CreateRows(root.transform);
         var confirm = hud.Rows.Single(row => row.ActionPath == "Menu/Submit").LabelTarget.transform.parent.gameObject;
-        var variant = hud.Rows.Single(row => row.ActionPath == "Menu/Secondary").LabelTarget.transform.parent.gameObject;
         var back = hud.Rows.Single(row => row.ActionPath == "Menu/Back").Button.gameObject;
 
         hud.SetRadialPromptLayout(true, 44);
         Assert.That(confirm.activeSelf, Is.False);
-        Assert.That(variant.activeSelf, Is.False);
         Assert.That(back.activeSelf, Is.True, "The global Back row must remain reachable.");
         Assert.That(frame.anchoredPosition, Is.EqualTo(new Vector2(-24, 68)));
         hud.SetRadialPromptLayout(true, 24);
@@ -152,7 +158,6 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
 
         hud.Unbind();
         Assert.That(confirm.activeSelf, Is.True);
-        Assert.That(variant.activeSelf, Is.True);
         Assert.That(frame.anchoredPosition, Is.EqualTo(new Vector2(-24, 24)));
       }
       finally { Object.DestroyImmediate(root); }

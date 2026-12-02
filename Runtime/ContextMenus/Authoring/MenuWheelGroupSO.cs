@@ -18,6 +18,8 @@ namespace MToolKit.ContextMenus.Authoring
 
     [Tooltip("The stable ID of the first active wheel. Leave blank to use the first entry.")]
     public string InitialWheelId;
+    [Tooltip("Cycle through the wheels with one forward control.")]
+    public bool ForwardOnly;
     public Entry[] Wheels = Array.Empty<Entry>();
 
     public MenuWheelGroup Create(MenuContext context)
@@ -32,7 +34,7 @@ namespace MToolKit.ContextMenus.Authoring
         wheels[i] = new MenuWheelSet(entry.Id, new MenuLabel(entry.Label, entry.LabelKey, entry.TableName),
           entry.ActionSet.Create(context));
       }
-      return new MenuWheelGroup(wheels, string.IsNullOrWhiteSpace(InitialWheelId) ? null : InitialWheelId);
+      return new MenuWheelGroup(wheels, string.IsNullOrWhiteSpace(InitialWheelId) ? null : InitialWheelId, ForwardOnly);
     }
   }
 }

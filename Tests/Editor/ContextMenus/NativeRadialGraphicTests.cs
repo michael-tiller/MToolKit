@@ -120,7 +120,46 @@ namespace MToolKit.Tests.Editor.ContextMenus
           keyline |= radius < geometry.OuterRadius - 4 - .01f && radius >= geometry.OuterRadius - 8;
           touchesBand |= Mathf.Abs(radius - (geometry.OuterRadius - 4)) < .01f;
         }
-        Assert.That(keyline && touchesBand, Is.True, "The Label-role contrast keyline belongs immediately inside the blue band when the selected fill is also blue.");
+        Assert.That(keyline && touchesBand, Is.True, "The contrast line sits immediately inside the blue band when the selected fill is also blue.");
+      }
+      finally { Object.DestroyImmediate(mesh); Object.DestroyImmediate(owner); }
+    }
+
+    [TestCase(1)]
+    [TestCase(-1)]
+    public void Side_borders_keep_the_same_thickness_at_both_radii(int direction)
+    {
+      var owner = new GameObject("Sector side borders", typeof(RectTransform), typeof(NativeRadialGraphic));
+      var mesh = new Mesh();
+      try
+      {
+        const float thickness = 3;
+        var geometry = new RadialRingGeometry(0, 1, 60, 130, 33, direction * 85, 4).Segments[0];
+        var graphic = owner.GetComponent<NativeRadialGraphic>();
+        graphic.SetGeometry(geometry);
+        graphic.BorderWidth = thickness;
+        graphic.BorderColor = Color.green;
+        Populate(graphic, mesh);
+        var positions = mesh.vertices;
+        var colors = mesh.colors32;
+        void AssertInsetVertex(float angle, int inward, float radius)
+        {
+          float radians = angle * Mathf.Deg2Rad;
+          var edge = new Vector2(Mathf.Cos(radians), Mathf.Sin(radians));
+          var normal = new Vector2(-edge.y, edge.x) * inward;
+          for (int i = 0; i < positions.Length; i++)
+          {
+            Vector2 position = positions[i];
+            if (colors[i].Equals((Color32)Color.green) && Mathf.Abs(position.magnitude - radius) < .01f
+                && Vector2.Dot(position, edge) > 0 && Mathf.Abs(Vector2.Dot(position, normal) - thickness) < .01f)
+              return;
+          }
+          Assert.Fail($"Expected a {thickness}-unit inset at angle {angle} and radius {radius}.");
+        }
+        AssertInsetVertex(geometry.StartAngle, direction, geometry.InnerRadius);
+        AssertInsetVertex(geometry.StartAngle, direction, geometry.OuterRadius);
+        AssertInsetVertex(geometry.StartAngle + geometry.SweepAngle, -direction, geometry.InnerRadius);
+        AssertInsetVertex(geometry.StartAngle + geometry.SweepAngle, -direction, geometry.OuterRadius);
       }
       finally { Object.DestroyImmediate(mesh); Object.DestroyImmediate(owner); }
     }

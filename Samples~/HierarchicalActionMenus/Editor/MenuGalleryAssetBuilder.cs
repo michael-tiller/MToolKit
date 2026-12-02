@@ -160,12 +160,15 @@ namespace MToolKit.ContextMenus.Samples.Editor
       fallback.name = "ListFallback";
       var wheel = Profile(outputRoot, "WheelContextMenu", radialPresenter, iconOnly, center, theme.Skin, bindings);
       wheel.SecondaryPrefab = secondary; wheel.AngularGap = 5; wheel.InnerRadius = 200;
+      wheel.RingWidth = 144;
+      wheel.PreferSingleArtwork = true;
       var interactions = Profile(outputRoot, "PieContextMenu", radialPresenter, pieItem, null, theme.Skin, bindings);
       interactions.DrawSegments = false; interactions.ShowCenter = false; interactions.WidgetSize = new Vector2(300, 64);
       interactions.InnerRadius = 250; interactions.RingWidth = 40;
       var concentric = Profile(outputRoot, "NestedWheelContextMenu", radialPresenter, iconOnly, center, theme.Skin, bindings);
       concentric.Navigation = MenuNavigationPolicy.Concentric; concentric.RingWidth = 60; concentric.RingGap = 10;
-      concentric.ChildRingWidth = 55; concentric.ChildArcDegrees = 120; concentric.SecondaryPrefab = secondary; concentric.InnerRadius = 200;
+      concentric.ChildRingWidth = 144; concentric.ChildArcDegrees = 120; concentric.SecondaryPrefab = secondary; concentric.InnerRadius = 200;
+      concentric.PreferSingleArtwork = true;
       var custom = Profile(outputRoot, "ReplacementCards", customPresenter, pieItem, null, theme.LocalSkin, bindings);
       custom.Navigation = MenuNavigationPolicy.Replacement; custom.ListWidth = 380; custom.RowHeight = 80;
       custom.MaximumVisibleItems = 8; custom.ShowCenter = false;
@@ -178,8 +181,8 @@ namespace MToolKit.ContextMenus.Samples.Editor
       foreach (var profile in new[] { wheel, concentric })
       {
         profile.UseRadialPromptLayout = true;
-        profile.RadialLeftAuxiliaryIndex = 2;
-        profile.RadialRightAuxiliaryIndex = 0;
+        profile.RadialLeftAuxiliaryIndex = 0;
+        profile.RadialRightAuxiliaryIndex = 1;
       }
       EditorUtility.SetDirty(heldGamepad);
       list.ContextInputProfile = inputProfiles.Menu;
@@ -193,7 +196,7 @@ namespace MToolKit.ContextMenus.Samples.Editor
         EditorUtility.SetDirty(profile);
         if (!profile.Validate(out string diagnostic)) throw new InvalidOperationException(profile.name + ": " + diagnostic);
       }
-      var (actions, workshopActions, equipmentActions) = CreateActions(outputRoot, icons, artwork, refs, custom);
+      var (actions, workshopActions, equipmentActions) = CreateActions(outputRoot, icons, artwork, refs);
       var config = Asset<MenuHostConfig>(outputRoot + "/Profiles/GalleryHost.asset");
       config.DefaultProfile = concentric;
       config.ForegroundSortingOffset = HudSortingOrder + 100;
@@ -239,7 +242,7 @@ namespace MToolKit.ContextMenus.Samples.Editor
         foreach (string required in new[] { "UI/Point", "UI/Click", "UI/Navigate", "UI/AnyKey", "Shared/Pause",
           "Shared/OpenContext", "Shared/HoldWheel", "Shared/Theme", "Shared/ScaleUp", "Shared/ScaleDown", "Shared/NextStyle",
           "Player/Fire", "Player/Move", "Menu/Navigate", "Menu/RadialNavigate", "Menu/WheelNavigate", "Menu/Submit", "Menu/Back",
-          "Menu/Secondary", "Menu/PreviousVariant", "Menu/PreviousWheel", "Menu/NextWheel" })
+          "Menu/Secondary", "Menu/PreviousVariant", "Menu/PreviousWeapon", "Menu/NextWeapon", "Menu/NextWheel" })
           if (existing.FindAction(required) == null)
             throw new InvalidOperationException("Existing gallery input asset is missing " + required + ". Choose another output folder to create a fresh sample.");
         return existing;
@@ -255,8 +258,11 @@ namespace MToolKit.ContextMenus.Samples.Editor
         movement.AddBinding("<Gamepad>/leftStick");
         Button(player, "Fire", "<Keyboard>/enter", "<Gamepad>/buttonSouth");
         var ui = asset.AddActionMap("UI");
-        ui.AddAction("Point", InputActionType.PassThrough, "<Pointer>/position", expectedControlLayout: "Vector2");
-        ui.AddAction("Click", InputActionType.PassThrough, "<Mouse>/leftButton", expectedControlLayout: "Button");
+        var point = ui.AddAction("Point", InputActionType.PassThrough, "<Mouse>/position", expectedControlLayout: "Vector2");
+        point.AddBinding("<Pen>/position");
+        point.AddBinding("<Touchscreen>/touch*/position");
+        var click = ui.AddAction("Click", InputActionType.PassThrough, "<Mouse>/leftButton", expectedControlLayout: "Button");
+        click.AddBinding("<Touchscreen>/touch*/press");
         ui.AddAction("RightClick", InputActionType.PassThrough, "<Mouse>/rightButton", expectedControlLayout: "Button");
         ui.AddAction("Scroll", InputActionType.PassThrough, "<Mouse>/scroll", expectedControlLayout: "Vector2");
         var uiNavigate = ui.AddAction("Navigate", InputActionType.Value, expectedControlLayout: "Vector2");
@@ -278,17 +284,16 @@ namespace MToolKit.ContextMenus.Samples.Editor
           true, rightStick: true);
         Directions(menu.AddAction("WheelNavigate", InputActionType.Value, expectedControlLayout: "Vector2"),
           true, rightStick: true, reserveHorizontalDpad: true);
-        Button(menu, "Submit", "<Keyboard>/enter", "<Gamepad>/buttonSouth");
+        Button(menu, "Submit", "<Keyboard>/enter", "<Gamepad>/rightShoulder");
         Button(menu, "Back", "<Keyboard>/escape", "<Gamepad>/buttonEast");
         Button(menu, "Cancel", "<Keyboard>/backspace", "<Gamepad>/start");
         Button(menu, "PageForward", "<Keyboard>/pageDown", "<Gamepad>/rightTrigger");
         Button(menu, "PageBackward", "<Keyboard>/pageUp", "<Gamepad>/leftTrigger");
-        Button(menu, "SwitchRing", "<Keyboard>/r", "<Gamepad>/rightShoulder");
-        Button(menu, "Secondary", "<Keyboard>/q", "<Gamepad>/buttonWest");
-        Button(menu, "Inspect", "<Keyboard>/e", "<Gamepad>/buttonNorth");
-        Button(menu, "PreviousVariant", "<Keyboard>/x", "<Gamepad>/leftStickPress");
-        Button(menu, "PreviousWheel", "<Keyboard>/z", "<Gamepad>/dpad/left");
-        Button(menu, "NextWheel", "<Keyboard>/c", "<Gamepad>/dpad/right");
+        Button(menu, "Secondary", "<Keyboard>/x", "<Gamepad>/buttonWest");
+        Button(menu, "PreviousVariant", "<Keyboard>/z", "<Gamepad>/leftStickPress");
+        Button(menu, "PreviousWeapon", "<Keyboard>/q");
+        Button(menu, "NextWeapon", "<Keyboard>/e");
+        Button(menu, "NextWheel", "<Keyboard>/r", "<Gamepad>/dpad/right");
         File.WriteAllText(path, asset.ToJson());
         AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
         return AssetDatabase.LoadAssetAtPath<InputActionAsset>(path)
@@ -332,8 +337,9 @@ namespace MToolKit.ContextMenus.Samples.Editor
       var bindings = new MenuInputBindings();
       bindings.Configure(navigate: refs["Menu/Navigate"], point: refs["UI/Point"], click: refs["UI/Click"],
         submit: refs["Menu/Submit"], back: refs["Menu/Back"], cancel: refs["Menu/Cancel"],
-        pageForward: refs["Menu/PageForward"], pageBackward: refs["Menu/PageBackward"], switchRing: refs["Menu/SwitchRing"],
-        hold: refs["Shared/HoldWheel"], secondary: new[] { refs["Menu/Secondary"], refs["Menu/Inspect"], refs["Menu/PreviousVariant"] },
+        pageForward: refs["Menu/PageForward"], pageBackward: refs["Menu/PageBackward"],
+        hold: refs["Shared/HoldWheel"], secondary: new[] { refs["Menu/PreviousWeapon"], refs["Menu/NextWeapon"],
+          refs["Menu/PreviousVariant"], refs["Menu/Secondary"] },
         useNativeUguiNavigation: false, routePointerClick: true);
       return bindings;
     }
@@ -382,10 +388,10 @@ namespace MToolKit.ContextMenus.Samples.Editor
         (InputStandardRoles.DismissAll, "Menu/Cancel", press),
         (InputStandardRoles.Next, "Menu/PageForward", press),
         (InputStandardRoles.Previous, "Menu/PageBackward", press),
-        (InputStandardRoles.CategoryNext, "Menu/SwitchRing", press),
-        (InputStandardRoles.Auxiliary, "Menu/Secondary", press),
-        (InputStandardRoles.Additional, "Menu/Inspect", press),
-        (InputStandardRoles.FurtherAuxiliary1, "Menu/PreviousVariant", press)
+        (InputStandardRoles.Auxiliary, "Menu/PreviousWeapon", press),
+        (InputStandardRoles.Additional, "Menu/NextWeapon", press),
+        (InputStandardRoles.FurtherAuxiliary1, "Menu/PreviousVariant", press),
+        (InputStandardRoles.FurtherAuxiliary2, "Menu/Secondary", press)
       };
       var menu = Create("MenuContext", common);
       var radialEntries = new List<(InputRoleId, string, InputActivationDefinition)>(common);
@@ -393,7 +399,6 @@ namespace MToolKit.ContextMenus.Samples.Editor
       var radial = Create("RadialContext", radialEntries, "MenuContext");
       var wheelEntries = new List<(InputRoleId, string, InputActivationDefinition)>(common)
       {
-        (MenuInputRoles.PreviousWheel, "Menu/PreviousWheel", press),
         (MenuInputRoles.NextWheel, "Menu/NextWheel", press)
       };
       wheelEntries[0] = (InputStandardRoles.Navigate, "Menu/WheelNavigate", repeat);
@@ -412,7 +417,7 @@ namespace MToolKit.ContextMenus.Samples.Editor
 
     private static (MenuActionSetSO Actions, MenuActionSetSO Workshop, MenuActionSetSO Equipment) CreateActions(
       string root, Sprite[] icons, Sprite artwork,
-      IReadOnlyDictionary<string, InputActionReference> refs, MenuProfile replacement)
+      IReadOnlyDictionary<string, InputActionReference> refs)
     {
       T Definition<T>(string id, string label, int icon = 0) where T : MenuActionDefinitionSO
       {
@@ -432,23 +437,32 @@ namespace MToolKit.ContextMenus.Samples.Editor
         var submenu = Definition<MenuSubmenuDefinitionSO>(id, label, 1);
         submenu.Children = children; submenu.Provider = null; submenu.Primary = null; submenu.ProfileOverride = null; return submenu;
       }
-      var variant = Definition<GalleryVariantDefinitionSO>("cycle-variant", "Variant", 2);
+      var variant = Definition<GalleryVariantDefinitionSO>("cycle-variant", "Next ammunition", 2);
       variant.Icon = null; variant.Image = artwork;
-      variant.Description = "Cycle variant: the same action in every presentation.";
+      variant.Description = "Choose the next ammunition type.";
       variant.BindingHint = refs["Menu/Secondary"];
-      var previousVariant = Definition<GalleryVariantDefinitionSO>("previous-variant", "Previous variant", 2);
+      var previousVariant = Definition<GalleryVariantDefinitionSO>("previous-variant", "Previous ammunition", 2);
       previousVariant.Icon = null; previousVariant.Image = artwork;
-      previousVariant.Description = "Select the previous variant for this item.";
+      previousVariant.Description = "Choose the previous ammunition type.";
       previousVariant.Backwards = true;
       previousVariant.BindingHint = refs["Menu/PreviousVariant"];
-      var inspect = Command("inspect", "Inspect", outcome: MenuActionOutcome.Refresh);
-      inspect.Description = "Inspect selected item: the same action in every presentation.";
-      inspect.BindingHint = refs["Menu/Inspect"];
       var revolver = Command("equip-revolver", "Revolver", "Equipment: sidearm");
       revolver.Image = artwork;
-      revolver.SecondaryActions = new MenuActionDefinitionSO[] { variant, inspect, previousVariant };
-      revolver.Description = "Equip this item. Cycle its variant independently without closing the menu.";
-      var bow = Command("equip-bow", "Bow", "Equipment: ranged"); bow.SecondaryActions = revolver.SecondaryActions;
+      revolver.Description = "Equip the selected sidearm.";
+      var bow = Command("equip-bow", "Bow", "Equipment: ranged");
+      foreach (var weapon in new[] { revolver, bow })
+      {
+        weapon.SecondaryActions = new MenuActionDefinitionSO[] { previousVariant, variant };
+        weapon.AmmunitionIcons = icons;
+        weapon.PreviousWeaponBinding = refs["Menu/PreviousWeapon"];
+        weapon.NextWeaponBinding = refs["Menu/NextWeapon"];
+      }
+      revolver.WeaponTypes = new[] { "Service Revolver", "Military Pistol" };
+      revolver.WeaponImages = new[] { artwork, icons[1] };
+      bow.WeaponTypes = new[] { "Short Bow", "Crossbow" };
+      bow.Icon = null;
+      bow.Image = icons[0];
+      bow.WeaponImages = new[] { icons[0], icons[2] };
       var equipment = Submenu("equipment", "Equipment", revolver, bow, Command("equip-tools", "Tools"));
       var reinforced = Command("reinforced-door", "Reinforced door", "Cost: 4 metal + 2 timber");
       var metal = Submenu("metal-doors", "Metal doors", reinforced, Command("sliding-door", "Sliding door", "Cost: 6 metal"));
@@ -458,9 +472,8 @@ namespace MToolKit.ContextMenus.Samples.Editor
       build.Image = artwork;
       var social = Submenu("interactions", "Interactions", Command("greet", "Greet"), Command("chat", "Chat"),
         Submenu("conversation", "Conversation", Command("ask", "Ask a question"), Command("share", "Share an idea")));
-      social.ProfileOverride = replacement;
       social.Icon = null; social.Image = artwork;
-      social.Description = "Opening this branch replaces the complete radial presenter with a custom card presenter.";
+      social.Description = "Choose a social interaction.";
       var toggle = Definition<GalleryToggleDefinitionSO>("snap", "Snap to grid", 2);
       var careful = Definition<GalleryChoiceDefinitionSO>("careful", "Careful mode", 2); careful.Group = "mode"; careful.Value = "careful";
       var quick = Definition<GalleryChoiceDefinitionSO>("quick", "Quick mode", 2); quick.Group = "mode"; quick.Value = "quick";
@@ -496,17 +509,21 @@ namespace MToolKit.ContextMenus.Samples.Editor
       string themeRoot = root + "/Theme";
       var label = Asset<Typeset>(themeRoot + "/Label.asset");
       var description = Asset<Typeset>(themeRoot + "/Description.asset");
-      foreach (var typeset in new[] { label, description })
+      var bindingHint = Asset<Typeset>(themeRoot + "/BindingHint.asset");
+      void ConfigureTypeset(Typeset typeset, string id, float size, float minimum, float accessibleMinimum)
       {
-        Set(typeset, "semId", p => p.stringValue = typeset == label ? "menu.label" : "menu.description");
+        Set(typeset, "semId", p => p.stringValue = id);
         Set(typeset, Backing("Font"), p => p.objectReferenceValue = font);
-        Set(typeset, Backing("FontSize"), p => p.floatValue = typeset == label ? 18 : 16);
-        Set(typeset, Backing("FontSizeMin"), p => p.floatValue = 16);
-        Set(typeset, Backing("AccessibleFontSizeMin"), p => p.floatValue = 16);
+        Set(typeset, Backing("FontSize"), p => p.floatValue = size);
+        Set(typeset, Backing("FontSizeMin"), p => p.floatValue = minimum);
+        Set(typeset, Backing("AccessibleFontSizeMin"), p => p.floatValue = accessibleMinimum);
         Set(typeset, Backing("AutoSizeFont"), p => p.boolValue = true);
       }
+      ConfigureTypeset(label, "menu.label", 18, 16, 16);
+      ConfigureTypeset(description, "menu.description", 16, 16, 16);
+      ConfigureTypeset(bindingHint, "menu.bindingHint", 24, 20, 35);
       var typography = Asset<TypesetStyleRegistry>(themeRoot + "/Typesets.asset");
-      SetArray(typography, Backing("Typesets"), new Object[] { label, description });
+      SetArray(typography, Backing("Typesets"), new Object[] { label, description, bindingHint });
       var spacing = Asset<Spacing>(themeRoot + "/Spacing.asset");
       Set(spacing, "semId", p => p.stringValue = "menu.spacing");
       Set(spacing, Backing("Gap"), p => p.floatValue = 6);
@@ -515,6 +532,7 @@ namespace MToolKit.ContextMenus.Samples.Editor
       var skin = Asset<MenuSkin>(themeRoot + "/SemanticSkin.asset");
       skin.Colors = Array.Empty<MenuSkinColor>(); skin.OverrideTheme = false;
       skin.LabelTypeset = label; skin.DescriptionTypeset = description; skin.Spacing = spacing;
+      skin.BindingHintTypeset = bindingHint;
       ThemeAsset MakeTheme(string name, bool light)
       {
         var swatches = new List<Object>();
@@ -551,6 +569,7 @@ namespace MToolKit.ContextMenus.Samples.Editor
       var localSkin = Asset<MenuSkin>(themeRoot + "/LocalOverrideSkin.asset");
       localSkin.Colors = Array.Empty<MenuSkinColor>(); localSkin.LabelTypeset = label; localSkin.DescriptionTypeset = description;
       localSkin.Spacing = spacing; localSkin.OverrideTheme = false;
+      localSkin.BindingHintTypeset = bindingHint;
       foreach (var entry in skin.Colors) localSkin.SetSwatch(entry.Role, entry.Swatch);
       localSkin.SetColor(MenuVisualRole.Selected, new Color(.7f, .35f, .75f));
       EditorUtility.SetDirty(skin); EditorUtility.SetDirty(localSkin);
@@ -652,7 +671,7 @@ namespace MToolKit.ContextMenus.Samples.Editor
         preset.SetOverrideTheme(true); preset.SetStart(labelTypeset);
       }
       else { Object.DestroyImmediate(widget.Label.gameObject); widget.Label = null; }
-      if (radial)
+      if (radial && withLabel)
       {
         // Artwork and the optional label stack; the compact icon overlays the artwork
         // as an independent sibling, so hiding either sprite cannot hide the other.
@@ -674,6 +693,12 @@ namespace MToolKit.ContextMenus.Samples.Editor
           widget.Icon.transform.SetAsLastSibling();
         }
         if (widget.Label != null) widget.Label.rectTransform.sizeDelta = new Vector2(96, 20);
+      }
+      else if (radial)
+      {
+        content.GetComponent<HorizontalLayoutGroup>().childAlignment = TextAnchor.MiddleCenter;
+        widget.CollapseIconWhenEmpty = true;
+        widget.BindingHint.GetComponent<LayoutElement>().ignoreLayout = true;
       }
       // Wheel selection is indicated by the native sector's outer edge.
       // Keep row/Pie/secondary markers; only generated radial widgets omit it.
@@ -713,17 +738,18 @@ namespace MToolKit.ContextMenus.Samples.Editor
       var widget = (MenuCenterWidget)created.DefaultWidget;
       var content = (RectTransform)root.Find("Main content");
       content.anchorMin = content.anchorMax = content.pivot = new Vector2(.5f, .5f);
-      content.anchoredPosition = new Vector2(0, 42); content.sizeDelta = new Vector2(200, 192);
+      content.anchoredPosition = new Vector2(0, 3); content.sizeDelta = new Vector2(200, 270);
       var mainLayout = content.GetComponent<VerticalLayoutGroup>();
       mainLayout.padding = new RectOffset(); mainLayout.spacing = 2;
       var cost = MenuWidgetFactory.Text("Cost", content, 16); widget.Cost = cost;
       var variant = MenuWidgetFactory.Text("Variant", content, 16); widget.Variant = variant;
+      widget.OptionListContainer = variant.rectTransform;
       cost.transform.SetSiblingIndex(3); variant.transform.SetSiblingIndex(4);
       foreach (var text in new[] { widget.Label, widget.Description, widget.DisabledReason, cost, variant, widget.BindingHint })
       {
         text.font = font;
         var element = text.GetComponent<LayoutElement>() ?? text.gameObject.AddComponent<LayoutElement>();
-        element.minHeight = 0; element.preferredHeight = text == widget.Description ? 72 : -1; element.flexibleHeight = 0;
+        element.minHeight = 0; element.preferredHeight = text == widget.Description ? 48 : -1; element.flexibleHeight = 0;
         var preset = text.GetComponent<TypesetPreset>(); preset.ConfigureTarget(text);
         preset.SetOverrideTheme(true); preset.SetStart(text == widget.Label ? labelTypeset : descriptionTypeset);
       }
@@ -810,8 +836,10 @@ namespace MToolKit.ContextMenus.Samples.Editor
           UnityEventTools.AddStringPersistentListener(button.onClick, controller.OpenStyle, styles[i]);
         }
         var callbacks = new UnityAction[] { controller.ToggleCommands, controller.ToggleSecondary, controller.InvalidateTarget,
-          controller.RestoreTarget, controller.ToggleTheme, controller.DecreaseScale, controller.IncreaseScale, controller.OpenAtEdge };
-        string[] names = { "Toggle commands", "Toggle secondary", "Invalidate target", "Restore target", "Theme", "UI scale -", "UI scale +", "Open at edge" };
+          controller.RestoreTarget, controller.ToggleTheme, controller.NextStyle, controller.DecreaseScale,
+          controller.IncreaseScale, controller.OpenAtEdge };
+        string[] names = { "Toggle commands", "Toggle secondary", "Invalidate target", "Restore target", "Theme",
+          "Next style", "UI scale -", "UI scale +", "Open at edge" };
         for (int i = 0; i < callbacks.Length; i++)
         {
           var button = Control(controls, font, names[i], new Vector2(120, -180 - i * 48), new Vector2(200, 40));
@@ -852,7 +880,7 @@ namespace MToolKit.ContextMenus.Samples.Editor
       var frame = Rect("Command hints", controls);
       frame.anchorMin = frame.anchorMax = frame.pivot = Vector2.right;
       frame.anchoredPosition = new Vector2(-24, 24);
-      frame.sizeDelta = new Vector2(360, 348);
+      frame.sizeDelta = new Vector2(360, 172);
       var stack = frame.gameObject.AddComponent<VerticalLayoutGroup>();
       stack.spacing = 4; stack.childAlignment = TextAnchor.LowerRight;
       stack.childControlWidth = stack.childControlHeight = true;
@@ -861,9 +889,8 @@ namespace MToolKit.ContextMenus.Samples.Editor
       fit.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
       fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
       var hud = frame.gameObject.AddComponent<MenuGalleryCommandHud>();
-      string[] labels = { "Open", "Hold", "Confirm", "Back", "Ring", "Variant", "Theme", "Next style" };
-      string[] paths = { "Shared/OpenContext", "Shared/HoldWheel", "Menu/Submit", "Menu/Back",
-        "Menu/SwitchRing", "Menu/Secondary", "Shared/Theme", "Shared/NextStyle" };
+      string[] labels = { "Open", "Hold", "Confirm", "Back" };
+      string[] paths = { "Shared/OpenContext", "Shared/HoldWheel", "Menu/Submit", "Menu/Back" };
       var rows = new MenuGalleryHudRow[labels.Length];
       for (int i = 0; i < rows.Length; i++)
       {

@@ -139,11 +139,13 @@ namespace MToolKit.ContextMenus.Presentation
           Profile.ChildRingWidth >= Profile.MinimumTargetSize)
         navigationExtent = Mathf.Max(extent,
           extent + outerRadius + Profile.RingGap + Profile.ChildRingWidth - maximumRadius);
-      SetRadialNavigation(navigationExtent, navigationGap, pageIndex, pageCount);
+      var wheelNames = UsesRadialPromptLayout
+        ? (wheelStrip ??= new RadialWheelStrip(Root)).Bind(Session, Context, theme, navigationExtent, navigationGap)
+        : null;
+      SetRadialNavigation(navigationExtent, navigationGap, pageIndex, pageCount, wheelNames);
       if (UsesRadialPromptLayout)
       {
         if (wheelTitle != null) wheelTitle.gameObject.SetActive(false);
-        (wheelStrip ??= new RadialWheelStrip(Root)).Bind(Session, Context, theme, navigationExtent, navigationGap);
         BindRadialPrompts(theme);
       }
       else
@@ -163,8 +165,6 @@ namespace MToolKit.ContextMenus.Presentation
     {
       var selected = hasTarget ? Session.Selected : null;
       var viewport = Context.Foreground != null ? Context.Foreground : (RectTransform)Context.Canvas.transform;
-      (actionPrompts ??= new RadialActionPrompts(Root, viewport)).Bind(selected,
-        FindSelectedSector(selected), Profile, theme, AuxiliaryStateFor);
       var availability = selected?.Evaluate(Session.Context);
       bool showConfirmation = selected != null && selected.Behavior.IsInteractive &&
         availability.HasValue && availability.Value.Visible && availability.Value.Enabled;
@@ -175,6 +175,9 @@ namespace MToolKit.ContextMenus.Presentation
       if (showRelease) confirmationPrompt = Context.ResolveHeldConfirmation;
       else if (showConfirmation && !releaseMode) confirmationPrompt = () => ResolveExplicitConfirmation(selected);
       BindCenter(true, includeSecondary: false, showConfirmation: false, resolveConfirmation: confirmationPrompt);
+      var optionList = BindCenterOptions(selected);
+      (actionPrompts ??= new RadialActionPrompts(Root, viewport)).Bind(selected,
+        FindSelectedSector(selected), Profile, theme, AuxiliaryStateFor, optionList);
     }
 
     private string ResolveExplicitConfirmation(MenuAction selected)
@@ -331,10 +334,7 @@ namespace MToolKit.ContextMenus.Presentation
         var state = MenuThemeContext.SelectState(availability, selected, IsPointerHovered(action));
         graphic.color = ColorFor(!availability.Enabled ? MenuVisualRole.Disabled : IsPointerHovered(action)
           ? MenuVisualRole.Hovered : selected ? MenuVisualRole.Selected : MenuVisualRole.Normal, state);
-        graphic.BorderColor = ColorFor(selected ? MenuVisualRole.Label : MenuVisualRole.OuterBorder, state);
-        graphic.BorderWidth = selected ? 3 : 1;
-        graphic.OuterHighlightWidth = Profile.DrawSegments && selected ? 4 : 0;
-        graphic.OuterHighlightColor = ColorFor(MenuVisualRole.Selected, state);
+        graphic.BorderColor = ColorFor(MenuVisualRole.OuterBorder, state);
         var item = Item(index);
         MenuWidgetFactory.Place(item.Rect, geometry.ContentAnchor, Profile.WidgetSize);
         var filter = item.GameObject.GetComponent<MenuSectorHitFilter>();
@@ -350,7 +350,7 @@ namespace MToolKit.ContextMenus.Presentation
           SemanticPointerRouting || !action.Behavior.IsInteractive ? null : () => ActivateRingActionAsync(action, selectedRing).Forget(),
           () => SelectRingAction(action, selectedRing)));
         ConfigureNavigation(item);
-        // Only factory-owned widgets defer their selection marker to the native sector.
+        // Factory-owned widgets use the sector fill for selection on native wheels.
         if (item.DefaultWidget != null) item.DefaultWidget.SuppressSelectionHighlight = Profile.DrawSegments;
         if (item.DefaultWidget?.Background != null && Profile.DrawSegments)
           item.DefaultWidget.Background.color = Color.clear;

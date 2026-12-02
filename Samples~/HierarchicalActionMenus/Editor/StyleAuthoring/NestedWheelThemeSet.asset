@@ -20,6 +20,7 @@ MonoBehaviour:
   MaximumVisibleItems: 8
   WidgetSize: {x: 96, y: 64}
   ShowCenter: 1
+  PreferSingleArtwork: 1
   Backdrop: 1
   Layout:
     InnerRing:
@@ -30,5 +31,5 @@ MonoBehaviour:
       AngularGap: 3
       DrawSegments: 1
     RingGap: 10
-    ChildRingWidth: 55
+    ChildRingWidth: 144
     ChildArcDegrees: 120

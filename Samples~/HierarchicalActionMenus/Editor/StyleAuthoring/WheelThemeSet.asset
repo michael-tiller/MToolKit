@@ -20,10 +20,11 @@ MonoBehaviour:
   MaximumVisibleItems: 8
   WidgetSize: {x: 96, y: 64}
   ShowCenter: 1
+  PreferSingleArtwork: 1
   Backdrop: 1
   Layout:
     InnerRadius: 200
-    RingWidth: 80
+    RingWidth: 144
     StartAngle: 90
     Clockwise: 1
     AngularGap: 5

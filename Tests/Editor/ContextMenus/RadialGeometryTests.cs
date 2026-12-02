@@ -239,6 +239,36 @@ namespace MToolKit.Tests.Editor.ContextMenus
       Assert.That(selector.SelectedIndex, Is.EqualTo(-1));
     }
 
+    [TestCase(350, 60)]
+    [TestCase(10, -60)]
+    public void AnalogSelector_ClampsBothEndsOfAPartialArcAcrossZero(float start, float sweep)
+    {
+      var selector = new RadialAnalogSelector(.25f, 3);
+      var ring = Ring(count: 3, start: start, sweep: sweep, gap: 2);
+      int direction = Math.Sign(sweep);
+      float beforeStart = start - direction * 24;
+      float afterEnd = start + sweep + direction * 24;
+
+      Assert.That(ring.HitTest(At(beforeStart)), Is.EqualTo(-1));
+      Assert.That(ring.HitTest(At(afterEnd)), Is.EqualTo(-1));
+      Assert.That(selector.Select(At(beforeStart, 1), ring), Is.EqualTo(0));
+      Assert.That(selector.Select(At(afterEnd, 1), ring), Is.EqualTo(2));
+      Assert.That(selector.Select(At(afterEnd, .2f), ring), Is.EqualTo(-1));
+    }
+
+    [Test]
+    public void AnalogSelector_KeepsTheCurrentEdgeNearTheOutsideMidpoint()
+    {
+      var selector = new RadialAnalogSelector(.25f, 3);
+      var ring = Ring(count: 3, sweep: 120);
+
+      Assert.That(selector.Select(At(235, 1), ring), Is.EqualTo(2));
+      Assert.That(selector.Select(At(241, 1), ring), Is.EqualTo(2));
+      Assert.That(selector.Select(At(244, 1), ring), Is.EqualTo(0));
+      Assert.That(selector.Select(At(239, 1), ring), Is.EqualTo(0));
+      Assert.That(selector.Select(At(236, 1), ring), Is.EqualTo(2));
+    }
+
     [Test]
     public void AnalogSelector_ResetsRingOwnershipRatherThanRetainingAnotherRingsIndex()
     {

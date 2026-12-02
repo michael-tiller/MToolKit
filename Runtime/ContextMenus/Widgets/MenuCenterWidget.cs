@@ -19,10 +19,12 @@ namespace MToolKit.ContextMenus.Widgets
     [field: SerializeField] public TMP_Text DisabledReason { get; set; }
     [field: SerializeField] public RectTransform SecondaryContainer { get; set; }
     [field: SerializeField] public GameObject SecondaryPrefab { get; set; }
+    [field: SerializeField] public RectTransform OptionListContainer { get; set; }
 
     private readonly List<GameObject> secondaryInstances = new List<GameObject>();
     private readonly List<IMenuWidget[]> secondaryWidgets = new List<IMenuWidget[]>();
     private GameObject pooledPrefab;
+    private MenuOptionListView optionList;
 
     public void ConfigureSecondaryPrefab(GameObject prefab)
     {
@@ -68,8 +70,20 @@ namespace MToolKit.ContextMenus.Widgets
       }
     }
 
+    internal bool BindOptions(IReadOnlyList<MenuOption> items, int selectedIndex, string selectedLabel, string selectedDetail,
+      MenuWidgetState previous, MenuWidgetState next, MenuThemeContext theme)
+    {
+      if (OptionListContainer == null) return false;
+      optionList ??= new MenuOptionListView(OptionListContainer, Variant);
+      optionList.Bind(items, selectedIndex, selectedLabel, selectedDetail, previous, next, theme);
+      return true;
+    }
+
+    internal void HideOptions() => optionList?.Unbind();
+
     public override void Unbind()
     {
+      HideOptions();
       for (int i = 0; i < secondaryInstances.Count; i++)
       {
         for (int widget = 0; widget < secondaryWidgets[i].Length; widget++) secondaryWidgets[i][widget].Unbind();
@@ -104,6 +118,7 @@ namespace MToolKit.ContextMenus.Widgets
 
     protected override void OnDestroy()
     {
+      optionList?.Dispose();
       base.OnDestroy();
       ClearPool();
     }

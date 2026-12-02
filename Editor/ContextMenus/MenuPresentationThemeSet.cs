@@ -14,6 +14,7 @@ namespace MToolKit.Editor.ContextMenus
     public int MaximumVisibleItems = 8;
     public Vector2 WidgetSize = new Vector2(96, 64);
     public bool ShowCenter = true;
+    public bool PreferSingleArtwork;
     public bool Backdrop = true;
     public abstract void ApplyTo(MenuProfile profile);
     internal void ApplyComposition(MenuProfile profile)
@@ -27,6 +28,7 @@ namespace MToolKit.Editor.ContextMenus
       profile.MaximumVisibleItems = MaximumVisibleItems;
       profile.WidgetSize = WidgetSize;
       profile.ShowCenter = ShowCenter;
+      profile.PreferSingleArtwork = PreferSingleArtwork;
       profile.Backdrop = Backdrop;
     }
   }

@@ -168,7 +168,7 @@ namespace MToolKit.Tests.Editor.ContextMenus
       presenter.Bind(session, profile, context);
       var backdrop = Array.Find(canvas.GetComponentsInChildren<Image>(true), image => image.name == "Menu outside click");
       Assert.That(backdrop, Is.Not.Null);
-      Assert.That(backdrop.color, Is.EqualTo(new Color(0, 0, 0, .35f)), "The legacy opaque panel Background token must never fill the screen.");
+      Assert.That(backdrop.color, Is.EqualTo(new Color(0, 0, 0, .5f)), "Use the translucent backdrop token independently of the panel color.");
       shared.SetColor(MenuVisualRole.Backdrop, Color.green);
       service.SetTheme(Asset<ThemeAsset>());
       Assert.That(backdrop.color, Is.EqualTo(Color.green), "A live theme refresh must update the actual presenter backdrop.");

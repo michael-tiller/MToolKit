@@ -26,13 +26,13 @@ namespace MToolKit.ContextMenus.Presentation
 
     public RadialWheelStrip(RectTransform parent) => this.parent = parent;
 
-    public void Bind(MenuSession session, MenuPresentationContext context, MenuThemeContext theme,
+    public Rect? Bind(MenuSession session, MenuPresentationContext context, MenuThemeContext theme,
       float extent, float spacing)
     {
       if (!session.CanCycleWheels || extent <= 0)
       {
         if (root != null) root.gameObject.SetActive(false);
-        return;
+        return null;
       }
 
       var wheels = session.Wheels;
@@ -89,6 +89,7 @@ namespace MToolKit.ContextMenus.Presentation
         left += width + gap;
       }
       root.gameObject.SetActive(true);
+      return new Rect(-stripWidth * .5f, bottom + markerSpacing + markerHeight, stripWidth, labelHeight);
     }
 
     private void EnsureLabels(int count)

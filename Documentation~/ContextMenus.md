@@ -75,6 +75,14 @@ secondary placements preserve both independently.
 The supplied action and center widgets bind `Icon` and `ActionImage` targets.
 Icons use the semantic icon theme role; artwork retains its own authored color.
 An empty dedicated artwork leaf collapses, and a reused widget clears the prior sprite.
+
+Enable `PreferSingleArtwork` in a menu profile or presentation theme set to
+show one sprite per action in the default widgets. They use the compact icon
+when available and fall back to the action image. Custom widgets can read the
+flag alongside both original sprites.
+In the icon-only radial prefab, `CollapseIconWhenEmpty` lets the layout center
+the visible sprite. A separate hint target can be excluded from the artwork
+layout so an empty hint leaves no gap.
 An artwork container with descendants stays active while its empty graphic is hidden,
 so independently wired overlay icons and labels remain visible.
 Custom prefabs can omit either target or arrange both freely. A custom `IMenuWidget`
@@ -281,6 +289,10 @@ shared prompt preference unchanged. Keep operation labels such as Back and Inspe
 the binding beside them is native TMP sprite markup. An optional `BindingHint`
 text target is sufficient on an item, center or auxiliary widget. Missing targets
 are supported, and custom widgets retain control of their own composition.
+Assign a Binding Hint Typeset on the menu skin to size the TMP keycaps and controller glyphs
+independently of the action text. The slot resolves through local, shared and base menu skins
+and the active theme. An empty slot inherits the resolved description typography.
+Bind the target through a `TypesetPreset` to use MTK's adaptive UI scale.
 Default menu items show no confirmation hint. The primary hint belongs to the
 selected action's center and is unbound when selection clears. Auxiliary hints
 use their own explicit/configured bindings; an unbound auxiliary never inherits
@@ -290,6 +302,27 @@ Framework-owned footer controls use native TMP preferred widths in their uGUI
 layout, so wide keycaps remain visible and rebinding can release unused space.
 The measured glyph width is reserved as a minimum at narrow footer widths; labels
 receive the remaining space without compressing the glyph out of view.
+
+The radial prompt layout places its left and right auxiliary glyphs on one line
+alongside the selected wedge's icon. Set the ring width to accommodate the
+authored item and glyph typography. When the pair cannot fit in the selected
+wedge, both actions appear in the labeled auxiliary list.
+
+Profiles with Backdrop enabled use a 50% black dimmer by default. Set the
+Backdrop theme role to customize it. A foreground canvas places the dimmer
+above the HUD and behind the menu, while outside clicks use the original
+input layer.
+
+To show a row of related states in a radial menu, implement `IMenuOptionList`
+on the action's metadata and assign `OptionListContainer` on its center widget.
+Supply the ordered options, current selection, and indices of the existing
+previous and next secondary commands. The widget resolves the selected label
+and the two input prompts, displays the icons in order, and mutes unselected
+icons. The commands still own validation and state changes. A center with
+space for the strip takes over the two prompts from the auxiliary list.
+Set the selected option's optional detail label to show a count or other
+value beneath the icons. Action metadata can also implement `IMenuActionVisuals`
+to supply the current state's icon or image, with the authored sprites as fallback.
 
 InputAction GUID alone does not establish ownership. MTK `InputService` resolves an
 action only when its asset is the authored asset it initialized; unrelated assets can
@@ -309,7 +342,8 @@ distinct from keyboard submit so a custom center button can own an overlapping c
 Legacy profiles retain their explicit native/semantic navigation configuration.
 
 Analog selection applies a dead zone and angular hysteresis. Concentric controller
-selection uses explicit ring focus/confirmation; stick magnitude is not a mouse radius.
+selection uses explicit ring focus and confirmation. A stick direction outside a partial
+ring selects the nearer end wedge. Pointer hit testing follows the visible wedges.
 Pointer-out clears pointer selection; the selected center and its auxiliary controls retain
 their action context while being operated. `MenuProfile.AnalogSelectionResetDelay` controls
 the analog-neutral grace period in seconds: `.35` by default, `0` for immediate clearing;

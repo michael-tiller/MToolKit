@@ -30,10 +30,12 @@ namespace MToolKit.ContextMenus.Presentation
     private UserUiScaleCanvas scaleCanvas;
     private MenuWidgetInstance center, secondaryTemplate;
     private GameObject backdrop, footer;
+    private Image backdropGraphic;
     private readonly List<FooterControl> footerControls = new();
     private Vector2 footerPosition;
     private float footerWidth, radialNavigationExtent, radialNavigationSpacing;
     private bool radialNavigation;
+    private Rect? radialWheelNames;
     private int navigationThemeDepth;
     protected Vector2 NavigationControlSize { get; private set; }
     private GameObject previousFocus;
@@ -119,14 +121,17 @@ namespace MToolKit.ContextMenus.Presentation
       var oldItems = items.ToArray(); items.Clear();
       var oldCenter = center; var oldSecondary = secondaryTemplate;
       var oldBackdrop = backdrop; var oldFooter = footer;
+      var oldBackdropGraphic = backdropGraphic;
       var oldFooterControls = footerControls.ToArray();
       var oldNavigation = navigationLease;
       var oldTransition = transition; var oldCancellation = transitionCancellation;
       Session = null; Profile = null; Context = null;
       themes = null; prompts = null; focusScope = null; scaleCanvas = null; previousFocus = null;
       center = null; secondaryTemplate = null; backdrop = null; footer = null;
+      backdropGraphic = null;
       footerControls.Clear();
       NavigationControlSize = Vector2.zero;
+      radialWheelNames = null;
       navigationLease = null; transition = null; transitionCancellation = null; transitionAsset = null;
       transitionGeneration++; hasTransitionSnapshot = false;
       transitionPath.Clear(); transitionRows.Clear();
@@ -167,7 +172,14 @@ namespace MToolKit.ContextMenus.Presentation
           var widget = oldFooterControls[i].Widget;
           if (widget != null) CleanupOwned(widget.Unbind, "navigation prompt disposal");
         }
-        CleanupOwned(() => DestroyOwned(oldBackdrop), "backdrop destruction");
+        if (oldBackdropGraphic != null && oldBackdropGraphic.gameObject != oldBackdrop)
+          CleanupOwned(() =>
+          {
+            var visual = oldBackdropGraphic.gameObject;
+            visual.SetActive(false);
+            DestroyOwned(visual);
+          }, "backdrop graphic destruction");
+        CleanupOwned(() => DestroyOwned(oldBackdrop), "outside click surface destruction");
         CleanupOwned(() => DestroyOwned(oldFooter), "footer destruction");
       }
       finally
@@ -402,7 +414,8 @@ namespace MToolKit.ContextMenus.Presentation
       return new MenuWidgetState(action, availability, selected, Context.Resolve(action.Label), Context.Resolve(action.Description),
         Profile.Skin, Context.Themes, activate, () => SelectWidget(select), binding, secondaryStates,
         Context.Prompts, bindingAction, IsPointerHovered(action), entered => HoverWidget(action, entered, select),
-        Profile.GetTheme(Context.Themes), HandlePointerExit) { ResolveBindingHint = resolveBinding };
+        Profile.GetTheme(Context.Themes), HandlePointerExit)
+      { ResolveBindingHint = resolveBinding, PreferSingleArtwork = Profile.PreferSingleArtwork };
     }
 
     protected MenuWidgetState AuxiliaryStateFor(MenuAction owner, int index)
@@ -522,6 +535,25 @@ namespace MToolKit.ContextMenus.Presentation
 
     protected void SelectAction(MenuAction action)
     { CancelSelectionReset(); if (IsBound && action != null) Session.Select(action.Id); }
+
+    protected IMenuOptionList BindCenterOptions(MenuAction selected)
+    {
+      if (center == null || !center.GameObject.activeSelf ||
+          !center.GameObject.TryGetComponent<MenuCenterWidget>(out var widget)) return null;
+      var options = selected?.Metadata as IMenuOptionList;
+      var items = options?.Options;
+      int selectedIndex = options?.SelectedIndex ?? -1;
+      if (items == null || selectedIndex < 0 || selectedIndex >= items.Count)
+      {
+        widget.HideOptions();
+        return null;
+      }
+      var item = items[selectedIndex];
+      return widget.BindOptions(items, selectedIndex, Context.Resolve(item.Label), Context.Resolve(item.Detail),
+        AuxiliaryStateFor(selected, options.PreviousSecondaryIndex),
+        AuxiliaryStateFor(selected, options.NextSecondaryIndex), Profile.GetTheme(Context.Themes))
+        ? options : null;
+    }
     protected virtual void ActivateAction(MenuAction action)
     {
       var observed = Session; long generation = BindingGeneration;
@@ -576,8 +608,12 @@ namespace MToolKit.ContextMenus.Presentation
 
     /// <summary>Native radial controls retain the same semantic actions without a bottom paging strip.</summary>
     protected void SetRadialNavigation(float extent, float spacing, int pageIndex, int pageCount)
+      => SetRadialNavigation(extent, spacing, pageIndex, pageCount, null);
+
+    protected void SetRadialNavigation(float extent, float spacing, int pageIndex, int pageCount, Rect? wheelNames)
     {
       radialNavigation = true;
+      radialWheelNames = wheelNames;
       radialNavigationExtent = extent; radialNavigationSpacing = Mathf.Max(0, spacing);
       SetNavigationState(pageIndex, pageCount);
     }
@@ -595,8 +631,8 @@ namespace MToolKit.ContextMenus.Presentation
       bool showWheelControls = Session.CanCycleWheels;
       if (showWheelControls && footerControls.Count == 3)
       {
-        AddNavigationControl("Previous wheel", MenuInputRoles.PreviousWheel, () => Session.CycleWheel(-1));
-        AddNavigationControl("Next wheel", MenuInputRoles.NextWheel, () => Session.CycleWheel(1));
+        AddNavigationControl("Previous wheel", MenuInputRoles.PreviousWheel, () => Session.CycleWheel(-1), "Previous");
+        AddNavigationControl("Next wheel", MenuInputRoles.NextWheel, () => Session.CycleWheel(1), "Next");
       }
       var session = Session;
       long generation = bindingGeneration;
@@ -604,7 +640,8 @@ namespace MToolKit.ContextMenus.Presentation
       for (int i = 0; i < footerControls.Count; i++)
       {
         var control = footerControls[i];
-        control.Visible = i == 0 ? Profile.ShowBackControl : i < 3 ? pageCount > 1 : showWheelControls;
+        control.Visible = i == 0 ? Profile.ShowBackControl : i < 3 ? pageCount > 1
+          : showWheelControls && (i != 3 || Session.CanCycleWheelsBackward);
         if (!control.Visible)
         {
           var events = navigationLease?.Owner != null ? navigationLease.Owner : EventSystem.current;
@@ -630,7 +667,7 @@ namespace MToolKit.ContextMenus.Presentation
         FinishItems(VisibleWidgetCount);
     }
 
-    private void AddNavigationControl(string name, InputRoleId role, Action activate)
+    private void AddNavigationControl(string name, InputRoleId role, Action activate, string displayLabel = null)
     {
       var rect = MenuWidgetFactory.Rect(name, footer.transform);
       var image = rect.gameObject.AddComponent<Image>();
@@ -652,7 +689,7 @@ namespace MToolKit.ContextMenus.Presentation
       widget.BackgroundRole = MenuVisualRole.Auxiliary; widget.Configure(label, null, null, null, button);
       widget.BindingHint = hint;
       widget.SpacingTargets = new[] { spacing };
-      footerControls.Add(new FooterControl { Widget = widget, Activate = activate, Label = name, Role = role });
+      footerControls.Add(new FooterControl { Widget = widget, Activate = activate, Label = displayLabel ?? name, Role = role });
     }
 
     private void ThemeFooterControls()
@@ -683,6 +720,9 @@ namespace MToolKit.ContextMenus.Presentation
       if (!OwnsNavigation(control, session, generation)) return;
       bool showHint = !string.IsNullOrEmpty(hint);
       if (control.Widget.BindingHint != null) control.Widget.BindingHint.gameObject.SetActive(showHint);
+      bool wheelGlyph = radialNavigation && radialWheelNames.HasValue && showHint &&
+        (control.Role.Equals(MenuInputRoles.PreviousWheel) || control.Role.Equals(MenuInputRoles.NextWheel));
+      if (control.Widget.Label != null) control.Widget.Label.gameObject.SetActive(!wheelGlyph);
       control.Widget.Bind(new MenuWidgetState(null, new MenuActionState(true, control.Enabled), selected,
         label: control.Label, skin: Profile.Skin, themeService: Context.Themes,
         activate: control.Activate, select: ThemeFooterControls, isHovered: control.Hovered,
@@ -741,12 +781,25 @@ namespace MToolKit.ContextMenus.Presentation
         {
           var control = footerControls[i];
           if (!control.Visible) continue;
+          float spacing = Mathf.Max(radialNavigationSpacing, control.Widget.GetComponent<HorizontalLayoutGroup>().spacing);
+          if (i >= 3 && radialWheelNames is Rect names)
+          {
+            Vector2 position;
+            if (Session.CanCycleWheelsBackward)
+            {
+              float offset = spacing + control.Size.x * .5f;
+              position = new Vector2(i == 3 ? names.xMin - offset : names.xMax + offset, names.center.y);
+            }
+            else position = new Vector2(names.center.x, names.yMax + spacing + control.Size.y * .5f);
+            MenuWidgetFactory.Place((RectTransform)control.Widget.transform, position, control.Size);
+            PlaceNavigationContents(control);
+            continue;
+          }
           Vector2 direction;
           if (i == 0) direction = showWheelControls ? Vector2.down : new Vector2(.7071068f, -.7071068f);
           else direction = new Vector2(i == 1 || i == 3 ? -.8660254f : .8660254f,
             showWheelControls && i < 3 ? -.5f : .5f);
           float support = Mathf.Abs(direction.x) * control.Size.x * .5f + Mathf.Abs(direction.y) * control.Size.y * .5f;
-          float spacing = Mathf.Max(radialNavigationSpacing, control.Widget.GetComponent<HorizontalLayoutGroup>().spacing);
           MenuWidgetFactory.Place((RectTransform)control.Widget.transform,
             direction * (radialNavigationExtent + spacing + support), control.Size);
           PlaceNavigationContents(control);
@@ -800,13 +853,21 @@ namespace MToolKit.ContextMenus.Presentation
     {
       var foreground = Context.Foreground;
       var aboveBackdrop = foreground != null ? foreground : Root;
-      var rect = MenuWidgetFactory.Rect("Menu outside click", aboveBackdrop.parent);
+      var rect = BackdropRect("Menu outside click", aboveBackdrop.parent);
       backdrop = rect.gameObject;
-      rect.anchorMin = Vector2.zero; rect.anchorMax = Vector2.one;
-      rect.offsetMin = rect.offsetMax = Vector2.zero;
       rect.SetSiblingIndex(aboveBackdrop.GetSiblingIndex());
       var image = backdrop.AddComponent<Image>();
-      image.color = Profile.Backdrop ? ColorFor(MenuVisualRole.Backdrop) : Color.clear;
+      backdropGraphic = image;
+      if (foreground != null)
+      {
+        // Draw above the HUD's canvases while keeping outside clicks on the existing input layer.
+        image.color = Color.clear;
+        var visual = BackdropRect("Menu backdrop", foreground);
+        visual.SetAsFirstSibling();
+        backdropGraphic = visual.gameObject.AddComponent<Image>();
+        backdropGraphic.raycastTarget = false;
+      }
+      UpdateBackdrop();
       var button = backdrop.AddComponent<Button>();
       button.targetGraphic = image; button.transition = Selectable.Transition.None;
       // Routed presses already own item activation; a native release must not click a newly exposed backdrop.
@@ -818,11 +879,18 @@ namespace MToolKit.ContextMenus.Presentation
       button.onClick.AddListener(Cancel);
     }
 
+    private static RectTransform BackdropRect(string name, Transform parent)
+    {
+      var rect = MenuWidgetFactory.Rect(name, parent);
+      rect.anchorMin = Vector2.zero; rect.anchorMax = Vector2.one;
+      rect.offsetMin = rect.offsetMax = Vector2.zero;
+      return rect;
+    }
+
     private void UpdateBackdrop()
     {
-      if (backdrop == null || Profile == null || Context == null) return;
-      var image = backdrop.GetComponent<Image>();
-      if (image != null) image.color = Profile.Backdrop ? ColorFor(MenuVisualRole.Backdrop) : Color.clear;
+      if (backdropGraphic == null || Profile == null || Context == null) return;
+      backdropGraphic.color = Profile.Backdrop ? ColorFor(MenuVisualRole.Backdrop) : Color.clear;
     }
 
     public virtual void Navigate(Vector2 direction, bool analog)

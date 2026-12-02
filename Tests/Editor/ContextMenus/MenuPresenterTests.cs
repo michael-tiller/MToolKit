@@ -175,6 +175,8 @@ namespace MToolKit.Tests.Editor.ContextMenus
       var next = (RectTransform)presenter.Root.Find("Menu navigation/Next wheel");
       Assert.That(previous, Is.Not.Null);
       Assert.That(next, Is.Not.Null);
+      Assert.That(previous.GetComponent<MenuActionWidget>().Label.text, Is.EqualTo("Previous"));
+      Assert.That(next.GetComponent<MenuActionWidget>().Label.text, Is.EqualTo("Next"));
       float radius = presenter.InnerGeometry.Segments[0].OuterRadius;
       Assert.That(previous.anchoredPosition.x, Is.LessThan(0));
       Assert.That(next.anchoredPosition.x, Is.GreaterThan(0));
@@ -241,6 +243,7 @@ namespace MToolKit.Tests.Editor.ContextMenus
       profile.UseRadialPromptLayout = true;
       profile.RadialLeftAuxiliaryIndex = 2;
       profile.RadialRightAuxiliaryIndex = 0;
+      profile.RingWidth = 144;
       using var auxiliary = new InputAction("Auxiliary", InputActionType.Button, "<Keyboard>/q");
       var canvas = presenter.GetComponentInParent<Canvas>();
       presenter.Unbind();
@@ -253,12 +256,13 @@ namespace MToolKit.Tests.Editor.ContextMenus
       var right = presenter.Root.Find("Right wedge hint").GetComponent<TMP_Text>();
       Assert.That(left.text, Is.EqualTo("Runtime hint"));
       Assert.That(right.text, Is.EqualTo("Runtime hint"));
-      Assert.That(presenter.Root.Find("Left wedge action").GetComponent<TMP_Text>().text, Is.EqualTo("Previous variant"));
-      Assert.That(presenter.Root.Find("Right wedge action").GetComponent<TMP_Text>().text, Is.EqualTo("Next variant"));
+      Assert.That(presenter.Root.Find("Left wedge action"), Is.Null);
+      Assert.That(presenter.Root.Find("Right wedge action"), Is.Null);
       Assert.That(presenter.GetComponentInChildren<MenuCenterWidget>().BindingHint.text,
         Does.Contain("Confirm").And.Contain("Runtime hint"));
       Assert.That(left.raycastTarget || right.raycastTarget, Is.False);
       Assert.That(left.rectTransform.anchoredPosition.x, Is.LessThan(right.rectTransform.anchoredPosition.x));
+      Assert.That(left.rectTransform.anchoredPosition.y, Is.EqualTo(right.rectTransform.anchoredPosition.y).Within(.01f));
       var corner = canvas.transform.Find("Radial additional actions");
       Assert.That(corner, Is.Not.Null, "Additional actions belong to the viewport rather than wheel bounds.");
       var row = corner.GetComponentInChildren<MenuActionWidget>();
@@ -270,6 +274,12 @@ namespace MToolKit.Tests.Editor.ContextMenus
       session.ClearSelection();
       Assert.That(left.gameObject.activeSelf || right.gameObject.activeSelf, Is.False);
       Assert.That(corner.gameObject.activeSelf, Is.False);
+
+      profile.RingWidth = profile.MinimumTargetSize;
+      presenter.Navigate(Vector2.down, true);
+      Assert.That(left.gameObject.activeSelf || right.gameObject.activeSelf, Is.False);
+      CollectionAssert.AreEquivalent(new[] { "Next variant", "Inspect", "Previous variant" },
+        Array.ConvertAll(corner.GetComponentsInChildren<MenuActionWidget>(), widget => widget.Label.text));
     }
 
     [Test]
@@ -934,12 +944,14 @@ namespace MToolKit.Tests.Editor.ContextMenus
     }
 
     [Test]
-    public void WheelSelectionUsesInsetArcAndClearsPreviousDefaultBarAcrossThemeUpdates()
+    public void WheelSelectionChangesFillWhileKeepingTheSameVisibleOutline()
     {
       var first = Command("first"); var second = Command("second");
       var presenter = Presenter<RadialMenuPresenter>(new[] { first, second }, out var profile);
       var skin = ScriptableObject.CreateInstance<MenuSkin>(); cleanup.Add(skin);
       skin.SetColor(MenuVisualRole.Selected, Color.blue); skin.SetColor(MenuVisualRole.Label, Color.white);
+      skin.SetColor(MenuVisualRole.Normal, Color.black);
+      skin.SetColor(MenuVisualRole.OuterBorder, Color.gray);
       profile.Skin = skin; profile.ShowCenter = false; profile.ShowBackControl = false;
       var initialTheme = ScriptableObject.CreateInstance<MToolKit.Theme.Theme>(); cleanup.Add(initialTheme);
       using var themes = new MenuThemeLayerTests.FakeThemeService(initialTheme);
@@ -949,46 +961,61 @@ namespace MToolKit.Tests.Editor.ContextMenus
       Assert.That(presenter.GetComponentsInChildren<NativeRadialGraphic>().Length, Is.EqualTo(2));
       // Wedges are inserted at the first sibling; hierarchy order is not action order.
       var sectors = new[] { ArcSector(presenter, 0, 0), ArcSector(presenter, 0, 1) };
-      Assert.That(SelectionArcWidth(sectors[0]), Is.EqualTo(4).Within(.01f));
-      Assert.That(SelectionArcWidth(sectors[1]), Is.Zero);
-      Assert.That(SelectionArcColor(sectors[0]), Is.EqualTo(Color.blue));
+      var geometry = sectors[1].Geometry;
+      Assert.That(sectors[0].BorderWidth, Is.EqualTo(sectors[1].BorderWidth),
+        "Selecting a wedge should keep the regular outline thickness.");
+      Assert.That(sectors[0].BorderColor, Is.EqualTo(sectors[1].BorderColor));
+      Assert.That(sectors[0].OuterHighlightWidth, Is.Zero, "The selection fill must leave the outer outline visible.");
+      Assert.That(sectors[0].color, Is.EqualTo(Color.blue));
+      Assert.That(sectors[1].color, Is.EqualTo(Color.black));
       foreach (var widget in presenter.GetComponentsInChildren<MenuActionWidget>())
         if (widget.Highlight != null) Assert.That(widget.Highlight.enabled, Is.False, "Native ring sectors replace their default rectangular selection bars.");
       Assert.That(session.Select(second.Id), Is.True);
-      Assert.That(SelectionArcWidth(sectors[0]), Is.Zero); Assert.That(SelectionArcWidth(sectors[1]), Is.EqualTo(4).Within(.01f));
+      Assert.That(sectors[0].color, Is.EqualTo(Color.black));
+      Assert.That(sectors[1].color, Is.EqualTo(Color.blue));
+      Assert.That(sectors[1].OuterHighlightWidth, Is.Zero);
+      Assert.That(sectors[1].Geometry, Is.EqualTo(geometry));
       skin.SetColor(MenuVisualRole.Selected, Color.cyan); skin.SetColor(MenuVisualRole.Label, Color.yellow);
       var nextTheme = ScriptableObject.CreateInstance<MToolKit.Theme.Theme>(); cleanup.Add(nextTheme); themes.SetTheme(nextTheme);
-      Assert.That(SelectionArcColor(sectors[1]), Is.EqualTo(Color.cyan), "The band follows the existing Selected visual role after a live theme notification.");
-      Assert.That(sectors[1].BorderColor, Is.EqualTo(Color.yellow), "Existing Label semantics supply contrast without a new global theme role.");
+      Assert.That(sectors[1].color, Is.EqualTo(Color.cyan), "The fill follows the Selected swatch after a live theme notification.");
+      Assert.That(sectors[1].BorderColor, Is.EqualTo(Color.gray),
+        "The outline keeps its border swatch when the selected fill and label colors change.");
       foreach (var widget in presenter.GetComponentsInChildren<MenuActionWidget>())
-        if (widget.Highlight != null) Assert.That(widget.Highlight.enabled, Is.False, "Live theme updates preserve native arc ownership.");
+        if (widget.Highlight != null) Assert.That(widget.Highlight.enabled, Is.False, "Live theme updates preserve the native selection fill.");
       session.ClearSelection();
-      foreach (var sector in sectors) Assert.That(SelectionArcWidth(sector), Is.Zero);
+      foreach (var sector in sectors) Assert.That(sector.color, Is.EqualTo(Color.black));
     }
 
     [Test]
-    public void ConcentricArcsRetainThePathParentAndMoveBetweenVisibleChildSectors()
+    public void ConcentricSelectionFillTracksThePathParentAndVisibleChild()
     {
       var first = new MenuAction("parent", new MenuLabel("parent"), children: new[] { Command("child-one"), Command("child-two") });
       var second = new MenuAction("other", new MenuLabel("other"), children: new[] { Command("other-child") });
       var presenter = Presenter<RadialMenuPresenter>(new[] { first, second }, out var profile);
       profile.Navigation = MenuNavigationPolicy.Concentric; profile.ShowCenter = false; profile.ShowBackControl = false;
       profile.WidgetSize = new Vector2(40, 40); profile.MinimumTargetSize = 32; profile.ChildArcDegrees = 150;
+      var skin = ScriptableObject.CreateInstance<MenuSkin>(); cleanup.Add(skin);
+      skin.SetColor(MenuVisualRole.Selected, Color.blue);
+      skin.SetColor(MenuVisualRole.Normal, Color.black);
+      profile.Skin = skin;
       presenter.Unbind(); presenter.Bind(session, profile, context);
       session.EnterSubmenuAsync(first.Id).GetAwaiter().GetResult();
       Assert.That(presenter.OuterGeometry, Is.Not.Null);
-      Assert.That(SelectionArcWidth(ArcSector(presenter, 0, 0)), Is.EqualTo(4).Within(.01f));
-      Assert.That(SelectionArcWidth(ArcSector(presenter, 0, 1)), Is.Zero);
-      Assert.That(SelectionArcWidth(ArcSector(presenter, 1, 0)), Is.EqualTo(4).Within(.01f));
+      Assert.That(ArcSector(presenter, 0, 0).color, Is.EqualTo(Color.blue));
+      Assert.That(ArcSector(presenter, 0, 1).color, Is.EqualTo(Color.black));
+      Assert.That(ArcSector(presenter, 1, 0).color, Is.EqualTo(Color.blue));
+      Assert.That(ArcSector(presenter, 0, 0).OuterHighlightWidth, Is.Zero);
+      Assert.That(ArcSector(presenter, 1, 0).OuterHighlightWidth, Is.Zero);
+      Assert.That(ArcSector(presenter, 1, 0).BorderWidth, Is.EqualTo(ArcSector(presenter, 1, 1).BorderWidth));
       Assert.That(session.Select("child-two"), Is.True);
-      Assert.That(SelectionArcWidth(ArcSector(presenter, 1, 0)), Is.Zero);
-      Assert.That(SelectionArcWidth(ArcSector(presenter, 1, 1)), Is.EqualTo(4).Within(.01f));
+      Assert.That(ArcSector(presenter, 1, 0).color, Is.EqualTo(Color.black));
+      Assert.That(ArcSector(presenter, 1, 1).color, Is.EqualTo(Color.blue));
       session.ClearSelection();
-      Assert.That(SelectionArcWidth(ArcSector(presenter, 1, 1)), Is.Zero);
-      Assert.That(SelectionArcWidth(ArcSector(presenter, 0, 0)), Is.EqualTo(4).Within(.01f), "The visible navigation parent remains associated with its child arc.");
+      Assert.That(ArcSector(presenter, 1, 1).color, Is.EqualTo(Color.black));
+      Assert.That(ArcSector(presenter, 0, 0).color, Is.EqualTo(Color.blue), "The navigation parent keeps its selected fill.");
       session.GoBack(); session.EnterSubmenuAsync(second.Id).GetAwaiter().GetResult();
-      Assert.That(SelectionArcWidth(ArcSector(presenter, 0, 0)), Is.Zero);
-      Assert.That(SelectionArcWidth(ArcSector(presenter, 0, 1)), Is.EqualTo(4).Within(.01f));
+      Assert.That(ArcSector(presenter, 0, 0).color, Is.EqualTo(Color.black));
+      Assert.That(ArcSector(presenter, 0, 1).color, Is.EqualTo(Color.blue));
     }
 
     [TestCase(false)]
@@ -1007,7 +1034,7 @@ namespace MToolKit.Tests.Editor.ContextMenus
     }
 
     [Test]
-    public void NativeSectorArcDoesNotTakeOverCustomWidgetVisuals()
+    public void NativeSectorSelectionDoesNotTakeOverCustomWidgetVisuals()
     {
       var presenter = Presenter<RadialMenuPresenter>(new[] { Command("first") }, out var profile);
       var prefab = new GameObject("Custom selection widget", typeof(RectTransform), typeof(RecordingMenuWidget)); cleanup.Add(prefab);
@@ -1019,7 +1046,7 @@ namespace MToolKit.Tests.Editor.ContextMenus
       Assert.That(custom.State.IsSelected, Is.True);
       Assert.That(custom.GetComponentInChildren<Image>().enabled, Is.True);
       Assert.That(custom.GetComponentInChildren<Image>().color, Is.EqualTo(Color.magenta));
-      Assert.That(SelectionArcWidth(presenter.GetComponentInChildren<NativeRadialGraphic>()), Is.EqualTo(4).Within(.01f));
+      Assert.That(presenter.GetComponentInChildren<NativeRadialGraphic>().OuterHighlightWidth, Is.Zero);
     }
 
     private static NativeRadialGraphic ArcSector(RadialMenuPresenter presenter, int ring, int segment)
@@ -1027,16 +1054,6 @@ namespace MToolKit.Tests.Editor.ContextMenus
       foreach (var sector in presenter.GetComponentsInChildren<NativeRadialGraphic>())
         if (sector.Geometry.RingIndex == ring && sector.Geometry.SegmentIndex == segment) return sector;
       Assert.Fail("Expected visible sector " + ring + "/" + segment); return null;
-    }
-    private static float SelectionArcWidth(NativeRadialGraphic graphic)
-    {
-      var property = typeof(NativeRadialGraphic).GetProperty("OuterHighlightWidth");
-      Assert.That(property, Is.Not.Null, "Native sector selection requires an inset outer band."); return (float)property.GetValue(graphic);
-    }
-    private static Color SelectionArcColor(NativeRadialGraphic graphic)
-    {
-      var property = typeof(NativeRadialGraphic).GetProperty("OuterHighlightColor");
-      Assert.That(property, Is.Not.Null); return (Color)property.GetValue(graphic);
     }
 
     private EventSystem CreateEventSystem()

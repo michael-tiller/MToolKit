@@ -27,6 +27,13 @@ namespace MToolKit.ContextMenus.Configuration
           TryTypeset(Skin, description, state, out token)) return token;
       return null;
     }
+    /// <summary>Resolves the keycap typography independently, falling back to the current description style.</summary>
+    public Typeset GetBindingHintTypeset(MenuThemeState state = MenuThemeState.Any)
+      => Overrides?.ResolveBindingHintTypeset(ThemeService)
+        ?? SharedOverrides?.ResolveBindingHintTypeset(ThemeService)
+        ?? Skin?.ResolveBindingHintTypeset(ThemeService)
+        ?? GetTypeset(true, state);
+
     public Spacing GetSpacing() => GetSpacing(MenuThemeState.Any);
     public Spacing GetSpacing(MenuThemeState state)
     {

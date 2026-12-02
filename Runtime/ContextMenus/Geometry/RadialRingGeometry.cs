@@ -71,16 +71,31 @@ namespace MToolKit.ContextMenus.Geometry
     /// </summary>
     public int SelectDirection(Vector2 direction, int previousIndex,
       float hysteresisDegrees = 0, bool snapAcrossGaps = true)
+      => SelectDirection(direction, previousIndex, hysteresisDegrees, snapAcrossGaps, clampToArcEdges: false);
+
+    internal int SelectDirection(Vector2 direction, int previousIndex,
+      float hysteresisDegrees, bool snapAcrossGaps, bool clampToArcEdges)
     {
       if (!RadialGeometryMath.IsFinite(hysteresisDegrees) || hysteresisDegrees < 0)
         throw new ArgumentOutOfRangeException(nameof(hysteresisDegrees), "Hysteresis must be finite and nonnegative.");
       if (!RadialGeometryMath.IsFinite(direction) || direction.x == 0 && direction.y == 0) return -1;
       double angle = RadialGeometryMath.Angle(direction);
       double travel = RadialGeometryMath.Travel(angle, _start, _direction);
-      if (_sweep < 360 && travel >= _sweep) return -1;
 
       // Bound the margin relative to pitch so a dense ring cannot lock a previous selection.
       double hysteresis = Math.Min(hysteresisDegrees, _pitch * .499999);
+      if (_sweep < 360 && travel >= _sweep)
+      {
+        if (!clampToArcEdges) return -1;
+        // In the outside arc, travel runs from the last wedge back to the first.
+        double midpoint = (_sweep + 360) * .5;
+        double edgeHysteresis = Math.Min(hysteresis, (360 - _sweep) * .499999);
+        int lastIndex = _segments.Length - 1;
+        if ((previousIndex == 0 || previousIndex == lastIndex) && Math.Abs(travel - midpoint) < edgeHysteresis)
+          return previousIndex;
+        return travel < midpoint ? lastIndex : 0;
+      }
+
       if (hysteresis > 0 && previousIndex >= 0 && previousIndex < _segments.Length)
       {
         var previous = _segments[previousIndex];

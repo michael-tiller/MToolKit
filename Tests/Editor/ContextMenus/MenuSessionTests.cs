@@ -491,6 +491,23 @@ namespace MToolKit.Tests.Editor.ContextMenus
     }
 
     [Test]
+    public void LegacyWheelGroupConstructorStillAllowsBackwardCycling()
+    {
+      var constructor = typeof(MenuWheelGroup).GetConstructor(new[] { typeof(IReadOnlyList<MenuWheelSet>), typeof(string) });
+      Assert.That(constructor, Is.Not.Null);
+
+      var action = Command("command", _ => { });
+      var first = new MenuWheelSet("first", new MenuLabel("First"), new[] { action });
+      var second = new MenuWheelSet("second", new MenuLabel("Second"), new[] { action });
+      var group = (MenuWheelGroup)constructor.Invoke(new object[] { new[] { first, second }, "first" });
+      using var menu = new MenuSession();
+      menu.OpenGroup(group, new MenuContext());
+
+      Assert.That(menu.CycleWheel(-1), Is.True);
+      Assert.That(menu.ActiveWheel, Is.SameAs(second));
+    }
+
+    [Test]
     public void CyclingWheelsWrapsAndClearsPathPageAndSelectionWithoutReleasingInput()
     {
       int calls = 0, closes = 0;

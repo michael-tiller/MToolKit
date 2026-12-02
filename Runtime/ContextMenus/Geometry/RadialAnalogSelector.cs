@@ -32,7 +32,8 @@ namespace MToolKit.ContextMenus.Geometry
       double magnitudeSquared = (double)stick.x * stick.x + (double)stick.y * stick.y;
       if (focusedRing == null || !RadialGeometryMath.IsFinite(stick) || magnitudeSquared <= _deadZoneSquared)
         return SelectedIndex = -1;
-      return SelectedIndex = focusedRing.SelectDirection(stick, SelectedIndex, _hysteresisDegrees);
+      return SelectedIndex = focusedRing.SelectDirection(stick, SelectedIndex, _hysteresisDegrees,
+        snapAcrossGaps: true, clampToArcEdges: true);
     }
 
     public void Reset()

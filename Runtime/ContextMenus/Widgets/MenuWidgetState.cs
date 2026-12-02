@@ -23,6 +23,31 @@ namespace MToolKit.ContextMenus.Widgets
     float? Progress { get; }
   }
 
+  public readonly struct MenuOption
+  {
+    public MenuOption(MenuLabel label, Sprite icon) : this(label, icon, default) { }
+    public MenuOption(MenuLabel label, Sprite icon, MenuLabel detail) { Label = label; Icon = icon; Detail = detail; }
+    public MenuLabel Label { get; }
+    public Sprite Icon { get; }
+    public MenuLabel Detail { get; }
+  }
+
+  /// <summary>Optional selected-action metadata for a row of states. Step indices refer to the owner's secondary actions.</summary>
+  public interface IMenuOptionList
+  {
+    IReadOnlyList<MenuOption> Options { get; }
+    int SelectedIndex { get; }
+    int PreviousSecondaryIndex { get; }
+    int NextSecondaryIndex { get; }
+  }
+
+  /// <summary>Optional per-state artwork. A missing sprite falls back to the action's authored sprite.</summary>
+  public interface IMenuActionVisuals
+  {
+    Sprite Icon { get; }
+    Sprite Image { get; }
+  }
+
   public sealed class MenuWidgetState
   {
     public MenuWidgetState(MenuAction action, MenuActionState availability, bool selected = false,
@@ -60,9 +85,10 @@ namespace MToolKit.ContextMenus.Widgets
     public string Label { get; }
     public string Description { get; }
     public string BindingHint { get; }
-    public Sprite Icon => Action?.Icon;
-    public Sprite Image => Action?.Image;
+    public Sprite Icon => (Action?.Metadata as IMenuActionVisuals)?.Icon ?? Action?.Icon;
+    public Sprite Image => (Action?.Metadata as IMenuActionVisuals)?.Image ?? Action?.Image;
     public IMenuActionDetails Details => Action?.Metadata as IMenuActionDetails;
+    public IMenuOptionList OptionList => Action?.Metadata as IMenuOptionList;
     public MenuSkin Skin { get; }
     public IThemeService ThemeService { get; }
     public MenuThemeContext Theme { get; }
@@ -72,10 +98,11 @@ namespace MToolKit.ContextMenus.Widgets
     public IReadOnlyList<MenuWidgetState> SecondaryStates { get; }
     public IInputPromptService PromptService { get; }
     public InputAction BindingAction { get; }
+    public bool PreferSingleArtwork { get; internal set; }
     internal Func<string> ResolveBindingHint { get; set; }
     public MenuWidgetState WithLabel(string label)
       => new MenuWidgetState(Action, Availability, IsSelected, label, Description, Skin, ThemeService,
         Activate, Select, BindingHint, SecondaryStates, PromptService, BindingAction, IsHovered, HoverChanged, Theme,
-        PointerExited) { ResolveBindingHint = ResolveBindingHint };
+        PointerExited) { ResolveBindingHint = ResolveBindingHint, PreferSingleArtwork = PreferSingleArtwork };
   }
 }

@@ -13,12 +13,12 @@ MonoBehaviour:
   m_Name: cycle-variant
   m_EditorClassIdentifier: MToolKit.ContextMenus.Samples::MToolKit.ContextMenus.Samples.GalleryVariantDefinitionSO
   Id: gallery.cycle-variant
-  Label: Variant
+  Label: Next ammunition
   LabelKey: 
-  Description: 'Cycle variant: the same action in every presentation.'
+  Description: Choose the next ammunition type.
   DescriptionKey: 
   TableName: Default String Table
   Icon: {fileID: 0}
-  Image: {fileID: 21300000, guid: 174053b467139d040aa5ef1e7ea33bf7, type: 3}
+  Image: {fileID: -570445644, guid: 17a801a4040e4e19bfe8ae97a81fb364, type: 3}
   BindingHint: {fileID: 11400000, guid: 420737ea4fb50d145b7b3e112691c4bd, type: 2}
   SecondaryActions: []

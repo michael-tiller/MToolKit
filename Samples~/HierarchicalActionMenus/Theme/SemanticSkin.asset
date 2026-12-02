@@ -68,4 +68,5 @@ MonoBehaviour:
   <OverrideTheme>k__BackingField: 0
   <LabelTypeset>k__BackingField: {fileID: 11400000, guid: 6d6e48447c8bf1a44ab1dabcc68d70f1, type: 2}
   <DescriptionTypeset>k__BackingField: {fileID: 11400000, guid: adcebe066bae7a443900d616ef5e5e90, type: 2}
+  <BindingHintTypeset>k__BackingField: {fileID: 11400000, guid: c98b10ff2d2d432e9d38c55ac1184a1a, type: 2}
   <Spacing>k__BackingField: {fileID: 11400000, guid: 3c380649d9a255241937f7a89ae37b29, type: 2}

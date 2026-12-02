@@ -37,22 +37,31 @@ namespace MToolKit.ContextMenus.Presentation
       => rail != null && control != null && control.transform.IsChildOf(rail);
 
     public void Bind(MenuAction selected, RadialSegmentGeometry? sector, MenuProfile profile,
-      MenuThemeContext theme, Func<MenuAction, int, MenuWidgetState> auxiliaryState)
+      MenuThemeContext theme, Func<MenuAction, int, MenuWidgetState> auxiliaryState, IMenuOptionList optionList)
     {
-      int leftIndex = profile.RadialLeftAuxiliaryIndex;
-      int rightIndex = profile.RadialRightAuxiliaryIndex;
+      bool IsOptionStep(int index) => optionList != null &&
+        (index == optionList.PreviousSecondaryIndex || index == optionList.NextSecondaryIndex);
+      int leftIndex = IsOptionStep(profile.RadialLeftAuxiliaryIndex) ? -1 : profile.RadialLeftAuxiliaryIndex;
+      int rightIndex = IsOptionStep(profile.RadialRightAuxiliaryIndex) ? -1 : profile.RadialRightAuxiliaryIndex;
       var leftState = selected != null && sector.HasValue ? auxiliaryState(selected, leftIndex) : null;
       var rightState = selected != null && sector.HasValue && rightIndex != leftIndex
         ? auxiliaryState(selected, rightIndex) : null;
       bool hasLeft = left.Bind(wheel, "Left", sector, leftState, -1, profile.WidgetSize.x, theme);
       bool hasRight = right.Bind(wheel, "Right", sector, rightState, 1, profile.WidgetSize.x, theme);
+      if (hasLeft != hasRight && !string.IsNullOrEmpty(leftState?.BindingHint)
+        && !string.IsNullOrEmpty(rightState?.BindingHint))
+      {
+        left.Hide();
+        right.Hide();
+        hasLeft = hasRight = false;
+      }
 
       int row = 0;
       if (selected != null)
       {
         for (int index = 0; index < selected.SecondaryActions.Count; index++)
         {
-          if ((index == leftIndex && hasLeft) || (index == rightIndex && hasRight)) continue;
+          if (IsOptionStep(index) || (index == leftIndex && hasLeft) || (index == rightIndex && hasRight)) continue;
           var state = index == leftIndex && sector.HasValue ? leftState
             : index == rightIndex && sector.HasValue && rightIndex != leftIndex ? rightState
             : auxiliaryState(selected, index);
@@ -173,7 +182,6 @@ namespace MToolKit.ContextMenus.Presentation
     {
       private readonly MenuWidgetThemeBindings styling = new();
       private TMP_Text text;
-      private TMP_Text label;
       private IDisposable binding;
 
       public bool Bind(RectTransform parent, string name, RadialSegmentGeometry? candidate,
@@ -187,42 +195,37 @@ namespace MToolKit.ContextMenus.Presentation
         float radius = sector.ContentAnchor.magnitude;
         float arcLength = halfSweep * Mathf.Deg2Rad * radius;
         float size = Mathf.Min(38, Mathf.Min(arcLength * .7f, (sector.OuterRadius - sector.InnerRadius) * .8f));
-        float offset = Mathf.Max(size * 1.15f, contentWidth * .5f + size * .35f);
-        float labelWidth = Mathf.Min(128, arcLength - offset + size);
-        if (size < 16 || labelWidth < 66) return Hide();
+        if (size < 16) return Hide();
         text ??= MenuWidgetFactory.Text(name + " wedge hint", parent, 16);
-        label ??= MenuWidgetFactory.Text(name + " wedge action", parent, 14);
         text.overflowMode = TextOverflowModes.Overflow;
-        label.textWrappingMode = TextWrappingModes.Normal;
-        styling.ApplyTypography(text, theme.GetTypeset(true, state.ThemeState));
-        styling.ApplyTypography(label, theme.GetTypeset(true, state.ThemeState));
+        styling.ApplyTypography(text, theme.GetBindingHintTypeset(state.ThemeState));
         text.color = theme.GetColor(MenuVisualRole.Description, state.ThemeState);
-        label.color = theme.GetColor(MenuVisualRole.Label, state.ThemeState);
-        label.text = state.Label;
-        float labelHeight = Mathf.Max(16, label.GetPreferredValues(label.text, labelWidth, float.PositiveInfinity).y);
-        if (labelHeight > 42) return Hide();
-        float angle = sector.CenterAngle * Mathf.Deg2Rad;
-        float angularOffset = Mathf.Atan2(offset, radius) * Mathf.Rad2Deg;
-        // Keep the visual left/right order on both halves of the wheel.
-        angle += side * (Mathf.Sin(angle) > 0 ? -1 : 1) * angularOffset * Mathf.Deg2Rad;
-        var position = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * radius;
-        MenuWidgetFactory.Place(text.rectTransform, position + Vector2.up * (labelHeight * .5f),
-          Vector2.one * size);
-        MenuWidgetFactory.Place(label.rectTransform, position - Vector2.up * (size * .45f),
-          new Vector2(labelWidth, labelHeight));
+        var extent = Vector2.Max(Vector2.one * size,
+          text.GetPreferredValues(state.BindingHint, float.PositiveInfinity, float.PositiveInfinity));
+        float offset = Mathf.Max(size, contentWidth * .5f + (extent.x - size) * .5f);
+        var position = sector.ContentAnchor + Vector2.right * (side * offset);
+        if (!Fits(sector, position, extent * .5f)) return Hide();
+        MenuWidgetFactory.Place(text.rectTransform, position, extent);
         text.text = state.BindingHint;
         text.gameObject.SetActive(true);
-        label.gameObject.SetActive(true);
         if (state.PromptService != null && state.BindingAction != null)
           binding = state.PromptService.Bind(text, () =>
             state.PromptService.Resolve(state.BindingAction, InputPromptStyle.Glyph));
         return true;
       }
 
-      private bool Hide()
+      private static bool Fits(RadialSegmentGeometry sector, Vector2 center, Vector2 halfSize)
       {
+        var reverse = new Vector2(halfSize.x, -halfSize.y);
+        return sector.Contains(center - halfSize) && sector.Contains(center + halfSize)
+          && sector.Contains(center - reverse) && sector.Contains(center + reverse);
+      }
+
+      public bool Hide()
+      {
+        binding?.Dispose();
+        binding = null;
         if (text != null) text.gameObject.SetActive(false);
-        if (label != null) label.gameObject.SetActive(false);
         return false;
       }
 
@@ -232,9 +235,7 @@ namespace MToolKit.ContextMenus.Presentation
         binding = null;
         styling.Restore();
         Destroy(text);
-        Destroy(label);
         text = null;
-        label = null;
       }
     }
   }

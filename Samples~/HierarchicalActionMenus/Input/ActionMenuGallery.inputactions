@@ -197,7 +197,29 @@
                 {
                     "name": "",
                     "id": "22f924cb-299e-434d-ac73-6972eae45614",
-                    "path": "<Pointer>/position",
+                    "path": "<Mouse>/position",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "",
+                    "action": "Point",
+                    "isComposite": false,
+                    "isPartOfComposite": false
+                },
+                {
+                    "name": "",
+                    "id": "e8acc7dc-d439-4a94-8af4-25954857e830",
+                    "path": "<Pen>/position",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "",
+                    "action": "Point",
+                    "isComposite": false,
+                    "isPartOfComposite": false
+                },
+                {
+                    "name": "",
+                    "id": "f36d3100-ec6f-479c-b649-20a920146f08",
+                    "path": "<Touchscreen>/touch*/position",
                     "interactions": "",
                     "processors": "",
                     "groups": "",
@@ -209,6 +231,17 @@
                     "name": "",
                     "id": "88f64052-e5aa-48bc-8aa3-c7e146050ea2",
                     "path": "<Mouse>/leftButton",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "",
+                    "action": "Click",
+                    "isComposite": false,
+                    "isPartOfComposite": false
+                },
+                {
+                    "name": "",
+                    "id": "17217caa-3d9e-4bfc-861c-8cd7047fc89c",
+                    "path": "<Touchscreen>/touch*/press",
                     "interactions": "",
                     "processors": "",
                     "groups": "",
@@ -601,27 +634,9 @@
                     "initialStateCheck": false
                 },
                 {
-                    "name": "SwitchRing",
-                    "type": "Button",
-                    "id": "db72ad42-a4ef-4a78-ba2b-8dcef351d50a",
-                    "expectedControlType": "Button",
-                    "processors": "",
-                    "interactions": "",
-                    "initialStateCheck": false
-                },
-                {
                     "name": "Secondary",
                     "type": "Button",
                     "id": "ef8a865d-3f58-44ac-90b5-ab8a1bd1c1f2",
-                    "expectedControlType": "Button",
-                    "processors": "",
-                    "interactions": "",
-                    "initialStateCheck": false
-                },
-                {
-                    "name": "Inspect",
-                    "type": "Button",
-                    "id": "c1789284-aecc-4280-8bf3-c3def2b632cd",
                     "expectedControlType": "Button",
                     "processors": "",
                     "interactions": "",
@@ -646,9 +661,18 @@
                     "initialStateCheck": false
                 },
                 {
-                    "name": "PreviousWheel",
+                    "name": "PreviousWeapon",
                     "type": "Button",
-                    "id": "7b3f66f2-eea3-5912-97ac-1eef21275e7d",
+                    "id": "5a229862-6630-4dcf-8938-5372d5acf0f6",
+                    "expectedControlType": "Button",
+                    "processors": "",
+                    "interactions": "",
+                    "initialStateCheck": false
+                },
+                {
+                    "name": "NextWeapon",
+                    "type": "Button",
+                    "id": "b2804ce8-4ef9-45de-8d3d-8bdd79a11a83",
                     "expectedControlType": "Button",
                     "processors": "",
                     "interactions": "",
@@ -820,7 +844,7 @@
                 {
                     "name": "",
                     "id": "b156808e-89a1-41a5-9e64-8f6e9030d2f6",
-                    "path": "<Gamepad>/buttonSouth",
+                    "path": "<Gamepad>/rightShoulder",
                     "interactions": "",
                     "processors": "",
                     "groups": "",
@@ -918,30 +942,8 @@
                 },
                 {
                     "name": "",
-                    "id": "0a1653f8-124a-4160-be94-82dea2132457",
-                    "path": "<Keyboard>/r",
-                    "interactions": "",
-                    "processors": "",
-                    "groups": "",
-                    "action": "SwitchRing",
-                    "isComposite": false,
-                    "isPartOfComposite": false
-                },
-                {
-                    "name": "",
-                    "id": "725dac88-da5f-4e9b-a4d4-9ec52456d3ff",
-                    "path": "<Gamepad>/rightShoulder",
-                    "interactions": "",
-                    "processors": "",
-                    "groups": "",
-                    "action": "SwitchRing",
-                    "isComposite": false,
-                    "isPartOfComposite": false
-                },
-                {
-                    "name": "",
                     "id": "a197f55a-f600-4dea-af0b-a97f01657302",
-                    "path": "<Keyboard>/q",
+                    "path": "<Keyboard>/x",
                     "interactions": "",
                     "processors": "",
                     "groups": "",
@@ -957,28 +959,6 @@
                     "processors": "",
                     "groups": "",
                     "action": "Secondary",
-                    "isComposite": false,
-                    "isPartOfComposite": false
-                },
-                {
-                    "name": "",
-                    "id": "d811522d-a734-4ff4-a1fd-e467cf300d1e",
-                    "path": "<Keyboard>/e",
-                    "interactions": "",
-                    "processors": "",
-                    "groups": "",
-                    "action": "Inspect",
-                    "isComposite": false,
-                    "isPartOfComposite": false
-                },
-                {
-                    "name": "",
-                    "id": "954b71be-87e8-41f1-8562-67c4f7d43a9d",
-                    "path": "<Gamepad>/buttonNorth",
-                    "interactions": "",
-                    "processors": "",
-                    "groups": "",
-                    "action": "Inspect",
                     "isComposite": false,
                     "isPartOfComposite": false
                 },
@@ -1139,7 +1119,7 @@
                 {
                     "name": "",
                     "id": "872033ee-1cfd-539e-a77d-d3d9c19d26f8",
-                    "path": "<Keyboard>/x",
+                    "path": "<Keyboard>/z",
                     "interactions": "",
                     "processors": "",
                     "groups": "",
@@ -1160,30 +1140,30 @@
                 },
                 {
                     "name": "",
-                    "id": "52e2d6c1-d281-5ecb-9223-cb185d6ea7a1",
-                    "path": "<Keyboard>/z",
+                    "id": "9f493914-4ab2-5b8f-9482-7d1875aa8c56",
+                    "path": "<Keyboard>/q",
                     "interactions": "",
                     "processors": "",
                     "groups": "",
-                    "action": "PreviousWheel",
+                    "action": "PreviousWeapon",
                     "isComposite": false,
                     "isPartOfComposite": false
                 },
                 {
                     "name": "",
-                    "id": "9b96447f-83a5-5adc-b293-9ffef1d21da4",
-                    "path": "<Gamepad>/dpad/left",
+                    "id": "f1dfc6f3-1531-5c7c-9a34-1d943541d4b2",
+                    "path": "<Keyboard>/e",
                     "interactions": "",
                     "processors": "",
                     "groups": "",
-                    "action": "PreviousWheel",
+                    "action": "NextWeapon",
                     "isComposite": false,
                     "isPartOfComposite": false
                 },
                 {
                     "name": "",
                     "id": "eaa4c7a6-2d1e-50ea-a21f-3f20981f21f9",
-                    "path": "<Keyboard>/c",
+                    "path": "<Keyboard>/r",
                     "interactions": "",
                     "processors": "",
                     "groups": "",

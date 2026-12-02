@@ -211,16 +211,22 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
         [InputStandardRoles.Submit] = "Menu/Submit", [InputStandardRoles.PointerSubmit] = "UI/Click",
         [InputStandardRoles.Back] = "Menu/Back", [InputStandardRoles.DismissAll] = "Menu/Cancel",
         [InputStandardRoles.Next] = "Menu/PageForward", [InputStandardRoles.Previous] = "Menu/PageBackward",
-        [InputStandardRoles.CategoryNext] = "Menu/SwitchRing", [InputStandardRoles.Auxiliary] = "Menu/Secondary",
-        [InputStandardRoles.Additional] = "Menu/Inspect",
-        [InputStandardRoles.FurtherAuxiliary1] = "Menu/PreviousVariant"
+        [InputStandardRoles.Auxiliary] = "Menu/PreviousWeapon",
+        [InputStandardRoles.Additional] = "Menu/NextWeapon",
+        [InputStandardRoles.FurtherAuxiliary1] = "Menu/PreviousVariant",
+        [InputStandardRoles.FurtherAuxiliary2] = "Menu/Secondary"
       };
       var shared = config.Resolve(MenuGalleryController.ListContextMenu).ContextInputProfile;
       var radial = config.Resolve(MenuGalleryController.NestedWheelContextMenu).ContextInputProfile;
       foreach (var named in config.Profiles)
       {
+        Assert.That(named.Profile.PreferSingleArtwork,
+          Is.EqualTo(named.Name == MenuGalleryController.NestedWheelContextMenu
+            || named.Name == MenuGalleryController.WheelContextMenu), named.Name);
         var inputProfile = named.Profile.ContextInputProfile;
         Assert.That(inputProfile, Is.Not.Null, named.Name + " needs an authored contextual input profile.");
+        Assert.That(inputProfile.TryResolve(source, InputStandardRoles.CategoryNext, out _), Is.False,
+          named.Name + " uses Confirm and Back for nested navigation.");
         bool isWheel = named.Name == MenuGalleryController.WheelContextMenu;
         bool isRadial = named.Name == MenuGalleryController.NestedWheelContextMenu
           || named.Name == MenuGalleryController.PieContextMenu;
@@ -242,10 +248,29 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
       Assert.That(wheel.DeviceInputProfiles, Has.Length.EqualTo(1));
       Assert.That(wheel.DeviceInputProfiles[0].DeviceLayout, Is.EqualTo("Gamepad"));
       Assert.That(wheel.DeviceInputProfiles[0].Confirmation, Is.EqualTo(MenuConfirmationPolicy.ReleaseToConfirm));
-      Assert.That(wheel.ContextInputProfile.TryResolve(source, MenuInputRoles.PreviousWheel, out var previous), Is.True);
+      Assert.That(wheel.ContextInputProfile.TryResolve(source, MenuInputRoles.PreviousWheel, out _), Is.False);
       Assert.That(wheel.ContextInputProfile.TryResolve(source, MenuInputRoles.NextWheel, out var next), Is.True);
-      Assert.That(previous.Action.bindings.Select(binding => binding.effectivePath), Does.Contain("<Gamepad>/dpad/left"));
+      Assert.That(next.Action.bindings.Select(binding => binding.effectivePath), Does.Contain("<Keyboard>/r"));
       Assert.That(next.Action.bindings.Select(binding => binding.effectivePath), Does.Contain("<Gamepad>/dpad/right"));
+      var keyboardBindings = new Dictionary<string, string>
+      {
+        ["Menu/PreviousWeapon"] = "<Keyboard>/q", ["Menu/NextWeapon"] = "<Keyboard>/e",
+        ["Menu/PreviousVariant"] = "<Keyboard>/z", ["Menu/Secondary"] = "<Keyboard>/x"
+      };
+      foreach (var entry in keyboardBindings)
+        Assert.That(source.RuntimeActions.FindAction(entry.Key, true).bindings.Select(binding => binding.effectivePath),
+          Does.Contain(entry.Value), entry.Key);
+      Assert.That(source.RuntimeActions.FindAction("Menu/Inspect"), Is.Null);
+      Assert.That(source.RuntimeActions.FindAction("Menu/Submit", true).bindings.Select(binding => binding.effectivePath),
+        Is.EquivalentTo(new[] { "<Keyboard>/enter", "<Gamepad>/rightShoulder" }));
+      Assert.That(source.RuntimeActions.FindAction("UI/Point", true).bindings.Select(binding => binding.effectivePath),
+        Does.Contain("<Touchscreen>/touch*/position"));
+      Assert.That(source.RuntimeActions.FindAction("UI/Click", true).bindings.Select(binding => binding.effectivePath),
+        Does.Contain("<Touchscreen>/touch*/press"));
+      var interactions = AssetDatabase.LoadAssetAtPath<MToolKit.ContextMenus.Authoring.MenuSubmenuDefinitionSO>(
+        output + "/Actions/interactions.asset");
+      Assert.That(interactions, Is.Not.Null);
+      Assert.That(interactions.ProfileOverride, Is.Null);
       var aimPaths = source.RuntimeActions.FindAction("Menu/WheelNavigate", true).bindings
         .Select(binding => binding.effectivePath).ToArray();
       Assert.That(aimPaths, Does.Contain("<Gamepad>/rightStick"));
@@ -321,8 +346,8 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
         bool wheel = entry.Name == MenuGalleryController.WheelContextMenu ||
           entry.Name == MenuGalleryController.NestedWheelContextMenu;
         Assert.That(entry.Profile.UseRadialPromptLayout, Is.EqualTo(wheel), entry.Name);
-        Assert.That(entry.Profile.RadialLeftAuxiliaryIndex, Is.EqualTo(wheel ? 2 : -1), entry.Name);
-        Assert.That(entry.Profile.RadialRightAuxiliaryIndex, Is.EqualTo(wheel ? 0 : -1), entry.Name);
+        Assert.That(entry.Profile.RadialLeftAuxiliaryIndex, Is.EqualTo(wheel ? 0 : -1), entry.Name);
+        Assert.That(entry.Profile.RadialRightAuxiliaryIndex, Is.EqualTo(wheel ? 1 : -1), entry.Name);
       }
     }
 

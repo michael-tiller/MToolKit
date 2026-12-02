@@ -64,7 +64,7 @@ MonoBehaviour:
         DrawSegments: 1
         ThemeSet: {fileID: 11400000, guid: 4cba1222dd1f1564fa3246f8cd4c16f8, type: 2}
         RingGap: 10
-        ChildRingWidth: 55
+        ChildRingWidth: 144
         ChildArcDegrees: 120
     - rid: 6067106620727623820
       type: {class: SingleRingMenuStyleRecipe, ns: MToolKit.Editor.ContextMenus, asm: MToolKit.Editor.ContextMenus}
@@ -98,7 +98,7 @@ MonoBehaviour:
         MaximumVisibleItems: 8
         WidgetSize: {x: 96, y: 64}
         InnerRadius: 200
-        RingWidth: 80
+        RingWidth: 144
         StartAngle: 90
         Clockwise: 1
         AngularGap: 5

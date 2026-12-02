@@ -77,25 +77,17 @@ MonoBehaviour:
       internallyBindable: 1
       visibleInSettings: 1
       playerMayRebind: 1
-  - stableGestureGuid: bcab54e4-5229-5ab8-9c19-f42fbaf08160
-    role: {fileID: 11400000, guid: 459086ef4b20436b9e4b959d085ca89e, type: 2}
-    action: {fileID: 11400000, guid: 42c56011cd9c68849b7d36e59eb5c172, type: 2}
-    activation: {fileID: 11400000, guid: 3f346693d83f455790076020a18a7cfe, type: 2}
-    policy:
-      internallyBindable: 1
-      visibleInSettings: 1
-      playerMayRebind: 1
-  - stableGestureGuid: f7afc730-c1b4-5ed0-9b4d-d9e356668e77
+  - stableGestureGuid: db972f38-8f44-5f61-8e6d-9a82c70922d7
     role: {fileID: 11400000, guid: 269c75e2e2a645109a1787cd9b70ec4e, type: 2}
-    action: {fileID: 11400000, guid: 420737ea4fb50d145b7b3e112691c4bd, type: 2}
+    action: {fileID: 11400000, guid: c0ec41247b694805af9328b3e05f4e31, type: 2}
     activation: {fileID: 11400000, guid: 3f346693d83f455790076020a18a7cfe, type: 2}
     policy:
       internallyBindable: 1
       visibleInSettings: 1
       playerMayRebind: 1
-  - stableGestureGuid: 718a00d7-c601-5ac7-8e41-e66d0c0be61e
+  - stableGestureGuid: f9dbcd9a-d53c-5af9-9944-c48e9cfa772f
     role: {fileID: 11400000, guid: c46fae5193884b0994117d6e81aedcc0, type: 2}
-    action: {fileID: 11400000, guid: bbc49c7aa7d06bb4bac7dd9f6e470529, type: 2}
+    action: {fileID: 11400000, guid: 16f87dccc1c84bda88c418ca14a4e376, type: 2}
     activation: {fileID: 11400000, guid: 3f346693d83f455790076020a18a7cfe, type: 2}
     policy:
       internallyBindable: 1
@@ -109,9 +101,9 @@ MonoBehaviour:
       internallyBindable: 1
       visibleInSettings: 1
       playerMayRebind: 1
-  - stableGestureGuid: 61037044-0518-5dfd-a2bd-602ceddbcffd
-    role: {fileID: 11400000, guid: f772cfde6aab587982f1ba943450151c, type: 2}
-    action: {fileID: 11400000, guid: d746243a70835b9d98face751d28e14e, type: 2}
+  - stableGestureGuid: f7afc730-c1b4-5ed0-9b4d-d9e356668e77
+    role: {fileID: 11400000, guid: 768675e0987d53be968b0202821143b8, type: 2}
+    action: {fileID: 11400000, guid: 420737ea4fb50d145b7b3e112691c4bd, type: 2}
     activation: {fileID: 11400000, guid: 3f346693d83f455790076020a18a7cfe, type: 2}
     policy:
       internallyBindable: 1

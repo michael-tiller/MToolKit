@@ -13,15 +13,18 @@ The four styles open the same initial action hierarchy.
 | Profile | Composition |
 | --- | --- |
 | WheelContextMenu | Native ring with icons and artwork, an information center, and a group of Actions, Workshop, and Equipment wheels. |
-| PieContextMenu | Individual button prefabs with no wedge background and no center. Interactions opens the custom child presenter. |
+| PieContextMenu | Individual button prefabs with no wedge background and no center. Submenus replace the current set of buttons. |
 | ListContextMenu | Accessible list with inline foldouts, checked-state indicators, bounded pagination and shared Back navigation. |
 | NestedWheelContextMenu | Default; independent parent/child rings, a 120-degree child arc, center information and secondary controls. Build > Doors > Metal doors demonstrates depth beyond two rings. |
 
-Choose **WheelContextMenu** to see the named root sets. Use the Previous wheel and Next wheel controls above the ring, or their bound inputs, to wrap through the sets in one session. The selection clears on each switch. Workshop and Equipment reuse the corresponding actions from the main hierarchy and can also be supplied as independent action assets.
+Choose **WheelContextMenu** to see the named root sets. The binding above the tab names advances through Actions, Workshop, and Equipment. Switching tabs clears the selection. Aim at an equipment slot to cycle weapons with the glyphs beside its icon. The center option list shows the selected ammunition name, the cycling glyphs, and a row of available ammunition icons.
+The Warfare and RPG sprite atlases are bundled under `Icons/PixelIcons` with their CC0 notice. The saved sample uses these copies for its equipment and action artwork.
 
 The wheel's center is a configuration choice. Assign `Prefabs/CustomCenter.prefab` to its profile's `CenterPrefab` for the fully custom `GalleryCenterWidget`, which displays description, resource cost, variant and binding hints. It uses the same wheel profile and action hierarchy.
 
-**Interactions** carries an authored child-profile override in every profile. It replaces the complete presenter with `GalleryCustomPresenter`, whose own two-column card layout uses the shared session and execution path. The child skin supplies a local selected-color override while retaining semantic theme tokens. Returning to the parent restores its presentation. This branch demonstrates actual presenter replacement; the other branches retain each chosen style.
+**Interactions** opens Greet, Chat, and Conversation using the active style. NestedWheel shows the actions on its child arc. Wheel and Pie replace the active ring or buttons, and List expands the branch inline. `ReplacementCards` is an opt-in example of a full presenter override that you can assign to a submenu asset.
+
+On a touchscreen, tap a gallery style button to open its menu and tap an item to open its submenu or run its action. The same navigation is available using the mouse or controller.
 
 The state is a plain `MenuGalleryState` stored in `MenuContext.Target`. Reusable ScriptableObjects contain definitions only. Preferences includes a noninteractive header, toggle, exclusive choices, and an asynchronous inventory provider. Taking the last inventory item removes that choice on refresh. The disabled recipe displays a structured availability reason. Equipment has independently enabled variant actions, whose refresh updates the center without dismissing the menu.
 
@@ -33,15 +36,15 @@ The side controls change command/secondary availability, invalidate/restore the 
 | Hold wheel | Tab, then click a choice | Left shoulder, then release over a selected command |
 | Aim in radial menus | Mouse | Right stick |
 | Directional navigation | Arrows or WASD | D-pad or left stick in lists |
-| Confirm / Back / Cancel | Enter / Escape / Backspace | South / East / Start |
-| Ring focus | R | Right shoulder |
-| Next variant / inspect / previous variant | Q / E / X | West / North / Left stick press |
-| Previous / next wheel | Z / C | D-pad left / right |
+| Confirm / Back / Cancel | Enter / Escape / Backspace | Right shoulder (R1 / RB) / East / Start |
+| Previous / next weapon in the highlighted slot | Q / E | |
+| Previous / next ammunition | Z / X | Left stick press / West |
+| Next wheel tab | R | D-pad right |
 | Next / previous page | Page Down / Page Up | Right / left trigger |
 | Next style | F2 | Right stick press |
-| Theme / larger / smaller UI | F8 / = / - | Top controls |
+| Theme / larger / smaller UI | F8 / = / - | Left buttons |
 
-All operations use authored Input System actions and runtime clones. The table describes defaults, not action-definition keys. The existing MTK prompt service resolves device-specific hints and falls back to binding display names when no glyph exists. The scene deliberately binds `Player/Fire` to the same control as menu confirm and `Player/Move` to the stick/WASD; its status counters help inspect gameplay suspension and restoration. Confirming while a menu owns input must not increment those gameplay counters. Physical controls held through dismissal remain quarantined until release.
+The gallery uses rebindable Input System actions. The MTK prompt service resolves glyphs for the effective binding and can show a binding name when artwork is unavailable. In the sample, Enter is shared by `Player/Fire` and menu Confirm, and `Player/Move` uses the left stick and WASD. The status counters show whether gameplay input is suspended during the menu and restored after dismissal.
 
 `Input/HeldGamepadWheel.asset` selects release confirmation for a gamepad opening `WheelContextMenu`. The menu's default policy uses explicit confirmation. NestedWheel uses explicit confirmation for parent and leaf selection. Rebind `Menu/WheelNavigate` or `Menu/RadialNavigate` to the left stick to change radial aim. A device input profile can also supply alternate contextual actions or confirmation for selected runtime platforms and device layouts.
 
@@ -56,4 +59,4 @@ Every root style renders the same media examples: **Build** has both a compact i
 The icons and supply-crate artwork are generated original PNG sprites. No Asset Store content, UI Extensions or Procedural UI Tool is required. The sample requires the same Unity Input System, TMP and MTK dependencies as the context-menu module.
 
 The installed package's `Documentation~/ContextMenus.md` and `Documentation~/ContextMenusMigration.md` describe authoring, customization and migration. Run `MToolKit.ContextMenus.Samples.Tests.Editor` in Unity's EditMode Test Runner and `MToolKit.ContextMenus.Samples.Tests.PlayMode` in PlayMode. Inspect the saved scene at different viewport sizes and UI scales, and exercise the mouse, keyboard and physical-controller controls above. Include a development-player check for the input and rendering paths you ship. Compiling the source or generating assets alone does not exercise those interactions.
-The command HUD uses right-aligned label and glyph rows at the bottom right. Style and debug information appear at the top right. The grouped wheel shows its active name and cycle controls at ten and two. Paging controls appear when the focused menu has multiple pages. The gallery uses the pointer-accessible Back row in the HUD. The center stacks auxiliary actions vertically and shows confirmation while an action is selected.
+The left column includes Theme and Next style buttons. The command HUD uses right-aligned menu hints at the bottom right. Style and debug information appear at the top right. One glyph-only button above the wheel names cycles to the next tab and wraps to the first. Paging controls appear when the focused menu has multiple pages. Confirm enters a nested submenu, and Back returns to its parent. The center stacks auxiliary actions vertically and shows confirmation while an action is selected.

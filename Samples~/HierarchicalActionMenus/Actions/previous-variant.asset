@@ -13,13 +13,13 @@ MonoBehaviour:
   m_Name: previous-variant
   m_EditorClassIdentifier: MToolKit.ContextMenus.Samples::MToolKit.ContextMenus.Samples.GalleryVariantDefinitionSO
   Id: gallery.previous-variant
-  Label: Previous variant
+  Label: Previous ammunition
   LabelKey: 
-  Description: 'Select the previous variant for this item.'
+  Description: Choose the previous ammunition type.
   DescriptionKey: 
   TableName: Default String Table
   Icon: {fileID: 0}
-  Image: {fileID: 21300000, guid: 174053b467139d040aa5ef1e7ea33bf7, type: 3}
+  Image: {fileID: -570445644, guid: 17a801a4040e4e19bfe8ae97a81fb364, type: 3}
   BindingHint: {fileID: 11400000, guid: 51703cca56165deebd14ecce9494f16d, type: 2}
   SecondaryActions: []
   <Backwards>k__BackingField: 1

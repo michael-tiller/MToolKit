@@ -4,6 +4,8 @@ using System.Runtime.ExceptionServices;
 using MToolKit.ContextMenus.Hosting;
 using MToolKit.ContextMenus.Presentation;
 using MToolKit.Runtime.Input.Prompts;
+using MToolKit.Runtime.UI.Scaling;
+using MToolKit.Theme.Typeset;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
@@ -33,11 +35,13 @@ namespace MToolKit.ContextMenus.Samples
     private LayoutElement[] columns = Array.Empty<LayoutElement>();
     private float[] naturalWidths = Array.Empty<float>();
     private IContextMenuHostService menu;
+    private UserUiScaleCanvas scaleCanvas;
     private Vector2 normalPosition;
     private bool radialLayout;
     private long generation;
 
-    public void Bind(IInputPromptService prompts, InputActionAsset actions, Action back, IContextMenuHostService menu = null)
+    public void Bind(IInputPromptService prompts, InputActionAsset actions, Action back,
+      IContextMenuHostService menu = null, Typeset glyphTypeset = null)
     {
       if (prompts == null) throw new ArgumentNullException(nameof(prompts));
       if (actions == null) throw new ArgumentNullException(nameof(actions));
@@ -64,16 +68,20 @@ namespace MToolKit.ContextMenus.Samples
           int index = i;
           var row = rows[i]; var action = resolved[i];
           row.LabelTarget.text = row.Label ?? string.Empty;
+          if (glyphTypeset != null)
+          {
+            var preset = row.GlyphTarget.GetComponent<TypesetPreset>()
+              ?? row.GlyphTarget.gameObject.AddComponent<TypesetPreset>();
+            preset.ConfigureTarget(row.GlyphTarget);
+            preset.SetBinding(glyphTypeset, true);
+          }
           columns[i] = row.GlyphTarget.GetComponent<LayoutElement>() ?? row.GlyphTarget.gameObject.AddComponent<LayoutElement>();
           naturalWidths[i] = 28;
           var binding = prompts.Bind(row.GlyphTarget, () =>
           {
             if (this == null || current != generation) return string.Empty;
             string glyph = prompts.Resolve(action, InputPromptStyle.Glyph) ?? string.Empty;
-            // Measure the markup returned by this service. Do not clip a wide Enter/Escape/controller glyph into a fixed28px cell.
-            float width = row.GlyphTarget.font != null
-              ? row.GlyphTarget.GetPreferredValues(glyph, Mathf.Infinity, Mathf.Infinity).x : 0;
-            naturalWidths[index] = string.IsNullOrEmpty(glyph) ? 0 : Mathf.Ceil(Mathf.Max(28, width));
+            naturalWidths[index] = MeasureGlyph(row.GlyphTarget, glyph);
             UpdateColumns();
             return glyph;
           });
@@ -87,6 +95,8 @@ namespace MToolKit.ContextMenus.Samples
           }
         }
         this.menu = menu;
+        scaleCanvas = GetComponentInParent<UserUiScaleCanvas>();
+        if (scaleCanvas != null) scaleCanvas.ConstraintChanged += RefreshColumnWidths;
         if (menu != null)
         {
           // Use the installed presenter because the host can swap to an accessible
@@ -119,7 +129,7 @@ namespace MToolKit.ContextMenus.Samples
           normalPosition = frame.anchoredPosition;
           foreach (var row in Rows ?? Array.Empty<MenuGalleryHudRow>())
           {
-            if (row == null || (row.ActionPath != "Menu/Submit" && row.ActionPath != "Menu/Secondary")) continue;
+            if (row == null || row.ActionPath != "Menu/Submit") continue;
             var rowRoot = row.LabelTarget != null ? row.LabelTarget.transform.parent : null;
             if (rowRoot == null || rowRoot.parent != frame || !rowRoot.gameObject.activeSelf) continue;
             suppressedRows.Add(rowRoot.gameObject);
@@ -139,6 +149,19 @@ namespace MToolKit.ContextMenus.Samples
       if (frame.anchoredPosition != position) frame.anchoredPosition = position;
     }
 
+    private static float MeasureGlyph(TMP_Text target, string glyph)
+    {
+      if (string.IsNullOrEmpty(glyph) || target.font == null) return 0;
+      return Mathf.Ceil(Mathf.Max(28, target.GetPreferredValues(glyph, Mathf.Infinity, Mathf.Infinity).x));
+    }
+
+    private void RefreshColumnWidths()
+    {
+      for (int i = 0; i < naturalWidths.Length; i++)
+        naturalWidths[i] = MeasureGlyph(Rows[i].GlyphTarget, Rows[i].GlyphTarget.text);
+      UpdateColumns();
+    }
+
     private void UpdateColumns()
     {
       float width = 0;
@@ -154,6 +177,8 @@ namespace MToolKit.ContextMenus.Samples
     public void Unbind()
     {
       generation++;
+      if (scaleCanvas != null) scaleCanvas.ConstraintChanged -= RefreshColumnWidths;
+      scaleCanvas = null;
       Canvas.preWillRenderCanvases -= UpdateRadialPromptLayout;
       menu = null;
       SetRadialPromptLayout(false, 0);

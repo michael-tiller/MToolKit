@@ -192,7 +192,9 @@ namespace MToolKit.ContextMenus.Samples
     private void OnTheme(InputAction.CallbackContext _) => ToggleTheme();
     private void OnScaleUp(InputAction.CallbackContext _) => IncreaseScale();
     private void OnScaleDown(InputAction.CallbackContext _) => DecreaseScale();
-    private void OnNextStyle(InputAction.CallbackContext _)
+    private void OnNextStyle(InputAction.CallbackContext _) => NextStyle();
+
+    public void NextStyle()
     {
       string[] styles = { WheelContextMenu, PieContextMenu, ListContextMenu, NestedWheelContextMenu };
       int index = Array.IndexOf(styles, selectedStyle);
@@ -225,7 +227,7 @@ namespace MToolKit.ContextMenus.Samples
           new MenuWheelSet("actions", new MenuLabel("Actions"), actions),
           new MenuWheelSet("workshop", new MenuLabel("Workshop"), WorkshopActions.Create(currentContext)),
           new MenuWheelSet("equipment", new MenuLabel("Equipment"), EquipmentActions.Create(currentContext))
-        });
+        }, initialWheelId: null, forwardOnly: true);
       await Host.OpenAsync(new MenuOpenRequest(actions, currentContext, Canvas,
         position, profileName: style, activationHeld: activationHeld, openingOwner: openingOwner,
         openingGesture: openingGesture, openingDevice: openingDevice, wheelGroup: wheelGroup,
@@ -258,7 +260,10 @@ namespace MToolKit.ContextMenus.Samples
     private void BindHud()
     {
       if (CommandHud != null && prompts != null && input != null)
-        CommandHud.Bind(prompts, input.RuntimeActions, () => service?.Presenter?.Back(), service);
+      {
+        var glyphTypeset = HostConfig.Resolve(WheelContextMenu)?.GetTheme(themes).GetBindingHintTypeset();
+        CommandHud.Bind(prompts, input.RuntimeActions, () => service?.Presenter?.Back(), service, glyphTypeset);
+      }
     }
     private void RefreshStatus()
     {

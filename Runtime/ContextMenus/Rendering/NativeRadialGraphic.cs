@@ -79,13 +79,11 @@ namespace MToolKit.ContextMenus.Rendering
             geometry.StartAngle, sweep, edges, borderColor);
         if (radialBorders && Math.Abs(sweep) < 360)
         {
-          // Side decoration stays inside the gap-trimmed sector envelope.
-          float edgeSweep = Math.Sign(sweep) * Math.Min(Math.Abs(sweep) * .5f,
-            width / Math.Max(1, geometry.InnerRadius) * Mathf.Rad2Deg);
-          AddBand(helper, geometry.InnerRadius, geometry.OuterRadius,
-            geometry.StartAngle, edgeSweep, 1, borderColor);
-          AddBand(helper, geometry.InnerRadius, geometry.OuterRadius,
-            geometry.StartAngle + sweep - edgeSweep, edgeSweep, 1, borderColor);
+          int direction = Math.Sign(sweep);
+          // Limit the offset to half of a narrow sector so the two side strokes do not overlap.
+          float insetLimit = Mathf.Sin(Mathf.Min(Math.Abs(sweep) * .5f, 90) * Mathf.Deg2Rad);
+          AddSideBorder(helper, geometry.StartAngle, direction, width, insetLimit);
+          AddSideBorder(helper, geometry.StartAngle + sweep, direction, width, insetLimit, end: true);
         }
       }
       float highlight = Math.Min(outerHighlightWidth, geometry.OuterRadius - geometry.InnerRadius);
@@ -96,6 +94,27 @@ namespace MToolKit.ContextMenus.Rendering
         AddBand(helper, Math.Max(geometry.InnerRadius, highlightInner - 1), highlightInner,
           geometry.StartAngle, sweep, edges, borderColor);
       AddBand(helper, highlightInner, geometry.OuterRadius, geometry.StartAngle, sweep, edges, outerHighlightColor);
+    }
+
+    private void AddSideBorder(VertexHelper helper, float angle, int direction, float width, float insetLimit, bool end = false)
+    {
+      float radians = angle * Mathf.Deg2Rad;
+      var edge = new Vector2(Mathf.Cos(radians), Mathf.Sin(radians));
+      var inward = new Vector2(-edge.y, edge.x) * (end ? -direction : direction);
+      Vector2 InsetPoint(float radius)
+      {
+        float offset = Mathf.Min(width, radius * insetLimit);
+        return edge * Mathf.Sqrt(radius * radius - offset * offset) + inward * offset;
+      }
+      int first = helper.currentVertCount;
+      helper.AddVert(edge * geometry.InnerRadius, borderColor, Vector2.zero);
+      helper.AddVert(edge * geometry.OuterRadius, borderColor, Vector2.one);
+      helper.AddVert(InsetPoint(geometry.InnerRadius), borderColor, Vector2.zero);
+      helper.AddVert(InsetPoint(geometry.OuterRadius), borderColor, Vector2.one);
+      int leading = end ? first + 2 : first;
+      int trailing = end ? first : first + 2;
+      helper.AddTriangle(leading, leading + 1, trailing);
+      helper.AddTriangle(trailing, leading + 1, trailing + 1);
     }
 
     private static void AddBand(VertexHelper helper, float inner, float outer, float start,

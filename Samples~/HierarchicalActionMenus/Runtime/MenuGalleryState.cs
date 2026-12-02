@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using MToolKit.ContextMenus.Widgets;
+using UnityEngine;
 
 namespace MToolKit.ContextMenus.Samples
 {
@@ -17,24 +18,51 @@ namespace MToolKit.ContextMenus.Samples
       internal void Restore() => Remaining = 3;
     }
 
-    public sealed class Details : IMenuActionDetails
+    public sealed class Details : IMenuActionDetails, IMenuOptionList, IMenuActionVisuals
     {
       private readonly MenuGalleryState state;
       private readonly string cost;
-      public Details(MenuGalleryState state, string cost) { this.state = state; this.cost = cost; }
-      public string CostText => cost ?? string.Empty;
-      public string VariantText => state.Variant;
+      private readonly string slot;
+      private readonly string[] weaponTypes;
+      private readonly Sprite[] weaponImages;
+      public Details(MenuGalleryState state, string cost, string slot = null, string[] weaponTypes = null,
+        Sprite[] ammunitionIcons = null, Sprite[] weaponImages = null)
+      {
+        this.state = state;
+        this.cost = cost;
+        this.slot = slot;
+        this.weaponTypes = weaponTypes ?? Array.Empty<string>();
+        this.weaponImages = weaponImages?.Length == this.weaponTypes.Length ? weaponImages : Array.Empty<Sprite>();
+        var options = Array.Empty<MenuOption>();
+        if (this.weaponTypes.Length > 0 && ammunitionIcons?.Length == Variants.Length)
+        {
+          options = new MenuOption[Variants.Length];
+          for (int i = 0; i < options.Length; i++)
+            options[i] = new MenuOption(new MenuLabel(Variants[i]), ammunitionIcons[i], new MenuLabel(VariantCounts[i]));
+        }
+        Options = options;
+      }
+      public string CostText => weaponTypes.Length > 0 ? state.ActiveWeapon(slot, weaponTypes) : cost ?? string.Empty;
+      public string VariantText => weaponTypes.Length > 0 ? state.Variant : string.Empty;
       public float? Progress => null;
+      public IReadOnlyList<MenuOption> Options { get; }
+      public int SelectedIndex => state.variant;
+      public int PreviousSecondaryIndex => 2;
+      public int NextSecondaryIndex => 3;
+      public Sprite Icon => null;
+      public Sprite Image => weaponImages.Length == 0 ? null : weaponImages[state.WeaponIndex(slot, weaponImages.Length)];
     }
 
     private readonly HashSet<string> toggles = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> choices = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> weaponIndexes = new(StringComparer.Ordinal);
     private readonly StockEntry[] stock =
     {
       new("sample.stock.timber", "Timber", 3), new("sample.stock.stone", "Stone", 3),
       new("sample.stock.fabric", "Fabric", 3)
     };
-    private static readonly string[] Variants = { "Standard ammunition", "Alternate ammunition", "Training ammunition" };
+    private static readonly string[] Variants = { "Normal", "Incendiary", "Explosive" };
+    private static readonly string[] VariantCounts = { "24 / 60", "12 / 30", "6 / 12" };
     private int variant;
     public bool IsValid { get; private set; } = true;
     public bool CommandsEnabled { get; private set; } = true;
@@ -66,6 +94,22 @@ namespace MToolKit.ContextMenus.Samples
       if (!IsValid || !CommandsEnabled) return;
       choices[group] = value; Record(id, label);
     }
+    internal string ActiveWeapon(string slot, string[] weaponTypes) => weaponTypes[WeaponIndex(slot, weaponTypes.Length)];
+
+    private int WeaponIndex(string slot, int count)
+    {
+      weaponIndexes.TryGetValue(slot, out int index);
+      return index % count;
+    }
+
+    internal void CycleWeapon(string slot, string[] weaponTypes, int direction)
+    {
+      if (!IsValid || !VariantsEnabled || weaponTypes.Length < 2) return;
+      weaponIndexes.TryGetValue(slot, out int index);
+      weaponIndexes[slot] = (index + direction + weaponTypes.Length) % weaponTypes.Length;
+      Changed?.Invoke();
+    }
+
     public void CycleVariant(bool backwards = false)
     {
       if (!IsValid || !VariantsEnabled) return;

@@ -12,6 +12,8 @@ not a roadmap milestone.
 
 ### Added
 
+- Add selected-action option strips, state-dependent artwork, and optional forward-only wheel groups. The gallery uses right-shoulder confirmation and supports touchscreen selection. (v1.30.0)
+
 - Add an optional radial prompt layout with a wheel-group strip, selected-wedge glyphs, a viewport action list, and confirmation hints that follow the active gesture. (v1.29.0)
 
 - Add grouped action wheels with independent wheel cycling, reusable wheel-group assets, and device-specific confirmation profiles. The gallery defaults to right-stick aim and supports rebinding to the left stick. (v1.28.0)
@@ -65,6 +67,8 @@ not a roadmap milestone.
 - Consolidate the sample into WheelContextMenu, PieContextMenu, ListContextMenu and NestedWheelContextMenu, retaining the optional custom-center and custom-presenter examples. Preserve renamed profile GUIDs, remove the redundant single-ring preset, and supply shared authoring sources and reproducible themed widget prefabs. (v1.22.0)
 
 ### Fixed
+
+- Center radial artwork, align command prompts, and keep selection on the nearest end when stick aim passes a child arc. Submenus in the gallery retain the selected presentation. (v1.30.0)
 
 - Keep contextual menu controls above overlapping HUD widgets with an optional foreground canvas. Unobscured HUD controls remain clickable. (v1.29.2)
 

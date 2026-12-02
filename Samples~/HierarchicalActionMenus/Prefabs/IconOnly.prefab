@@ -298,6 +298,7 @@ MonoBehaviour:
   <Cost>k__BackingField: {fileID: 0}
   <Variant>k__BackingField: {fileID: 0}
   <Icon>k__BackingField: {fileID: 767229030964401296}
+  <CollapseIconWhenEmpty>k__BackingField: 1
   <ActionImage>k__BackingField: {fileID: 5808806506937620445}
   <Progress>k__BackingField: {fileID: 0}
   <Background>k__BackingField: {fileID: 0}
@@ -592,7 +593,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 306cc8c2b49d7114eaa3623786fc2126, type: 3}
   m_Name: 
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.LayoutElement
-  m_IgnoreLayout: 0
+  m_IgnoreLayout: 1
   m_MinWidth: 28
   m_MinHeight: 24
   m_PreferredWidth: 28

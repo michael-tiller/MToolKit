@@ -54,6 +54,7 @@ namespace MToolKit.ContextMenus
     public IReadOnlyList<MenuWheelSet> Wheels => wheelGroup?.Wheels ?? Array.Empty<MenuWheelSet>();
     public MenuWheelSet ActiveWheel => wheelGroup?.Wheels[activeWheelIndex];
     public bool CanCycleWheels => IsOpen && wheelGroup != null && wheelGroup.Wheels.Count > 1;
+    public bool CanCycleWheelsBackward => CanCycleWheels && !wheelGroup.ForwardOnly;
     // Availability/provider refresh also advances navigationRequest; it does not change user intent.
     internal long NavigationRevision => navigationIntent;
     public IReadOnlyList<MenuAction> Actions => frames.Count == 0 ? Array.Empty<MenuAction>() : Current.VisibleView;
@@ -143,6 +144,7 @@ namespace MToolKit.ContextMenus
     public bool CycleWheel(int direction)
     {
       if (direction == 0 || rebuilding || !EnsureValid() || !CanCycleWheels || IsExecuting) return false;
+      if (direction < 0 && wheelGroup.ForwardOnly) return false;
       int count = wheelGroup.Wheels.Count;
       activeWheelIndex = (activeWheelIndex + Math.Sign(direction) + count) % count;
       navigationRequest++;

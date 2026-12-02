@@ -47,6 +47,7 @@ namespace MToolKit.Editor.ContextMenus
       using (var data = new SerializedObject(layer))
       {
         data.Update();
+        EditorGUILayout.PropertyField(Property(data, nameof(MenuSkin.BindingHintTypeset)));
         var slots = Property(data, nameof(MenuSkin.StateStyles));
         foreach (var state in States)
         {

@@ -54,6 +54,8 @@ namespace MToolKit.ContextMenus.Configuration
     [field: SerializeField] public bool OverrideTheme { get; set; }
     [field: SerializeField] public Typeset LabelTypeset { get; set; }
     [field: SerializeField] public Typeset DescriptionTypeset { get; set; }
+    [field: SerializeField, Tooltip("Typography for control glyphs and keycap captions. Defaults to the description typeset.")]
+    public Typeset BindingHintTypeset { get; set; }
     [field: SerializeField] public Spacing Spacing { get; set; }
 
     /// <summary>Returns the exact authored state slot; null means inheritance.</summary>
@@ -135,10 +137,19 @@ namespace MToolKit.ContextMenus.Configuration
         { typeset = description ? style.DescriptionTypeset : style.LabelTypeset; overrideTheme |= style.OverrideTheme; }
       }
       if (typeset == null) return false;
+      typeset = ResolveTypeset(typeset, overrideTheme, themeService);
+      return true;
+    }
+
+    internal Typeset ResolveBindingHintTypeset(IThemeService themeService)
+      => BindingHintTypeset != null ? ResolveTypeset(BindingHintTypeset, OverrideTheme, themeService) : null;
+
+    private static Typeset ResolveTypeset(Typeset typeset, bool overrideTheme, IThemeService themeService)
+    {
       var theme = Current(themeService);
       if (!overrideTheme && theme != null && theme.TypesetStyleRegistry != null && theme.TypesetStyleRegistry.Typesets != null)
-        typeset = theme.TypesetStyleRegistry.GetTypeset(typeset.Id) ?? typeset;
-      return true;
+        return theme.TypesetStyleRegistry.GetTypeset(typeset.Id) ?? typeset;
+      return typeset;
     }
 
     public Spacing GetSpacing(IThemeService themeService = null)
@@ -201,7 +212,7 @@ namespace MToolKit.ContextMenus.Configuration
     {
       switch (role)
       {
-        case MenuVisualRole.Backdrop: return new Color(0, 0, 0, .35f);
+        case MenuVisualRole.Backdrop: return new Color(0, 0, 0, .5f);
         case MenuVisualRole.Background: return new Color(.04f, .05f, .07f, .95f);
         case MenuVisualRole.Normal: return new Color(.12f, .14f, .18f, .95f);
         case MenuVisualRole.Hovered: return new Color(.22f, .28f, .36f, 1);

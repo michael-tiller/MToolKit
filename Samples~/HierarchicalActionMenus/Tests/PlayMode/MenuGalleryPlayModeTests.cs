@@ -4,6 +4,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using Cysharp.Threading.Tasks;
+using MToolKit.ContextMenus.Authoring;
 using MToolKit.ContextMenus.Configuration;
 using MToolKit.ContextMenus.Geometry;
 using MToolKit.ContextMenus.Hosting;
@@ -252,7 +253,12 @@ namespace MToolKit.ContextMenus.Samples.Tests
           else if (hasImage) imageOnly++;
           else neither++;
         }
-        Assert.That(new[] { iconOnly, imageOnly, both, neither }, Is.EqualTo(new[] { 2, 1, 2, 0 }), style);
+        bool singleArtwork = style == MenuGalleryController.WheelContextMenu
+          || style == MenuGalleryController.NestedWheelContextMenu;
+        var expected = singleArtwork
+          ? new[] { 4, 1, 0, 0 }
+          : new[] { 2, 1, 2, 0 };
+        Assert.That(new[] { iconOnly, imageOnly, both, neither }, Is.EqualTo(expected), style);
         AssertContained();
       }
 
@@ -319,6 +325,14 @@ namespace MToolKit.ContextMenus.Samples.Tests
       var stateProperty = typeof(MenuActionWidget).GetProperty("State", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
       Assert.That(stateProperty, Is.Not.Null);
 
+      void AssertSingleVisual(MenuActionWidget widget, MenuWidgetState state)
+      {
+        bool hasIcon = widget.Icon != null && widget.Icon.isActiveAndEnabled && widget.Icon.sprite != null;
+        bool hasImage = widget.ActionImage != null && widget.ActionImage.isActiveAndEnabled && widget.ActionImage.sprite != null;
+        Assert.That(hasIcon, Is.EqualTo(state.Icon != null), state.Action.Id.Value);
+        Assert.That(hasImage, Is.EqualTo(state.Icon == null && state.Image != null), state.Action.Id.Value);
+      }
+
       HashSet<string> AssertIconOnlySectors(RadialMenuPresenter radial)
       {
         Assert.That(radial, Is.Not.Null, "Validate the native NestedWheel rather than a fallback");
@@ -333,12 +347,14 @@ namespace MToolKit.ContextMenus.Samples.Tests
           bool visibleTitle = widget.Label != null && widget.Label.isActiveAndEnabled
             && widget.Label.gameObject.activeInHierarchy && !string.IsNullOrWhiteSpace(widget.Label.text);
           Assert.That(visibleTitle, Is.False, "NestedWheel sector titles belong in the selected center, not under icons: " + state.Action.Id.Value);
-          if (state.Action.Icon != null)
-            Assert.That(widget.Icon != null && widget.Icon.isActiveAndEnabled && widget.Icon.sprite != null, Is.True,
-              "Keep the supplied sector icon visible: " + state.Action.Id.Value);
-          if (state.Action.Image != null)
-            Assert.That(widget.ActionImage != null && widget.ActionImage.isActiveAndEnabled && widget.ActionImage.sprite != null, Is.True,
-              "Keep independently authored sector artwork visible: " + state.Action.Id.Value);
+          AssertSingleVisual(widget, state);
+          var graphic = state.Icon != null ? widget.Icon : widget.ActionImage;
+          if (graphic != null && graphic.isActiveAndEnabled && graphic.sprite != null)
+          {
+            var center = (Vector2)widget.transform.InverseTransformPoint(
+              graphic.rectTransform.TransformPoint(graphic.rectTransform.rect.center));
+            Assert.That(center.magnitude, Is.LessThan(.1f), state.Action.Id.Value);
+          }
         }
         Assert.That(visibleActions.Count, Is.GreaterThan(0));
         return visibleActions;
@@ -351,12 +367,16 @@ namespace MToolKit.ContextMenus.Samples.Tests
         Assert.That(center, Is.Not.Null);
         Assert.That(center.Label != null && center.Label.isActiveAndEnabled, Is.True);
         Assert.That(center.Label.text, Is.EqualTo(session.Selected.Label.ToString()), "The selected center retains the full shared action title");
+        AssertSingleVisual(center, (MenuWidgetState)stateProperty.GetValue(center));
       }
 
       var rootRadial = gallery.MenuService.Presenter as RadialMenuPresenter;
       Assert.That(AssertIconOnlySectors(rootRadial).Contains("gallery.build"), Is.True);
-      Assert.That(session.Select("gallery.build"), Is.True);
-      yield return Tap(GamepadButton.South);
+      yield return Aim(rootRadial.InnerGeometry.Segments[0]);
+      yield return WaitForPresentationLayout();
+      Assert.That(session.Selected?.Id.Value, Is.EqualTo("gallery.build"));
+      AssertSelectedCenter(rootRadial);
+      yield return Tap(GamepadButton.RightShoulder);
       yield return WaitFor(() => gallery.MenuService.Session.Path.Count == 1, "Controller confirmation did not enter Build");
       yield return WaitForPresentationLayout();
       var buildRadial = gallery.MenuService.Presenter as RadialMenuPresenter;
@@ -367,7 +387,7 @@ namespace MToolKit.ContextMenus.Samples.Tests
       AssertSelectedCenter(buildRadial);
 
       Assert.That(session.Select("gallery.build/gallery.doors"), Is.True);
-      yield return Tap(GamepadButton.South);
+      yield return Tap(GamepadButton.RightShoulder);
       yield return WaitFor(() => gallery.MenuService.Session.Path.Count == 2, "Controller confirmation did not enter Doors");
       yield return WaitForPresentationLayout();
       var doorsRadial = gallery.MenuService.Presenter as RadialMenuPresenter;
@@ -388,7 +408,7 @@ namespace MToolKit.ContextMenus.Samples.Tests
       for (int depth = 0; depth < path.Length; depth++)
       {
         Assert.That(gallery.MenuService.Session.Select(path[depth]), Is.True);
-        yield return Tap(GamepadButton.South);
+        yield return Tap(GamepadButton.RightShoulder);
         int expected = depth + 1;
         yield return WaitFor(() => gallery.MenuService.Session.Path.Count == expected, "Concentric submenu did not enter");
         var radial = gallery.MenuService.Presenter as RadialMenuPresenter;
@@ -421,18 +441,29 @@ namespace MToolKit.ContextMenus.Samples.Tests
     }
 
     [UnityTest]
-    public IEnumerator PieContextMenu_branch_replaces_the_whole_presenter_and_restores_it_after_recursive_Back()
+    public IEnumerator An_explicit_branch_override_replaces_the_presenter_and_restores_it_after_recursive_Back()
     {
-      yield return Open(MenuGalleryController.PieContextMenu);
+      var pie = gallery.HostConfig.Resolve(MenuGalleryController.PieContextMenu);
+      string profileFolder = System.IO.Path.GetDirectoryName(AssetDatabase.GetAssetPath(pie)).Replace('\\', '/');
+      var custom = AssetDatabase.LoadAssetAtPath<MenuProfile>(profileFolder + "/ReplacementCards.asset");
+      Assert.That(custom, Is.Not.Null);
+      var authoredBranch = gallery.ActionSet.Actions.OfType<MenuSubmenuDefinitionSO>()
+        .Single(action => action.Id == "gallery.interactions");
+      var branch = Object.Instantiate(authoredBranch);
+      ownedObjects.Add(branch);
+      branch.ProfileOverride = custom;
+      var context = new MenuContext(gallery.State);
+      yield return gallery.MenuService.OpenAsync(new MenuOpenRequest(new[] { branch.Create(context) },
+        context, gallery.Canvas, new Vector2(Screen.width * .5f, Screen.height * .5f), profile: pie)).ToCoroutine();
       Assert.That(gallery.MenuService.Session.Select("gallery.interactions"), Is.True);
-      yield return Tap(GamepadButton.South);
+      yield return Tap(GamepadButton.RightShoulder);
       yield return WaitFor(() => gallery.MenuService.Presenter is GalleryCustomPresenter, "Authored branch did not replace the entire presenter");
       Assert.That(gallery.MenuService.Session.Path.Count, Is.EqualTo(1));
       Assert.That(gallery.MenuService.Presenter.Root.GetComponentsInChildren<NativeRadialGraphic>().Length, Is.Zero);
       yield return Tap(GamepadButton.DpadDown);
       yield return Tap(GamepadButton.DpadDown);
       Assert.That(gallery.MenuService.Session.Selected.Id.ToString(), Is.EqualTo("gallery.interactions/gallery.conversation"));
-      yield return Tap(GamepadButton.South);
+      yield return Tap(GamepadButton.RightShoulder);
       Assert.That(gallery.MenuService.Session.Path.Count, Is.EqualTo(2));
       Assert.That(gallery.MenuService.Presenter, Is.TypeOf<GalleryCustomPresenter>(), "Ancestor presentation override must survive deeper navigation");
       yield return Tap(GamepadButton.East);
@@ -446,15 +477,110 @@ namespace MToolKit.ContextMenus.Samples.Tests
     }
 
     [UnityTest]
+    public IEnumerator NestedWheel_interactions_and_conversation_keep_the_wheel_with_real_gamepad_input()
+    {
+      yield return Open(MenuGalleryController.NestedWheelContextMenu);
+      var radial = (RadialMenuPresenter)gallery.MenuService.Presenter;
+      var session = gallery.MenuService.Session;
+      yield return Aim(radial.InnerGeometry.Segments[2]);
+      Assert.That(session.Selected?.Id.Value, Is.EqualTo("gallery.interactions"));
+      yield return Tap(GamepadButton.RightShoulder);
+      yield return WaitFor(() => session.Path.Count == 1, "Confirm did not enter Interactions.");
+      Assert.That(gallery.MenuService.Presenter, Is.SameAs(radial));
+      Assert.That(radial.OuterGeometry?.Segments.Count, Is.EqualTo(3));
+      Assert.That(session.Rows.Select(row => row.Action.Label.ToString()),
+        Is.EqualTo(new[] { "Greet", "Chat", "Conversation" }));
+
+      yield return Aim(radial.OuterGeometry.Segments[2]);
+      yield return Tap(GamepadButton.RightShoulder);
+      yield return WaitFor(() => session.Path.Count == 2, "Confirm did not enter Conversation.");
+      Assert.That(gallery.MenuService.Presenter, Is.SameAs(radial));
+      Assert.That(radial.OuterGeometry?.Segments.Count, Is.EqualTo(2));
+      Assert.That(gallery.State.CommandsExecuted, Is.Zero);
+      yield return Tap(GamepadButton.East);
+      Assert.That(session.Path.Count, Is.EqualTo(1));
+      Assert.That(radial.OuterGeometry?.Segments.Count, Is.EqualTo(3));
+      yield return Tap(GamepadButton.East);
+      Assert.That(session.Path.Count, Is.Zero);
+      Assert.That(radial.OuterGeometry, Is.Null);
+    }
+
+    [UnityTest]
+    public IEnumerator Pie_interactions_keeps_its_radial_buttons_and_accepts_touch_and_mouse()
+    {
+      var touch = InputSystem.AddDevice<Touchscreen>();
+      try
+      {
+        gallery.Host.Close();
+        gallery.InputModule.actionsAsset.devices = new InputDevice[] { gamepad, touch };
+        var styleButton = gallery.GetComponentsInChildren<Button>()
+          .Single(button => button.name == MenuGalleryController.PieContextMenu);
+        yield return WaitForPresentationLayout();
+        yield return TapAt(CenterOf((RectTransform)styleButton.transform), 1);
+        yield return WaitFor(() => gallery.MenuService.IsOpen &&
+          gallery.Status.text.StartsWith("Style: PieContextMenu"), "Touch did not open the Pie style.");
+        var radial = (RadialMenuPresenter)gallery.MenuService.Presenter;
+        var session = gallery.MenuService.Session;
+
+        yield return WaitForPresentationLayout();
+        yield return TapAt(PieButtonPosition("Interactions"), 2);
+        yield return WaitFor(() => session.Path.Count == 1, "Touch did not open Interactions.");
+        Assert.That(gallery.MenuService.Presenter, Is.SameAs(radial));
+        Assert.That(radial.InnerGeometry.Segments.Count, Is.EqualTo(3));
+        Assert.That(radial.Root.GetComponentsInChildren<NativeRadialGraphic>(), Is.Empty);
+
+        yield return WaitForPresentationLayout();
+        yield return TapAt(PieButtonPosition("Conversation"), 3);
+        yield return WaitFor(() => session.Path.Count == 2, "Touch did not open Conversation.");
+        Assert.That(gallery.MenuService.Presenter, Is.SameAs(radial));
+        Assert.That(radial.InnerGeometry.Segments.Count, Is.EqualTo(2));
+
+        var back = gallery.CommandHud.Rows.Single(row => row.ActionPath == "Menu/Back").Button;
+        yield return WaitForPresentationLayout();
+        yield return TapAt(CenterOf((RectTransform)back.transform), 4);
+        yield return WaitFor(() => session.Path.Count == 1, "Touch Back did not return to Interactions.");
+        yield return WaitForPresentationLayout();
+        yield return MouseClick(PieButtonPosition("Conversation"));
+        yield return WaitFor(() => session.Path.Count == 2, "Mouse click did not open Conversation.");
+        gallery.InputModule.actionsAsset.devices = new InputDevice[] { gamepad, mouse, touch };
+        yield return WaitForPresentationLayout();
+        yield return TapAt(PieButtonPosition("Ask a question"), 5);
+        Assert.That(gallery.State.CommandsExecuted, Is.EqualTo(1));
+        Assert.That(gallery.State.LastCommand, Does.Contain("gallery.ask"));
+      }
+      finally { InputSystem.RemoveDevice(touch); }
+
+      IEnumerator TapAt(Vector2 point, int id)
+      {
+        InputSystem.QueueStateEvent(touch, new TouchState
+        { touchId = id, position = point, phase = UnityEngine.InputSystem.TouchPhase.Began });
+        yield return null; yield return null;
+        InputSystem.QueueStateEvent(touch, new TouchState
+        { touchId = id, position = point, phase = UnityEngine.InputSystem.TouchPhase.Ended });
+        yield return null; yield return null;
+      }
+
+      Vector2 PieButtonPosition(string label)
+      {
+        var button = FindWidget(label);
+        Assert.That(button, Is.Not.Null, label);
+        return CenterOf((RectTransform)button.transform);
+      }
+
+      Vector2 CenterOf(RectTransform rect)
+        => RectTransformUtility.WorldToScreenPoint(null, rect.TransformPoint(rect.rect.center));
+    }
+
+    [UnityTest]
     public IEnumerator List_gamepad_foldout_renders_live_structured_check_state()
     {
       yield return Open(MenuGalleryController.ListContextMenu);
       Assert.That(gallery.MenuService.Session.Select("gallery.settings"), Is.True);
-      yield return Tap(GamepadButton.South);
+      yield return Tap(GamepadButton.RightShoulder);
       Assert.That(gallery.MenuService.Session.Path.Count, Is.Zero, "Default list navigation must expand inline");
       Assert.That(HasRow("gallery.settings/gallery.snap", 1), Is.True);
       Assert.That(gallery.MenuService.Session.Select("gallery.settings/gallery.snap"), Is.True);
-      yield return Tap(GamepadButton.South);
+      yield return Tap(GamepadButton.RightShoulder);
       Assert.That(gallery.State.IsChecked("gallery.snap"), Is.True);
       Assert.That(gallery.MenuService.IsOpen, Is.True);
       MenuActionWidget snap = FindWidget("Snap to grid");
@@ -464,18 +590,56 @@ namespace MToolKit.ContextMenus.Samples.Tests
       yield return Tap(GamepadButton.DpadDown);
       Assert.That(gallery.MenuService.Session.Selected.Id.ToString(), Is.EqualTo("gallery.settings/gallery.careful"), "Real D-pad input did not navigate the expanded list");
       Assert.That(gallery.MenuService.Session.Select("gallery.settings"), Is.True);
-      yield return Tap(GamepadButton.South);
+      yield return Tap(GamepadButton.RightShoulder);
       Assert.That(HasRow("gallery.settings/gallery.snap", 1), Is.False);
     }
 
     [UnityTest]
-    public IEnumerator Gamepad_analog_ring_focus_and_secondary_use_the_real_rebindable_sample_actions()
+    public IEnumerator Right_stick_overshoot_selects_and_confirms_the_ends_of_the_child_arc()
+    {
+      yield return Open(MenuGalleryController.NestedWheelContextMenu);
+      var radial = (RadialMenuPresenter)gallery.MenuService.Presenter;
+      yield return Aim(radial.InnerGeometry.Segments[1]);
+      yield return Tap(GamepadButton.RightShoulder);
+      var session = gallery.MenuService.Session;
+      yield return WaitFor(() => session.Path.Count == 1 && radial.OuterGeometry != null,
+        "The right shoulder did not open the Equipment arc while aiming with the right stick.");
+      Assert.That(radial.FocusedRing, Is.EqualTo(1));
+
+      var segments = radial.OuterGeometry.Segments;
+      var first = segments[0];
+      var last = segments[segments.Count - 1];
+      yield return Aim(segments[1]);
+      Assert.That(session.Selected?.Id.Value, Is.EqualTo("gallery.equipment/gallery.equip-bow"));
+
+      float direction = Mathf.Sign(first.SweepAngle);
+      float beforeStart = (first.StartAngle - direction * 20) * Mathf.Deg2Rad;
+      rightStick = new Vector2(Mathf.Cos(beforeStart), Mathf.Sin(beforeStart));
+      yield return Send();
+      Assert.That(session.Selected?.Id.Value, Is.EqualTo("gallery.equipment/gallery.equip-revolver"));
+
+      float afterEnd = (last.StartAngle + last.SweepAngle + direction * 20) * Mathf.Deg2Rad;
+      rightStick = new Vector2(Mathf.Cos(afterEnd), Mathf.Sin(afterEnd));
+      yield return Send();
+      Assert.That(session.Selected?.Id.Value, Is.EqualTo("gallery.equipment/gallery.equip-tools"));
+      yield return Tap(GamepadButton.South);
+      Assert.That(session.IsOpen, Is.True, "Face South must leave the aimed menu open.");
+      Assert.That(gallery.State.CommandsExecuted, Is.Zero);
+      Assert.That(gallery.State.GameplayFireEvents, Is.Zero, "Gameplay Fire is suspended while aiming.");
+      yield return Tap(GamepadButton.RightShoulder);
+      Assert.That(gallery.State.CommandsExecuted, Is.EqualTo(1));
+      Assert.That(gallery.State.GameplayFireEvents, Is.Zero);
+      Assert.That(gallery.State.LastCommand, Does.Contain("gallery.equip-tools"));
+    }
+
+    [UnityTest]
+    public IEnumerator Gamepad_confirm_back_and_secondary_use_the_real_rebindable_sample_actions()
     {
       yield return Open(MenuGalleryController.NestedWheelContextMenu);
       var radial = (RadialMenuPresenter)gallery.MenuService.Presenter;
       yield return Aim(radial.InnerGeometry.Segments[1]);
       Assert.That(gallery.MenuService.Session.Selected.Id.ToString(), Is.EqualTo("gallery.equipment"));
-      yield return Tap(GamepadButton.South);
+      yield return Tap(GamepadButton.RightShoulder);
       yield return WaitFor(() => gallery.MenuService.Session.Path.Count == 1, "Gamepad confirmation did not enter equipment");
       radial = (RadialMenuPresenter)gallery.MenuService.Presenter;
       Assert.That(radial.FocusedRing, Is.EqualTo(1));
@@ -491,15 +655,21 @@ namespace MToolKit.ContextMenus.Samples.Tests
       yield return Tap(GamepadButton.West);
       Assert.That(gallery.State.VariantChanges, Is.EqualTo(2), "Secondary availability must be independent of primary availability");
       yield return Tap(GamepadButton.RightShoulder);
-      Assert.That(radial.FocusedRing, Is.Zero);
-      yield return Tap(GamepadButton.RightShoulder);
       Assert.That(radial.FocusedRing, Is.EqualTo(1));
+      Assert.That(gallery.State.CommandsExecuted, Is.Zero, "The shoulder cannot accept a disabled action.");
       gallery.ToggleCommands();
       yield return null;
       Assert.That(gallery.MenuService.Session.Selected.Evaluate(gallery.MenuService.Session.Context).Enabled, Is.True);
+      yield return Tap(GamepadButton.LeftStick);
+      Assert.That(gallery.State.VariantChanges, Is.EqualTo(3));
       yield return Neutral();
-      yield return Tap(GamepadButton.South);
+      yield return Tap(GamepadButton.RightShoulder);
       Assert.That(gallery.State.CommandsExecuted, Is.Zero, "Neutral stick must not confirm a stale angular target");
+      yield return Tap(GamepadButton.East);
+      yield return WaitFor(() => gallery.MenuService.Session.Path.Count == 0, "Back did not return to the parent level");
+      Assert.That(gallery.MenuService.IsOpen, Is.True);
+      Assert.That(radial.FocusedRing, Is.Zero);
+      Assert.That(radial.OuterGeometry, Is.Null);
       Assert.That(gallery.State.GameplayFireEvents, Is.Zero);
       Assert.That(gallery.State.GameplayMoveEvents, Is.Zero);
     }
@@ -522,7 +692,7 @@ namespace MToolKit.ContextMenus.Samples.Tests
       Assert.That(gallery.MenuService.Presenter, Is.TypeOf<RadialMenuPresenter>());
       var radial = (RadialMenuPresenter)gallery.MenuService.Presenter;
       yield return Aim(radial.InnerGeometry.Segments[1]);
-      yield return Tap(GamepadButton.South);
+      yield return Tap(GamepadButton.RightShoulder);
       Assert.That(gallery.MenuService.Session.Path.Count, Is.EqualTo(1));
       radial = (RadialMenuPresenter)gallery.MenuService.Presenter;
       yield return Aim(radial.InnerGeometry.Segments[0]);
@@ -564,43 +734,215 @@ namespace MToolKit.ContextMenus.Samples.Tests
     }
 
     [UnityTest]
+    public IEnumerator Saved_sidebar_buttons_switch_the_theme_and_style()
+    {
+      yield return Open(MenuGalleryController.WheelContextMenu);
+      var buttons = gallery.GetComponentsInChildren<Button>();
+      var themeButton = Array.Find(buttons, button => button.onClick.GetPersistentEventCount() > 0 && button.onClick.GetPersistentMethodName(0) == "ToggleTheme");
+      var nextStyleButton = Array.Find(buttons, button => button.onClick.GetPersistentEventCount() > 0 && button.onClick.GetPersistentMethodName(0) == "NextStyle");
+      Assert.That(themeButton, Is.Not.Null);
+      Assert.That(nextStyleButton, Is.Not.Null);
+      Assert.That(gallery.CommandHud.Rows.Select(row => row.Label), Is.EqualTo(new[] { "Open", "Hold", "Confirm", "Back" }));
+
+      Vector2 Point(Button button)
+      {
+        var rect = (RectTransform)button.transform;
+        return RectTransformUtility.WorldToScreenPoint(null, rect.TransformPoint(rect.rect.center));
+      }
+      var originalTheme = gallery.StandaloneTheme.Current;
+      yield return MouseClick(Point(themeButton));
+      Assert.That(gallery.StandaloneTheme.Current, Is.Not.SameAs(originalTheme));
+      yield return MouseClick(Point(nextStyleButton));
+      yield return WaitFor(() => gallery.MenuService.IsOpen && gallery.Status.text.StartsWith("Style: PieContextMenu"),
+        "Next style did not open the next presentation");
+    }
+
+    [UnityTest]
     public IEnumerator Saved_wheel_group_controls_cycle_root_actions_in_the_same_session()
     {
       yield return Open(MenuGalleryController.WheelContextMenu);
       yield return WaitForPresentationLayout();
       var session = gallery.MenuService.Session;
       var root = gallery.MenuService.Presenter.Root;
-      var previous = FindWidget("Previous wheel");
-      var next = FindWidget("Next wheel");
-      Assert.That(previous, Is.Not.Null, "The grouped wheel needs a clickable Previous wheel control.");
-      Assert.That(next, Is.Not.Null, "The grouped wheel needs a clickable Next wheel control.");
-      AssertWheelControlAngle(root, previous, 150);
-      AssertWheelControlAngle(root, next, 30);
-
+      var next = FindWidget("Next");
+      Assert.That(next, Is.Not.Null, "The grouped wheel needs a clickable Next control.");
+      Assert.That(FindWidget("Previous"), Is.Null, "Use one forward-only control for the gallery tabs.");
+      Assert.That(session.CycleWheel(-1), Is.False);
+      var names = (RectTransform)root.Find("Wheel names");
+      Assert.That(names, Is.Not.Null);
       var nextRect = (RectTransform)next.transform;
+      Assert.That(next.Label.isActiveAndEnabled, Is.False);
+      Assert.That(next.BindingHint.isActiveAndEnabled, Is.True);
+      Assert.That(next.BindingHint.text,
+        Is.EqualTo(gallery.PromptService.Resolve(gallery.RuntimeActions.FindAction("Menu/NextWheel"), InputPromptStyle.Glyph)));
+      Assert.That(nextRect.anchoredPosition.x, Is.EqualTo(names.anchoredPosition.x).Within(.01f));
+      Assert.That(nextRect.anchoredPosition.y + nextRect.rect.yMin, Is.GreaterThan(names.anchoredPosition.y + names.rect.yMax));
+
       var nextPoint = RectTransformUtility.WorldToScreenPoint(null, nextRect.TransformPoint(nextRect.rect.center));
       AssertTopRaycastIsInside(nextPoint, nextRect);
       yield return MouseClick(nextPoint);
       Assert.That(gallery.MenuService.Session, Is.SameAs(session));
       Assert.That(session.Path, Is.Empty);
-      Assert.That(HasRow("gallery.doors", 0), Is.True, "Next wheel should show the Workshop root actions.");
+      Assert.That(HasRow("gallery.doors", 0), Is.True, "Next should show the Workshop root actions.");
       Assert.That(session.Selected, Is.Null, "Cycling must discard the prior selection.");
       Assert.That(gallery.State.CommandsExecuted, Is.Zero);
+      keyboard = InputSystem.AddDevice<Keyboard>();
+      gallery.InputModule.actionsAsset.devices = new InputDevice[] { gamepad, mouse, keyboard };
+      InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.C, Key.Z));
+      yield return null;
+      Assert.That(session.ActiveWheel.Id, Is.EqualTo("workshop"));
+      InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.R));
+      yield return WaitFor(() => session.ActiveWheel.Id == "equipment", "R did not advance to Equipment");
+      InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+      yield return null;
+      InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.R));
+      yield return WaitFor(() => session.ActiveWheel.Id == "actions", "R did not wrap to Actions");
+      InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+      yield return null;
 
       yield return Open(MenuGalleryController.NestedWheelContextMenu);
-      Assert.That(FindWidget("Previous wheel"), Is.Null);
-      Assert.That(FindWidget("Next wheel"), Is.Null);
+      Assert.That(FindWidget("Previous"), Is.Null);
+      Assert.That(FindWidget("Next"), Is.Null);
     }
 
     [UnityTest]
-    public IEnumerator Saved_radial_layout_keeps_local_glyphs_on_the_wedge_and_inspect_in_the_corner()
+    public IEnumerator Saved_wheel_uses_z_x_for_ammo_and_q_e_for_weapon()
     {
       yield return Open(MenuGalleryController.WheelContextMenu);
       var session = gallery.MenuService.Session;
-      Assert.That(session.CycleWheel(-1), Is.True, "The previous root from Actions is Equipment.");
+      Assert.That(session.CycleWheel(1), Is.True);
+      Assert.That(session.CycleWheel(1), Is.True);
+      var radial = (RadialMenuPresenter)gallery.MenuService.Presenter;
+      yield return Aim(radial.InnerGeometry.Segments[0]);
+      var center = radial.Root.GetComponentInChildren<MenuCenterWidget>();
+      Assert.That(center.Label.text, Is.EqualTo("Revolver"));
+      var optionTitle = center.GetComponentsInChildren<TMP_Text>().SingleOrDefault(text => text.name == "Selected option");
+      Assert.That(optionTitle, Is.Not.Null, "The selected equipment displays a reusable center options list.");
+      var optionDetail = center.GetComponentsInChildren<TMP_Text>().SingleOrDefault(text => text.name == "Option detail");
+      Assert.That(optionDetail, Is.Not.Null, "Show the selected option's optional value below the icons.");
+      Assert.That(optionDetail.text, Is.EqualTo("24 / 60"));
+      var revolverImage = center.ActionImage.sprite;
+      Assert.That(revolverImage, Is.Not.Null);
+      var wedge = radial.Root.GetComponentsInChildren<MenuActionWidget>()
+        .Single(widget => widget != center && widget.ActionImage != null && widget.ActionImage.sprite == revolverImage);
+      var options = center.GetComponentsInChildren<Image>().Where(image => image.name == "Option icon").ToArray();
+      Assert.That(options, Has.Length.EqualTo(3));
+      Assert.That(options.All(image => image.sprite != null), Is.True);
+      Assert.That(options[0].color.a, Is.GreaterThan(options[1].color.a));
+
+      keyboard = InputSystem.AddDevice<Keyboard>();
+      gallery.InputModule.actionsAsset.devices = new InputDevice[] { gamepad, keyboard };
+      IEnumerator Press(Key key)
+      {
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState(key));
+        yield return null;
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+        yield return null;
+      }
+
+      yield return Press(Key.Z);
+      Assert.That(optionTitle.text, Is.EqualTo("Explosive"), "Z wraps to the previous option.");
+      Assert.That(optionDetail.text, Is.EqualTo("6 / 12"));
+      yield return WaitForPresentationLayout();
+      Assert.That(optionTitle.textInfo.characterInfo.Take(optionTitle.textInfo.characterCount)
+        .Any(character => character.isVisible), Is.True, "The ammunition choice must be visible after cycling.");
+      Assert.That(optionDetail.textInfo.characterInfo.Take(optionDetail.textInfo.characterCount)
+        .Any(character => character.isVisible), Is.True, "The selected option value must be visible.");
+      Assert.That(options[2].color.a, Is.GreaterThan(options[0].color.a));
+      yield return Press(Key.X);
+      Assert.That(optionTitle.text, Is.EqualTo("Normal"), "X advances the option.");
+      Assert.That(optionDetail.text, Is.EqualTo("24 / 60"));
+      Assert.That(center.Cost.text, Is.EqualTo("Service Revolver"));
+      yield return Press(Key.E);
+      Assert.That(center.Cost.text, Is.EqualTo("Military Pistol"));
+      Assert.That(center.ActionImage.sprite, Is.Not.Null.And.Not.SameAs(revolverImage));
+      Assert.That(wedge.ActionImage.sprite, Is.SameAs(center.ActionImage.sprite));
+      yield return WaitForPresentationLayout();
+      Assert.That(center.Cost.textInfo.characterInfo.Take(center.Cost.textInfo.characterCount)
+        .Any(character => character.isVisible), Is.True, "The weapon choice must be visible after cycling.");
+      yield return Press(Key.Q);
+      Assert.That(center.Cost.text, Is.EqualTo("Service Revolver"));
+      Assert.That(wedge.ActionImage.sprite, Is.SameAs(revolverImage));
+      Assert.That(center.ActionImage.sprite, Is.SameAs(revolverImage));
+      Assert.That(optionTitle.text, Is.EqualTo("Normal"));
+      Assert.That(gallery.State.VariantChanges, Is.EqualTo(2));
+      Assert.That(gallery.State.CommandsExecuted, Is.Zero);
+      Assert.That(gallery.State.GameplayFireEvents, Is.Zero);
+      Assert.That(gallery.MenuService.Session, Is.SameAs(session));
+      Assert.That(session.Selected?.Id.Value, Is.EqualTo("gallery.equip-revolver"));
+
+      yield return Aim(radial.InnerGeometry.Segments[1]);
+      Assert.That(center.Cost.text, Is.EqualTo("Short Bow"));
+      var bowImage = center.ActionImage.sprite;
+      Assert.That(bowImage, Is.Not.Null);
+      yield return Press(Key.E);
+      Assert.That(center.Cost.text, Is.EqualTo("Crossbow"));
+      Assert.That(center.ActionImage.sprite, Is.Not.Null.And.Not.SameAs(bowImage));
+      yield return Aim(radial.InnerGeometry.Segments[0]);
+      Assert.That(center.Cost.text, Is.EqualTo("Service Revolver"));
+      yield return Press(Key.E);
+      yield return Press(Key.Enter);
+      yield return WaitFor(() => !gallery.MenuService.IsOpen, "Confirm did not equip the active weapon.");
+      Assert.That(gallery.State.CommandsExecuted, Is.EqualTo(1));
+      Assert.That(gallery.State.LastCommand, Does.Contain("Military Pistol"));
+      Assert.That(gallery.State.GameplayFireEvents, Is.Zero);
+    }
+
+    [UnityTest]
+    public IEnumerator NestedWheel_keeps_weapon_cycle_glyphs_on_the_outer_sector()
+    {
+      yield return Open(MenuGalleryController.NestedWheelContextMenu);
+      var radial = (RadialMenuPresenter)gallery.MenuService.Presenter;
+      var session = gallery.MenuService.Session;
+      yield return Aim(radial.InnerGeometry.Segments[1]);
+      yield return Tap(GamepadButton.RightShoulder);
+      yield return WaitFor(() => session.Path.Count == 1, "Confirm should enter Equipment.");
+      Assert.That(radial.OuterGeometry, Is.Not.Null);
+
+      keyboard = InputSystem.AddDevice<Keyboard>();
+      gallery.InputModule.actionsAsset.devices = new InputDevice[] { gamepad, keyboard };
+      for (int slot = 0; slot < 2; slot++)
+      {
+        var sector = radial.OuterGeometry.Segments[slot];
+        yield return Aim(sector);
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.RightShift));
+        yield return null;
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+        yield return WaitForPresentationLayout();
+
+        var left = radial.Root.Find("Left wedge hint")?.GetComponent<TMP_Text>();
+        var right = radial.Root.Find("Right wedge hint")?.GetComponent<TMP_Text>();
+        Assert.That(left != null && left.isActiveAndEnabled, Is.True, "Q should fit on the outer weapon sector.");
+        Assert.That(right != null && right.isActiveAndEnabled, Is.True, "E should fit on the outer weapon sector.");
+        Assert.That(left.text, Does.Contain("keycap-q"));
+        Assert.That(right.text, Does.Contain("keycap-e"));
+        var leftPosition = left.rectTransform.anchoredPosition;
+        var rightPosition = right.rectTransform.anchoredPosition;
+        Assert.That(leftPosition.x, Is.LessThan(rightPosition.x));
+        Assert.That(leftPosition.y, Is.EqualTo(rightPosition.y).Within(.01f));
+        Assert.That(sector.Contains(leftPosition) && sector.Contains(rightPosition), Is.True);
+
+        var foreground = radial.Root.GetComponentInParent<Canvas>();
+        Assert.That(foreground.transform.Find("Radial additional actions")?.gameObject.activeInHierarchy, Is.Not.True);
+      }
+      AssertContained();
+    }
+
+    [UnityTest]
+    public IEnumerator Saved_radial_layout_keeps_glyphs_on_the_wedge_and_options_in_the_center()
+    {
+      yield return Open(MenuGalleryController.WheelContextMenu);
+      var session = gallery.MenuService.Session;
+      Assert.That(session.CycleWheel(1), Is.True);
+      Assert.That(session.CycleWheel(1), Is.True, "Equipment is the third gallery wheel.");
       var radial = (RadialMenuPresenter)gallery.MenuService.Presenter;
       yield return Aim(radial.InnerGeometry.Segments[0]);
       Assert.That(session.Selected?.Id.Value, Is.EqualTo("gallery.equip-revolver"));
+      keyboard = InputSystem.AddDevice<Keyboard>();
+      gallery.InputModule.actionsAsset.devices = new InputDevice[] { gamepad, keyboard };
+      InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.RightShift));
+      yield return null;
+      InputSystem.QueueStateEvent(keyboard, new KeyboardState());
       yield return WaitForPresentationLayout();
 
       TMP_Text WedgeHint(string name) => Array.Find(radial.Root.GetComponentsInChildren<TMP_Text>(), text => text.name == name);
@@ -612,51 +954,58 @@ namespace MToolKit.ContextMenus.Samples.Tests
       Assert.That(right, Is.Not.Null);
       Assert.That(left.text, Does.Contain("<sprite"));
       Assert.That(right.text, Does.Contain("<sprite"));
-      Assert.That(left.text, Is.Not.EqualTo(right.text), "Previous and next variant use independent bindings.");
+      Assert.That(left.text, Is.Not.EqualTo(right.text), "Previous and next weapon use independent bindings.");
       Assert.That(left.raycastTarget || right.raycastTarget, Is.False, "Wedge hints must leave selection with the wedge.");
-      Assert.That(WedgeHint("Left wedge action")?.text, Is.EqualTo("Previous variant"));
-      Assert.That(WedgeHint("Right wedge action")?.text, Is.EqualTo("Variant"));
-      Assert.That(FindWidget("Previous wheel")?.Label.isActiveAndEnabled, Is.True);
-      Assert.That(FindWidget("Next wheel")?.Label.isActiveAndEnabled, Is.True);
+      Assert.That(WedgeHint("Left wedge action"), Is.Null);
+      Assert.That(WedgeHint("Right wedge action"), Is.Null);
+      Assert.That(left.rectTransform.anchoredPosition.x, Is.LessThan(right.rectTransform.anchoredPosition.x));
+      Assert.That(left.rectTransform.anchoredPosition.y, Is.EqualTo(right.rectTransform.anchoredPosition.y).Within(.01f));
+      Assert.That(FindWidget("Previous"), Is.Null);
+      Assert.That(FindWidget("Next")?.BindingHint.isActiveAndEnabled, Is.True);
 
       var center = radial.Root.GetComponentInChildren<MenuCenterWidget>();
       Assert.That(center, Is.Not.Null);
       Assert.That(center.Label.text, Is.EqualTo("Revolver"));
-      Assert.That(center.Variant.text, Is.EqualTo("Standard ammunition"));
-
-      var corner = Corner();
-      Assert.That(corner, Is.Not.Null);
-      var cornerTexts = corner.GetComponentsInChildren<TMP_Text>();
-      Assert.That(Array.Exists(cornerTexts, text => text.text == "Inspect"), Is.True);
-      Assert.That(Array.Exists(cornerTexts, text => text.text.Contains("variant", StringComparison.OrdinalIgnoreCase)), Is.False);
-      Assert.That(Array.Exists(cornerTexts, text => text.text.Contains("<sprite")), Is.True);
+      Assert.That(Corner(), Is.Null, "Options and their step controls belong in the center.");
+      var previous = center.GetComponentsInChildren<MenuActionWidget>().Single(widget => widget.name == "Previous option");
+      var next = center.GetComponentsInChildren<MenuActionWidget>().Single(widget => widget.name == "Next option");
+      Assert.That(previous.BindingHint.text, Does.Contain("keycap-z"));
+      Assert.That(next.BindingHint.text, Does.Contain("keycap-x"));
+      Assert.That(previous.Label == null && next.Label == null, Is.True);
       var hudRows = gallery.CommandHud.Rows;
       bool GlobalHintVisible(string action) => Array.Find(hudRows, row => row.ActionPath == action)
         .LabelTarget.gameObject.activeInHierarchy;
       Assert.That(GlobalHintVisible("Menu/Submit"), Is.False);
-      Assert.That(GlobalHintVisible("Menu/Secondary"), Is.False);
+      Assert.That(Array.Exists(hudRows, row => row.ActionPath == "Menu/Secondary"), Is.False);
       Assert.That(GlobalHintVisible("Menu/Back"), Is.True);
 
-      var inspect = (RectTransform)corner.GetComponentInChildren<Button>().transform;
-      var inspectPosition = RectTransformUtility.WorldToScreenPoint(null, inspect.TransformPoint(inspect.rect.center));
+      var control = (RectTransform)previous.Button.transform;
+      var controlPosition = RectTransformUtility.WorldToScreenPoint(null, control.TransformPoint(control.rect.center));
       var foreground = radial.Root.GetComponentInParent<Canvas>();
       var hud = gallery.CommandHud.GetComponentInParent<Canvas>();
       Assert.That(foreground.overrideSorting, Is.True);
       Assert.That(foreground.sortingOrder, Is.GreaterThan(hud.sortingOrder));
       Assert.That(foreground.rootCanvas, Is.SameAs(gallery.Canvas));
-      Assert.That(corner.GetComponentInParent<Canvas>(), Is.SameAs(foreground));
+      Assert.That(previous.GetComponentInParent<Canvas>(), Is.SameAs(foreground));
+      var dimmer = foreground.transform.Find("Menu backdrop")?.GetComponent<Image>();
+      Assert.That(dimmer, Is.Not.Null, "Dim the gallery bars beneath the foreground canvas.");
+      Assert.That(dimmer.color, Is.EqualTo(new Color(0, 0, 0, .5f)));
+      Assert.That(dimmer.raycastTarget, Is.False, "The dimmer must leave pointer routing with the menu and HUD.");
+      Assert.That(dimmer.transform.GetSiblingIndex(), Is.LessThan(radial.Root.GetSiblingIndex()));
 
-      var overlap = new GameObject("HUD button underneath Inspect", typeof(RectTransform), typeof(Image), typeof(Button));
+      var overlap = new GameObject("HUD button underneath previous option", typeof(RectTransform), typeof(Image), typeof(Button));
       var overlapRect = (RectTransform)overlap.transform;
       overlapRect.SetParent(hud.transform, false);
       overlapRect.sizeDelta = new Vector2(32, 32);
-      overlapRect.position = inspect.TransformPoint(inspect.rect.center);
+      overlapRect.position = control.TransformPoint(control.rect.center);
       int hudClicks = 0;
       overlap.GetComponent<Button>().onClick.AddListener(() => hudClicks++);
       yield return WaitForPresentationLayout();
-      AssertTopRaycastIsInside(inspectPosition, inspect);
-      yield return MouseClick(inspectPosition);
-      Assert.That(gallery.State.LastCommand, Does.Contain("gallery.inspect"));
+      AssertTopRaycastIsInside(controlPosition, control);
+      yield return MouseClick(controlPosition);
+      Assert.That(gallery.State.Variant, Is.EqualTo("Explosive"));
+      Assert.That(gallery.State.VariantChanges, Is.EqualTo(1));
+      Assert.That(gallery.State.CommandsExecuted, Is.Zero);
       Assert.That(hudClicks, Is.Zero);
       Assert.That(session.Selected?.Id.Value, Is.EqualTo("gallery.equip-revolver"));
       Assert.That(session.IsOpen, Is.True);
@@ -715,7 +1064,7 @@ namespace MToolKit.ContextMenus.Samples.Tests
       yield return Hold(GamepadButton.LeftShoulder, true);
       yield return WaitFor(() => gallery.MenuService.IsOpen, "Left shoulder did not reopen the wheel group.");
       yield return WaitForPresentationLayout();
-      var nextWheel = FindWidget("Next wheel");
+      var nextWheel = FindWidget("Next");
       Assert.That(nextWheel, Is.Not.Null);
       var nextRect = (RectTransform)nextWheel.transform;
       var nextPoint = RectTransformUtility.WorldToScreenPoint(null, nextRect.TransformPoint(nextRect.rect.center));
@@ -786,14 +1135,14 @@ namespace MToolKit.ContextMenus.Samples.Tests
       yield return Open(MenuGalleryController.NestedWheelContextMenu);
       var radial = (RadialMenuPresenter)gallery.MenuService.Presenter;
       yield return Aim(radial.InnerGeometry.Segments[1]);
-      yield return Tap(GamepadButton.South);
+      yield return Tap(GamepadButton.RightShoulder);
       yield return WaitFor(() => gallery.MenuService.Session.Path.Count == 1, "Equipment did not open.");
       radial = (RadialMenuPresenter)gallery.MenuService.Presenter;
       yield return Aim(radial.OuterGeometry.Segments[0]);
       var session = gallery.MenuService.Session;
       Assert.That(session.Selected.Id.Value, Is.EqualTo("gallery.equipment/gallery.equip-revolver"));
       yield return Tap(GamepadButton.LeftStick);
-      Assert.That(gallery.State.Variant, Is.EqualTo("Training ammunition"),
+      Assert.That(gallery.State.Variant, Is.EqualTo("Explosive"),
         "Previous variant belongs to the third auxiliary binding.");
       Assert.That(gallery.State.VariantChanges, Is.EqualTo(1));
       Assert.That(gallery.MenuService.Session, Is.SameAs(session));
@@ -823,14 +1172,6 @@ namespace MToolKit.ContextMenus.Samples.Tests
       Assert.That(gallery.State.CommandsExecuted, Is.Zero);
     }
 
-    private static void AssertWheelControlAngle(RectTransform root, MenuActionWidget widget, float expected)
-    {
-      var bounds = (RectTransform)widget.transform;
-      var center = root.InverseTransformPoint(bounds.TransformPoint(bounds.rect.center));
-      float angle = Mathf.Atan2(center.y, center.x) * Mathf.Rad2Deg;
-      Assert.That(angle, Is.EqualTo(expected).Within(2));
-    }
-
     [UnityTest]
     public IEnumerator Rendered_center_secondary_owns_an_overlapping_wedge_click_and_executes_once()
     {
@@ -849,9 +1190,9 @@ namespace MToolKit.ContextMenus.Samples.Tests
       Assert.That(radial, Is.Not.Null);
       var center = radial.Root.GetComponentInChildren<MenuCenterWidget>();
       Assert.That(center, Is.Not.Null);
-      var auxiliaries = center.SecondaryContainer.GetComponentsInChildren<Button>();
-      Assert.That(auxiliaries.Length, Is.EqualTo(3));
-      var button = auxiliaries[0];
+      var auxiliaries = center.SecondaryContainer.GetComponentsInChildren<MenuActionWidget>();
+      Assert.That(auxiliaries.Length, Is.EqualTo(4));
+      var button = auxiliaries.Single(widget => widget.Label.text == "Previous ammunition").Button;
       Vector2 point = RectTransformUtility.WorldToScreenPoint(null,
         button.transform.TransformPoint(((RectTransform)button.transform).rect.center));
       Assert.That(RectTransformUtility.ScreenPointToLocalPointInRectangle(radial.Root, point, null, out var local), Is.True);
@@ -1090,6 +1431,8 @@ namespace MToolKit.ContextMenus.Samples.Tests
     public IEnumerator Closing_semantic_submit_does_not_activate_the_restored_sidebar()
     {
       gallery.Host.Close(); yield return Neutral();
+      keyboard = InputSystem.AddDevice<Keyboard>();
+      gallery.InputModule.actionsAsset.devices = new InputDevice[] { gamepad, keyboard };
       Button priorControl = null;
       foreach (var control in gallery.Canvas.GetComponentsInChildren<Button>())
         if (control.onClick.GetPersistentEventCount() > 0) { priorControl = control; break; }
@@ -1117,7 +1460,10 @@ namespace MToolKit.ContextMenus.Samples.Tests
             gameplayActions: gameplay)).ToCoroutine();
           if (gallery.MenuService.Presenter is RadialMenuPresenter radial)
             yield return Aim(radial.InnerGeometry.Segments[0]);
-          yield return Tap(GamepadButton.South);
+          InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Enter));
+          yield return null; yield return null;
+          InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+          yield return null; yield return null;
           if (commands != 1) failures.Add(style + ": command calls=" + commands);
           if (sidebarSubmits != 0) failures.Add(style + ": restored sidebar submits=" + sidebarSubmits);
           if (gallery.MenuService.IsOpen) failures.Add(style + ": menu reopened or failed to close");
@@ -1134,6 +1480,15 @@ namespace MToolKit.ContextMenus.Samples.Tests
     public IEnumerator Live_theme_and_UI_scale_changes_preserve_viewport_containment_at_the_screen_edge()
     {
       yield return Open(MenuGalleryController.WheelContextMenu);
+      var next = FindWidget("Next");
+      Assert.That(next, Is.Not.Null);
+      Assert.That(next.BindingHint.gameObject.activeInHierarchy, Is.True);
+      float initialHintMinimum = next.BindingHint.fontSizeMin;
+      var hintTypeset = gallery.HostConfig.Resolve(MenuGalleryController.WheelContextMenu).GetTheme().GetBindingHintTypeset();
+      Assert.That(initialHintMinimum, Is.EqualTo(hintTypeset.FontSizeMin).Within(.01f));
+      var hudOpen = Array.Find(gallery.CommandHud.Rows, row => row.ActionPath == "Shared/OpenContext");
+      Assert.That(hudOpen.GlyphTarget.fontSizeMin, Is.EqualTo(initialHintMinimum).Within(.01f));
+      float hudLabelSize = hudOpen.LabelTarget.fontSize;
       var graphics = gallery.MenuService.Presenter.Root.GetComponentsInChildren<NativeRadialGraphic>();
       NativeRadialGraphic normal = null;
       foreach (var graphic in graphics) if (graphic.Geometry.SegmentIndex == 1) { normal = graphic; break; }
@@ -1148,6 +1503,12 @@ namespace MToolKit.ContextMenus.Samples.Tests
       yield return null; yield return null;
       Assert.That(gallery.ScaleCanvas.RequestedUserScale, Is.GreaterThan(1));
       Assert.That(gallery.MenuService.IsOpen, Is.True);
+      next = FindWidget("Next");
+      Assert.That(next, Is.Not.Null);
+      Assert.That(next.BindingHint.fontSizeMin, Is.GreaterThan(initialHintMinimum),
+        "The rendered wheel prompt must inherit the adaptive typography floor.");
+      Assert.That(hudOpen.GlyphTarget.fontSizeMin, Is.EqualTo(next.BindingHint.fontSizeMin).Within(.01f));
+      Assert.That(hudOpen.LabelTarget.fontSize, Is.EqualTo(hudLabelSize));
       AssertContained();
       gallery.OpenAtEdge();
       yield return WaitFor(() => gallery.MenuService.IsOpen && gallery.MenuService.Presenter != null, "Scaled edge menu did not open");
@@ -1242,7 +1603,7 @@ namespace MToolKit.ContextMenus.Samples.Tests
         Assert.That(local.y, Is.GreaterThanOrEqualTo(scroll.viewport.rect.yMin - 1));
         Assert.That(local.y, Is.LessThanOrEqualTo(scroll.viewport.rect.yMax + 1));
       }
-      yield return Tap(GamepadButton.South);
+      yield return Tap(GamepadButton.RightShoulder);
       Assert.That(executions, Is.EqualTo(2));
       Assert.That(gallery.State.GameplayFireEvents, Is.Zero);
     }

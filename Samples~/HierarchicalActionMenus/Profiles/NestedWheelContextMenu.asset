@@ -31,7 +31,7 @@ MonoBehaviour:
   <InnerRadius>k__BackingField: 200
   <RingWidth>k__BackingField: 60
   <RingGap>k__BackingField: 10
-  <ChildRingWidth>k__BackingField: 55
+  <ChildRingWidth>k__BackingField: 144
   <StartAngle>k__BackingField: 90
   <Clockwise>k__BackingField: 1
   <AngularGap>k__BackingField: 3
@@ -42,9 +42,10 @@ MonoBehaviour:
   <ListOverflow>k__BackingField: 0
   <WidgetSize>k__BackingField: {x: 96, y: 64}
   <ShowCenter>k__BackingField: 1
+  <PreferSingleArtwork>k__BackingField: 1
   <UseRadialPromptLayout>k__BackingField: 1
-  <RadialLeftAuxiliaryIndex>k__BackingField: 2
-  <RadialRightAuxiliaryIndex>k__BackingField: 0
+  <RadialLeftAuxiliaryIndex>k__BackingField: 0
+  <RadialRightAuxiliaryIndex>k__BackingField: 1
   <ShowBackControl>k__BackingField: 0
   <Backdrop>k__BackingField: 1
   <DrawSegments>k__BackingField: 1
@@ -61,12 +62,13 @@ MonoBehaviour:
     cancel: {fileID: 11400000, guid: e7d270b52a150254ca04b68d3ab4b4c7, type: 2}
     pageForward: {fileID: 11400000, guid: 7fb50e68f8c3659419c49c3df8495339, type: 2}
     pageBackward: {fileID: 11400000, guid: 9fc5bedb272dc9940a9d2286da1b950e, type: 2}
-    switchRing: {fileID: 11400000, guid: 42c56011cd9c68849b7d36e59eb5c172, type: 2}
+    switchRing: {fileID: 0}
     hold: {fileID: 11400000, guid: 8b742f6ae21fc8a4898ffa1c69ea7977, type: 2}
     secondary:
-    - {fileID: 11400000, guid: 420737ea4fb50d145b7b3e112691c4bd, type: 2}
-    - {fileID: 11400000, guid: bbc49c7aa7d06bb4bac7dd9f6e470529, type: 2}
+    - {fileID: 11400000, guid: c0ec41247b694805af9328b3e05f4e31, type: 2}
+    - {fileID: 11400000, guid: 16f87dccc1c84bda88c418ca14a4e376, type: 2}
     - {fileID: 11400000, guid: 51703cca56165deebd14ecce9494f16d, type: 2}
+    - {fileID: 11400000, guid: 420737ea4fb50d145b7b3e112691c4bd, type: 2}
     useNativeUguiNavigation: 0
     routePointerClick: 1
   <AnalogDeadZone>k__BackingField: 0.25

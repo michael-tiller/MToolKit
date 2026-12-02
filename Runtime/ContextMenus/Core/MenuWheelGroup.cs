@@ -25,6 +25,9 @@ namespace MToolKit.ContextMenus
   public sealed class MenuWheelGroup
   {
     public MenuWheelGroup(IReadOnlyList<MenuWheelSet> wheels, string initialWheelId = null)
+      : this(wheels, initialWheelId, false) { }
+
+    public MenuWheelGroup(IReadOnlyList<MenuWheelSet> wheels, string initialWheelId, bool forwardOnly)
     {
       if (wheels == null) throw new ArgumentNullException(nameof(wheels));
       if (wheels.Count == 0) throw new ArgumentException("A wheel group requires at least one wheel.", nameof(wheels));
@@ -44,9 +47,11 @@ namespace MToolKit.ContextMenus
 
       Wheels = Array.AsReadOnly(snapshot);
       InitialIndex = initialIndex;
+      ForwardOnly = forwardOnly;
     }
 
     public IReadOnlyList<MenuWheelSet> Wheels { get; }
+    public bool ForwardOnly { get; }
     internal int InitialIndex { get; }
   }
 }

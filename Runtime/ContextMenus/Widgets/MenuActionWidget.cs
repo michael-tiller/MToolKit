@@ -22,6 +22,8 @@ namespace MToolKit.ContextMenus.Widgets
     [field: SerializeField] public TMP_Text Cost { get; set; }
     [field: SerializeField] public TMP_Text Variant { get; set; }
     [field: SerializeField] public Image Icon { get; set; }
+    [field: SerializeField, Tooltip("Remove the icon from layout when it has no sprite.")]
+    public bool CollapseIconWhenEmpty { get; set; }
     /// <summary>Optional artwork target. Its authored tint is preserved independently of Icon theming.</summary>
     [field: SerializeField] public Image ActionImage { get; set; }
     [field: SerializeField] public Image Progress { get; set; }
@@ -104,7 +106,8 @@ namespace MToolKit.ContextMenus.Widgets
       // Restore the old complete preset bindings before subscription disposal can bind a new owner.
       try { themeBindings.Restore(); } catch (Exception error) { failure = error; }
       // Preset restoration can synchronously bind a replacement. Only the retired empty binding may clear visuals.
-      try { BindSprite(Icon, null, false, generation, null); } catch (Exception error) { failure ??= error; }
+      try { BindSprite(Icon, null, CollapseIconWhenEmpty, generation, null); }
+      catch (Exception error) { failure ??= error; }
       try { BindSprite(ActionImage, null, true, generation, null); } catch (Exception error) { failure ??= error; }
       try { oldTheme?.Dispose(); } catch (Exception error) { failure ??= error; }
       try { oldPrompt?.Dispose(); } catch (Exception error) { failure ??= error; }
@@ -167,8 +170,10 @@ namespace MToolKit.ContextMenus.Widgets
       if (BindingHint != null && promptBinding == null) BindingHint.text = state.BindingHint;
       if (Cost != null) Cost.text = state.Details?.CostText ?? string.Empty;
       if (Variant != null) Variant.text = state.Details?.VariantText ?? string.Empty;
-      if (!BindSprite(Icon, state.Icon, false, generation, state)) return;
-      if (!BindSprite(ActionImage, state.Image, true, generation, state)) return;
+      var icon = state.Icon;
+      var artwork = state.PreferSingleArtwork && Icon != null && icon != null ? null : state.Image;
+      if (!BindSprite(Icon, icon, CollapseIconWhenEmpty, generation, state)) return;
+      if (!BindSprite(ActionImage, artwork, true, generation, state)) return;
       if (Highlight != null) Highlight.enabled = state.IsSelected && !suppressSelectionHighlight;
       if (Check != null) Check.enabled = state.Availability.IsChecked;
       if (Button != null) Button.interactable = state.Availability.Visible && state.Availability.Enabled
@@ -196,7 +201,8 @@ namespace MToolKit.ContextMenus.Widgets
       if (!Owns(generation, state)) return;
       ApplyTypeset(Description, true);
       if (!Owns(generation, state)) return;
-      ApplyTypeset(BindingHint, true);
+      if (BindingHint != null)
+        themeBindings.ApplyTypography(BindingHint, state.Theme.GetBindingHintTypeset(state.ThemeState));
       if (!Owns(generation, state)) return;
       ApplyTypeset(Cost, true);
       if (!Owns(generation, state)) return;
