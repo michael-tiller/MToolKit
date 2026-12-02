@@ -47,6 +47,7 @@ namespace MToolKit.Editor.ContextMenus
     public float ListWidth = 380;
     public float RowHeight = 48;
     public MenuListOverflowPolicy Overflow = MenuListOverflowPolicy.Pagination;
+    public bool ShowActionControls;
     public MenuNavigationPolicy Navigation = MenuNavigationPolicy.Inline;
     public override string DisplayName => "ListContextMenu";
     internal override Type DefaultPresenterType => typeof(MToolKit.ContextMenus.Presentation.ListMenuPresenter);
@@ -61,6 +62,7 @@ namespace MToolKit.Editor.ContextMenus
         profile.ShowCenter = false;
       }
       profile.Navigation = Navigation;
+      profile.ListShowActionControls = ShowActionControls;
     }
   }
 

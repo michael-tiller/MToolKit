@@ -18,7 +18,7 @@ namespace MToolKit.ContextMenus.Samples
       internal void Restore() => Remaining = 3;
     }
 
-    public sealed class Details : IMenuActionDetails, IMenuOptionList, IMenuActionVisuals
+    public sealed class Details : IMenuActionDetails, IMenuOptionList, IMenuActionVisuals, IMenuActionDisplayLabel
     {
       private readonly MenuGalleryState state;
       private readonly string cost;
@@ -42,7 +42,8 @@ namespace MToolKit.ContextMenus.Samples
         }
         Options = options;
       }
-      public string CostText => weaponTypes.Length > 0 ? state.ActiveWeapon(slot, weaponTypes) : cost ?? string.Empty;
+      public MenuLabel? DisplayLabel => weaponTypes.Length > 0 ? new MenuLabel(state.ActiveWeapon(slot, weaponTypes)) : null;
+      public string CostText => DisplayLabel?.Fallback ?? cost ?? string.Empty;
       public string VariantText => weaponTypes.Length > 0 ? state.Variant : string.Empty;
       public float? Progress => null;
       public IReadOnlyList<MenuOption> Options { get; }

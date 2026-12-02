@@ -137,9 +137,12 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
         Assert.That(settings.Style, Is.EqualTo(InputPromptStyle.Glyph));
         Assert.That(settings.Catalog, Is.Not.Null);
         var openAction = controller.InputActions.FindAction("Shared/OpenContext", true);
+        Assert.That(openAction.bindings.Any(binding => binding.effectivePath == "<Touchscreen>/primaryTouch/press" &&
+          binding.effectiveInteractions == "hold(duration=0.45)"), Is.True);
         foreach (var binding in openAction.bindings)
         {
           string bindingPath = binding.effectivePath;
+          if (bindingPath.StartsWith("<Touchscreen>/", StringComparison.Ordinal)) continue;
           var family = bindingPath.StartsWith("<Gamepad>/", StringComparison.Ordinal)
             ? InputGlyphFamily.Generic : InputGlyphFamily.KeyboardAndMouse;
           string control = bindingPath.Substring(bindingPath.IndexOf('/') + 1);
@@ -318,7 +321,7 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
 
       Assert.That(config.Profiles.Length, Is.EqualTo(4), "Visual variations of one wheel are configurations, not duplicate style roots.");
       Assert.That(config.Profiles.Select(value => value.Name), Is.EquivalentTo(expected));
-      AssertWheelPromptProfiles(config);
+      AssertRadialPromptProfiles(config);
       var files = AssetDatabase.FindAssets("t:MenuProfile", new[] { output + "/Profiles" })
         .Select(AssetDatabase.GUIDToAssetPath).Select(Path.GetFileNameWithoutExtension).ToArray();
       Assert.That(files, Is.EquivalentTo(expected.Concat(new[] { "ReplacementCards", "ListFallback" })));
@@ -351,15 +354,19 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
         "The custom center deliberately supplies its own typography.");
     }
 
-    internal static void AssertWheelPromptProfiles(MenuHostConfig config)
+    internal static void AssertRadialPromptProfiles(MenuHostConfig config)
     {
       foreach (var entry in config.Profiles)
       {
-        bool wheel = entry.Name == MenuGalleryController.WheelContextMenu ||
-          entry.Name == MenuGalleryController.NestedWheelContextMenu;
-        Assert.That(entry.Profile.UseRadialPromptLayout, Is.EqualTo(wheel), entry.Name);
-        Assert.That(entry.Profile.RadialLeftAuxiliaryIndex, Is.EqualTo(wheel ? 0 : -1), entry.Name);
-        Assert.That(entry.Profile.RadialRightAuxiliaryIndex, Is.EqualTo(wheel ? 1 : -1), entry.Name);
+        bool radial = entry.Name == MenuGalleryController.WheelContextMenu ||
+          entry.Name == MenuGalleryController.NestedWheelContextMenu ||
+          entry.Name == MenuGalleryController.PieContextMenu;
+        Assert.That(entry.Profile.UseRadialPromptLayout, Is.EqualTo(radial), entry.Name);
+        Assert.That(entry.Profile.ShowCenter, Is.EqualTo(radial), entry.Name);
+        Assert.That(entry.Profile.RadialLeftAuxiliaryIndex, Is.EqualTo(radial ? 0 : -1), entry.Name);
+        Assert.That(entry.Profile.RadialRightAuxiliaryIndex, Is.EqualTo(radial ? 1 : -1), entry.Name);
+        Assert.That(entry.Profile.ShowBackControlInSubmenus,
+          Is.EqualTo(entry.Name == MenuGalleryController.PieContextMenu), entry.Name);
       }
     }
 

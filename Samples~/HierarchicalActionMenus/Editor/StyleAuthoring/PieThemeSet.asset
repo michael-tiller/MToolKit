@@ -15,14 +15,14 @@ MonoBehaviour:
   ThemeOverrides: {fileID: 0}
   PresenterPrefab: {fileID: 8789485477789019510, guid: 3a6eeba1b64e5b9469168b7168d62b49, type: 3}
   ItemPrefab: {fileID: 3831312398048982007, guid: 6350e5f7b989f6d4dace98a1e0d5d645, type: 3}
-  CenterPrefab: {fileID: 0}
+  CenterPrefab: {fileID: 4184151602372344641, guid: 30d599ad9611a564bbc97a0dc15a7e1c, type: 3}
   SecondaryPrefab: {fileID: 0}
   MaximumVisibleItems: 8
   WidgetSize: {x: 300, y: 64}
-  ShowCenter: 0
+  ShowCenter: 1
   Backdrop: 1
   Layout:
-    InnerRadius: 250
+    InnerRadius: 292
     RingWidth: 40
     StartAngle: 90
     Clockwise: 1

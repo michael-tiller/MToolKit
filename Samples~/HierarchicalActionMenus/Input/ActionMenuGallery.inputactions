@@ -498,6 +498,17 @@
                 },
                 {
                     "name": "",
+                    "id": "c75027b9-22f6-48ee-8e1f-c6d7552b6097",
+                    "path": "<Touchscreen>/primaryTouch/press",
+                    "interactions": "hold(duration=0.45)",
+                    "processors": "",
+                    "groups": "",
+                    "action": "OpenContext",
+                    "isComposite": false,
+                    "isPartOfComposite": false
+                },
+                {
+                    "name": "",
                     "id": "a95c3b02-507c-4685-9963-6f51e5855cd9",
                     "path": "<Keyboard>/tab",
                     "interactions": "",

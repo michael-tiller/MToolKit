@@ -74,7 +74,7 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
           Is.EquivalentTo(new[] { "WheelContextMenu", "NestedWheelContextMenu", "PieContextMenu", "ListContextMenu" }));
         foreach (var named in controller.HostConfig.Profiles)
           Assert.That(showBack.GetValue(named.Profile), Is.False, named.Name + ": global Back must be the only Back instruction.");
-        MenuGalleryBuilderTests.AssertWheelPromptProfiles(controller.HostConfig);
+        MenuGalleryBuilderTests.AssertRadialPromptProfiles(controller.HostConfig);
       }
       finally { EditorSceneManager.ClosePreviewScene(scene); }
     }

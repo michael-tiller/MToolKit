@@ -155,6 +155,8 @@ namespace MToolKit.ContextMenus.Samples.Editor
       var list = Profile(outputRoot, "ListContextMenu", listPresenter, row, null, theme.Skin, bindings);
       list.Navigation = MenuNavigationPolicy.Inline; list.ShowCenter = false; list.MaximumVisibleItems = 10;
       list.ListWidth = 380; list.RowHeight = 48; list.Anchor = MenuAnchorPolicy.Centered;
+      list.ListOverflow = MenuListOverflowPolicy.Scrolling;
+      list.ListShowActionControls = true;
       var fallback = Asset<MenuProfile>(outputRoot + "/Profiles/ListFallback.asset");
       EditorUtility.CopySerialized(list, fallback);
       fallback.name = "ListFallback";
@@ -162,9 +164,9 @@ namespace MToolKit.ContextMenus.Samples.Editor
       wheel.SecondaryPrefab = secondary; wheel.AngularGap = 5; wheel.InnerRadius = 200;
       wheel.RingWidth = 144;
       wheel.PreferSingleArtwork = true;
-      var interactions = Profile(outputRoot, "PieContextMenu", radialPresenter, pieItem, null, theme.Skin, bindings);
-      interactions.DrawSegments = false; interactions.ShowCenter = false; interactions.WidgetSize = new Vector2(300, 64);
-      interactions.InnerRadius = 250; interactions.RingWidth = 40;
+      var interactions = Profile(outputRoot, "PieContextMenu", radialPresenter, pieItem, center, theme.Skin, bindings);
+      interactions.DrawSegments = false; interactions.WidgetSize = new Vector2(300, 64);
+      interactions.InnerRadius = 292; interactions.RingWidth = 40;
       interactions.ShowBackControlInSubmenus = true;
       var concentric = Profile(outputRoot, "NestedWheelContextMenu", radialPresenter, iconOnly, center, theme.Skin, bindings);
       concentric.Navigation = MenuNavigationPolicy.Concentric; concentric.RingWidth = 60; concentric.RingGap = 10;
@@ -179,7 +181,7 @@ namespace MToolKit.ContextMenus.Samples.Editor
       wheel.Confirmation = MenuConfirmationPolicy.ReleaseRootLeafToConfirm;
       wheel.DeviceInputProfiles = new[] { heldGamepad };
       concentric.Confirmation = MenuConfirmationPolicy.Explicit;
-      foreach (var profile in new[] { wheel, concentric })
+      foreach (var profile in new[] { wheel, concentric, interactions })
       {
         profile.UseRadialPromptLayout = true;
         profile.RadialLeftAuxiliaryIndex = 0;
@@ -275,6 +277,8 @@ namespace MToolKit.ContextMenus.Samples.Editor
         var shared = asset.AddActionMap("Shared");
         Button(shared, "Pause");
         Button(shared, "OpenContext", "<Mouse>/rightButton", "<Keyboard>/f1", "<Gamepad>/select");
+        shared.FindAction("OpenContext", true).AddBinding("<Touchscreen>/primaryTouch/press",
+          interactions: "hold(duration=0.45)");
         Button(shared, "HoldWheel", "<Keyboard>/tab", "<Gamepad>/leftShoulder");
         Button(shared, "Theme", "<Keyboard>/f8");
         Button(shared, "ScaleUp", "<Keyboard>/equals"); Button(shared, "ScaleDown", "<Keyboard>/minus");

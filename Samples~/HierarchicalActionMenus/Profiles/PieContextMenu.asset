@@ -21,14 +21,14 @@ MonoBehaviour:
     m_EditorAssetChanged: 0
   <FallbackProfile>k__BackingField: {fileID: 11400000, guid: b32d4763b6d55c9c9a86bbb7b72c8508, type: 2}
   <ItemPrefab>k__BackingField: {fileID: 3831312398048982007, guid: 6350e5f7b989f6d4dace98a1e0d5d645, type: 3}
-  <CenterPrefab>k__BackingField: {fileID: 0}
+  <CenterPrefab>k__BackingField: {fileID: 4184151602372344641, guid: 30d599ad9611a564bbc97a0dc15a7e1c, type: 3}
   <SecondaryPrefab>k__BackingField: {fileID: 0}
   <Skin>k__BackingField: {fileID: 11400000, guid: 4d622ddd0ed61e845a7cc53f387753f4, type: 2}
   <SharedThemeOverrides>k__BackingField: {fileID: 11400000, guid: 77fedbd12f5e6ec4db38674f303ce879, type: 2}
   <ThemeOverrides>k__BackingField: {fileID: 0}
   <Navigation>k__BackingField: 1
   <Anchor>k__BackingField: 1
-  <InnerRadius>k__BackingField: 250
+  <InnerRadius>k__BackingField: 292
   <RingWidth>k__BackingField: 40
   <RingGap>k__BackingField: 12
   <ChildRingWidth>k__BackingField: 70
@@ -41,7 +41,10 @@ MonoBehaviour:
   <RowHeight>k__BackingField: 48
   <ListOverflow>k__BackingField: 0
   <WidgetSize>k__BackingField: {x: 300, y: 64}
-  <ShowCenter>k__BackingField: 0
+  <ShowCenter>k__BackingField: 1
+  <UseRadialPromptLayout>k__BackingField: 1
+  <RadialLeftAuxiliaryIndex>k__BackingField: 0
+  <RadialRightAuxiliaryIndex>k__BackingField: 1
   <ShowBackControl>k__BackingField: 0
   <ShowBackControlInSubmenus>k__BackingField: 1
   <Backdrop>k__BackingField: 1

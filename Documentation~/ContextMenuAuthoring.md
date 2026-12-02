@@ -42,6 +42,19 @@ or inside a submenu leaves the menu open for explicit confirmation. Releasing
 with no target at the root cancels. Existing profiles serialize **Legacy** by
 default.
 
+## List row controls
+
+Enable **List Show Action Controls** for triangle disclosures and two rebindable
+secondary controls on the focused row. Set **List Previous Secondary Index** and
+**List Next Secondary Index** to the action's zero-based secondary indices. Use
+-1 to omit a control. The row still confirms its primary action.
+
+Choose **Scrolling** to show a collapsed-by-default option drawer when the
+action metadata implements `IMenuOptionList`. Click the triangle or navigate
+right on the focused row to open it. Back closes the drawer before leaving the
+branch. An action can provide its current localized name through
+`IMenuActionDisplayLabel` so the row updates as its state changes.
+
 ## Radial prompt layout
 
 Enable **Use Radial Prompt Layout** on a radial menu profile to show the
@@ -82,7 +95,7 @@ Each recipe accepts one specific source asset type through Unity's typed object 
 | Style | Recipe | Theme source | Layout |
 | --- | --- | --- | --- |
 | `WheelContextMenu` | `SingleRingMenuStyleRecipe` | `WheelMenuThemeSet` | Radius, ring width, start angle, direction and gaps. |
-| `PieContextMenu` | `ReplacementMenuStyleRecipe` | `PieMenuThemeSet` | Button orbit and size, optional background ring, and a Back control for submenus. |
+| `PieContextMenu` | `ReplacementMenuStyleRecipe` | `PieMenuThemeSet` | Button orbit and size, optional background ring and center widget, and a Back control for submenus. |
 | `ListContextMenu` | `ListMenuStyleRecipe` | `ListMenuThemeSet` | List width, row height and Pagination/Scrolling overflow. |
 | `NestedWheelContextMenu` | `ConcentricMenuStyleRecipe` | `NestedWheelMenuThemeSet` | Independent parent/child widths, inter-ring gap and partial child arc. |
 

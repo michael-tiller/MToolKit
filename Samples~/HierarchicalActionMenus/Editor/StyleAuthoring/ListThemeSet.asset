@@ -24,3 +24,4 @@ MonoBehaviour:
   Layout:
     ListWidth: 380
     RowHeight: 48
+    Overflow: 1

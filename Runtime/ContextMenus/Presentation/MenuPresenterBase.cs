@@ -35,9 +35,12 @@ namespace MToolKit.ContextMenus.Presentation
     private Vector2 footerPosition;
     private float footerWidth, radialNavigationExtent, radialNavigationSpacing;
     private bool radialNavigation;
+    private bool pieCenteredBack;
     private Rect? radialWheelNames;
     private int navigationThemeDepth;
     protected Vector2 NavigationControlSize { get; private set; }
+    protected Vector2 NavigationBackSize => footerControls.Count > 0 && footerControls[0].Visible
+      ? footerControls[0].Size : Vector2.zero;
     private GameObject previousFocus;
     private bool refreshing, analogLatched, holding;
     private long bindingGeneration;
@@ -136,6 +139,7 @@ namespace MToolKit.ContextMenus.Presentation
       backdropGraphic = null;
       footerControls.Clear();
       NavigationControlSize = Vector2.zero;
+      pieCenteredBack = false;
       radialWheelNames = null;
       navigationLease = null; transition = null; transitionCancellation = null; transitionAsset = null;
       transitionGeneration++; hasTransitionSnapshot = false;
@@ -424,13 +428,16 @@ namespace MToolKit.ContextMenus.Presentation
     }
 
     protected MenuWidgetState AuxiliaryStateFor(MenuAction owner, int index)
+      => AuxiliaryStateFor(owner, index, () => InvokeSecondary(index));
+
+    protected MenuWidgetState AuxiliaryStateFor(MenuAction owner, int index, Action activate)
     {
       if (index < 0 || index >= owner.SecondaryActions.Count) return null;
       var auxiliary = owner.SecondaryActions[index];
       if (!auxiliary.Evaluate(Session.Context).Visible) return null;
       var legacy = Profile.InputBindings?.Secondary;
       var hint = auxiliary.BindingHint ?? (legacy != null && index < legacy.Count ? legacy[index] : null);
-      return StateFor(auxiliary, false, () => InvokeSecondary(index), bindingOverride: hint,
+      return StateFor(auxiliary, false, activate, bindingOverride: hint,
         useRole: auxiliary.BindingHint == null, bindingRole: SecondaryRole(index));
     }
 
@@ -541,8 +548,13 @@ namespace MToolKit.ContextMenus.Presentation
     protected void SelectAction(MenuAction action)
     { CancelSelectionReset(); if (IsBound && action != null) Session.Select(action.Id); }
 
-    protected IMenuOptionList BindCenterOptions(MenuAction selected)
+    protected MenuWidgetState ResolveDisplayLabel(MenuWidgetState state)
+      => (state.Action.Metadata as IMenuActionDisplayLabel)?.DisplayLabel is MenuLabel label
+        ? state.WithLabel(Context.Resolve(label)) : state;
+
+    protected IMenuOptionList BindCenterOptions(MenuAction selected, bool includeChoiceSteps, out bool displayedChoiceSteps)
     {
+      displayedChoiceSteps = false;
       if (center == null || !center.GameObject.activeSelf ||
           !center.GameObject.TryGetComponent<MenuCenterWidget>(out var widget)) return null;
       var options = selected?.Metadata as IMenuOptionList;
@@ -554,10 +566,19 @@ namespace MToolKit.ContextMenus.Presentation
         return null;
       }
       var item = items[selectedIndex];
-      return widget.BindOptions(items, selectedIndex, Context.Resolve(item.Label), Context.Resolve(item.Detail),
+      bool displayed = widget.BindOptions(items, selectedIndex, Context.Resolve(item.Label), Context.Resolve(item.Detail),
         AuxiliaryStateFor(selected, options.PreviousSecondaryIndex),
-        AuxiliaryStateFor(selected, options.NextSecondaryIndex), Profile.GetTheme(Context.Themes))
-        ? options : null;
+        AuxiliaryStateFor(selected, options.NextSecondaryIndex), Profile.GetTheme(Context.Themes));
+      if (displayed && includeChoiceSteps)
+      {
+        MenuWidgetState ChoiceStep(int index) => index == options.PreviousSecondaryIndex || index == options.NextSecondaryIndex
+          ? null : AuxiliaryStateFor(selected, index);
+        var left = ChoiceStep(Profile.RadialLeftAuxiliaryIndex);
+        var right = Profile.RadialRightAuxiliaryIndex == Profile.RadialLeftAuxiliaryIndex
+          ? null : ChoiceStep(Profile.RadialRightAuxiliaryIndex);
+        displayedChoiceSteps = widget.BindChoiceSteps(left, right, Profile.MinimumTargetSize);
+      }
+      return displayed ? options : null;
     }
     protected virtual void ActivateAction(MenuAction action)
     {
@@ -601,8 +622,19 @@ namespace MToolKit.ContextMenus.Presentation
     protected void SetFooter(Vector2 position, float width, bool showPagination)
     {
       radialNavigation = false;
+      pieCenteredBack = false;
       footerPosition = position; footerWidth = width;
       SetNavigationState(Session.PageIndex, showPagination ? Session.PageCount : 1);
+    }
+
+    protected void SetPieNavigation(float pageCenterY, int pageIndex, int pageCount, bool canCenterBack)
+    {
+      radialNavigation = false;
+      // Reserve the center for configured information so Back stays put as hover changes.
+      pieCenteredBack = canCenterBack && !Profile.ShowCenter;
+      footerPosition = new Vector2(0, pageCenterY);
+      footerWidth = 0;
+      SetNavigationState(pageIndex, pageCount);
     }
 
     protected void PositionFooter(Vector2 position)
@@ -618,6 +650,7 @@ namespace MToolKit.ContextMenus.Presentation
     protected void SetRadialNavigation(float extent, float spacing, int pageIndex, int pageCount, Rect? wheelNames)
     {
       radialNavigation = true;
+      pieCenteredBack = false;
       radialWheelNames = wheelNames;
       radialNavigationExtent = extent; radialNavigationSpacing = Mathf.Max(0, spacing);
       SetNavigationState(pageIndex, pageCount);
@@ -722,7 +755,7 @@ namespace MToolKit.ContextMenus.Presentation
       var action = Context.ResolveRoleAction(control.Role, control.Binding);
       if (!OwnsNavigation(control, session, generation)) return;
       var prompts = Context.Prompts;
-      Func<string> resolveHint = control.Role.Equals(InputStandardRoles.Back)
+      Func<string> resolveHint = prompts != null && action != null && control.Role.Equals(InputStandardRoles.Back)
         ? () => MenuPresentationContext.ResolvePrimaryGlyph(prompts, action)
         : null;
       string hint = resolveHint?.Invoke() ?? (prompts != null && action != null
@@ -778,12 +811,22 @@ namespace MToolKit.ContextMenus.Presentation
       if (!IsBound || footer == null) return;
       int count = 0;
       float width = 0, height = 0;
+      bool centeredBack = pieCenteredBack && footerControls.Count > 0 && footerControls[0].Visible;
       for (int i = 0; i < footerControls.Count; i++)
       {
-        if (!footerControls[i].Visible) continue;
+        if (!footerControls[i].Visible || i == 0 && centeredBack) continue;
         count++; width += footerControls[i].Size.x; height = Mathf.Max(height, footerControls[i].Size.y);
       }
-      if (count == 0) { NavigationControlSize = Vector2.zero; return; }
+      if (count == 0)
+      {
+        NavigationControlSize = Vector2.zero;
+        if (centeredBack)
+        {
+          MenuWidgetFactory.Place((RectTransform)footer.transform, Vector2.zero, Vector2.zero);
+          PlaceCenteredPieBack(Vector2.zero);
+        }
+        return;
+      }
       if (radialNavigation)
       {
         bool showWheelControls = Session.CanCycleWheels;
@@ -826,10 +869,11 @@ namespace MToolKit.ContextMenus.Presentation
         MenuWidgetFactory.Place((RectTransform)footer.transform, footerPosition, new Vector2(span, height));
         float extra = (span - width - gap * (count - 1)) / count;
         float cursor = -span * .5f;
+        if (centeredBack) PlaceCenteredPieBack(-footerPosition);
         for (int i = 0; i < footerControls.Count; i++)
         {
           var control = footerControls[i];
-          if (!control.Visible) continue;
+          if (!control.Visible || i == 0 && centeredBack) continue;
           var size = new Vector2(control.Size.x + extra, height);
           MenuWidgetFactory.Place((RectTransform)control.Widget.transform, new Vector2(cursor + size.x * .5f, 0), size);
           PlaceNavigationContents(control);
@@ -930,6 +974,13 @@ namespace MToolKit.ContextMenus.Presentation
         var action = Session.Rows[next].Action;
         if (action.Behavior.IsInteractive && Session.Select(action.Id)) break;
       }
+    }
+
+    private void PlaceCenteredPieBack(Vector2 localPosition)
+    {
+      var back = footerControls[0];
+      MenuWidgetFactory.Place((RectTransform)back.Widget.transform, localPosition, back.Size);
+      PlaceNavigationContents(back);
     }
     public virtual void Point(Vector2 position)
     {

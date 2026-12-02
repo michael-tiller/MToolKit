@@ -3,6 +3,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using Cysharp.Threading.Tasks;
 using MToolKit.ContextMenus.Authoring;
 using MToolKit.ContextMenus.Configuration;
@@ -13,6 +14,7 @@ using MToolKit.ContextMenus.Rendering;
 using MToolKit.ContextMenus.Widgets;
 using MToolKit.Theme;
 using MToolKit.Runtime.Input;
+using MToolKit.Runtime.Input.Contexts;
 using MToolKit.Runtime.Input.Prompts;
 using NUnit.Framework;
 using TMPro;
@@ -58,6 +60,14 @@ namespace MToolKit.ContextMenus.Samples.Tests
     private bool capturedInputSettings;
     private CurrentTheme previousGlobalTheme;
     private string pointerTrace;
+    // The regression is a second process-wide InputService owner. The public action
+    // API also checks that the owners' independently authored bindings still work.
+    private static readonly FieldInfo ActiveInputOwner = typeof(InputService)
+      .GetField("activeInstance", BindingFlags.Static | BindingFlags.NonPublic);
+    private InputService priorInputOwner, hostInputOwner, ownedHostInput;
+    private ContextualInputCoordinator hostInputCoordinator;
+    private IInputContextLease hostInputLease;
+    private int hostInputCalls;
 
     [UnitySetUp]
     public IEnumerator LoadSavedGallery()
@@ -89,8 +99,16 @@ namespace MToolKit.ContextMenus.Samples.Tests
       InputSystem.settings.editorInputBehaviorInPlayMode =
         InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
       gamepad = InputSystem.AddDevice<Gamepad>();
+      if (TestContext.CurrentContext.Test.MethodName == nameof(Gallery_keeps_the_existing_input_owner))
+      {
+        PreparePriorInputOwner();
+        yield return Tap(GamepadButton.RightShoulder);
+        Assert.That(hostInputCalls, Is.EqualTo(1), "The prior input owner must handle the shared binding before the gallery loads.");
+        SceneManager.sceneLoaded += InjectPriorInputOwner;
+      }
       var load = EditorSceneManager.LoadSceneAsyncInPlayMode(scenePath, new LoadSceneParameters(LoadSceneMode.Additive));
       yield return WaitFor(() => load.isDone, "Saved gallery scene did not load");
+      SceneManager.sceneLoaded -= InjectPriorInputOwner;
       galleryScene = SceneManager.GetSceneByPath(scenePath);
       Assert.That(galleryScene.IsValid() && galleryScene.isLoaded, Is.True);
       SceneManager.SetActiveScene(galleryScene);
@@ -116,6 +134,7 @@ namespace MToolKit.ContextMenus.Samples.Tests
     [UnityTearDown]
     public IEnumerator RestoreOwnedState()
     {
+      SceneManager.sceneLoaded -= InjectPriorInputOwner;
       if (gallery != null) gallery.Host.Close();
       if (gamepad != null && gamepad.added)
       {
@@ -130,6 +149,20 @@ namespace MToolKit.ContextMenus.Samples.Tests
       }
       // The controller owns the gallery's DontDestroyOnLoad theme and cloned input asset.
       yield return null;
+      if (hostInputOwner != null)
+      {
+        hostInputLease?.Dispose();
+        hostInputCoordinator?.Dispose();
+        ownedHostInput?.Dispose();
+        // Restore the exact prior owner even on RED, where the gallery displaced it.
+        var active = ActiveInputOwner.GetValue(null);
+        if (active == null || ReferenceEquals(active, hostInputOwner))
+          ActiveInputOwner.SetValue(null, priorInputOwner);
+      }
+      hostInputOwner = priorInputOwner = ownedHostInput = null;
+      hostInputCoordinator = null;
+      hostInputLease = null;
+      hostInputCalls = 0;
       if (gamepad != null && gamepad.added) InputSystem.RemoveDevice(gamepad);
       if (mouse != null && mouse.added) InputSystem.RemoveDevice(mouse);
       if (keyboard != null && keyboard.added) InputSystem.RemoveDevice(keyboard);
@@ -158,6 +191,83 @@ namespace MToolKit.ContextMenus.Samples.Tests
         priorEvents.SetSelectedGameObject(priorSelection);
       }
       gallery = null; galleryScene = default;
+    }
+
+    private void PreparePriorInputOwner()
+    {
+      Assert.That(ActiveInputOwner, Is.Not.Null, "The regression must observe the global InputService owner.");
+      priorInputOwner = (InputService)ActiveInputOwner.GetValue(null);
+      var authored = ScriptableObject.CreateInstance<InputActionAsset>();
+      ownedObjects.Add(authored);
+      var action = authored.AddActionMap("Player").AddAction("HostConfirm", InputActionType.Button,
+        "<Gamepad>/rightShoulder");
+      _ = action.id;
+      authored.devices = new InputDevice[] { gamepad };
+      hostInputOwner = priorInputOwner;
+      if (hostInputOwner?.RuntimeActions?.enabled != true)
+      {
+        hostInputOwner = ownedHostInput = new InputService();
+        hostInputOwner.Initialize(authored);
+        hostInputOwner.RuntimeActions.devices = new InputDevice[] { gamepad };
+        hostInputOwner.Enable();
+      }
+      var runtime = hostInputOwner.ResolveRuntimeAction(action);
+      if (ownedHostInput != null) Assert.That(runtime, Is.Not.SameAs(action), "The host must use its own action clone.");
+      runtime.Enable();
+      hostInputCoordinator = new ContextualInputCoordinator(hostInputOwner);
+      var command = InputCommand.Create(new InputCommandId(Guid.NewGuid()), this, new InputCommandState(true, true),
+        (fixture, _, __) =>
+        {
+          fixture.hostInputCalls++;
+          return UniTask.FromResult(InputInvocationResult.Invoked);
+        });
+      hostInputLease = hostInputCoordinator.Register(new InputContextSpec(this, new InputContextId(Guid.NewGuid()),
+        0, false, true, new[] { new InputContextClaim(InputStandardRoles.Submit, runtime, command) }));
+    }
+
+    private void InjectPriorInputOwner(Scene scene, LoadSceneMode mode)
+    {
+      // The existing controller has no host argument. Keep this regression executable
+      // on the old code so it can reproduce the duplicate before the fix.
+      var construct = typeof(MenuGalleryController).GetMethod(nameof(MenuGalleryController.Construct),
+        new[] { typeof(IInputPromptService), typeof(IThemeService), typeof(IContextualInputCoordinator) });
+      if (construct == null) return;
+      foreach (var root in scene.GetRootGameObjects())
+      {
+        var controller = root.GetComponentInChildren<MenuGalleryController>(true);
+        if (controller != null) construct.Invoke(controller, new object[] { null, null, hostInputCoordinator });
+      }
+    }
+
+    [UnityTest]
+    public IEnumerator Gallery_keeps_the_existing_input_owner()
+    {
+      var hostRuntime = hostInputOwner.RuntimeActions;
+      Assert.That(gallery.RuntimeActions, Is.Not.SameAs(hostRuntime));
+      Assert.That(gallery.RuntimeActions, Is.SameAs(gallery.InputModule.actionsAsset));
+      Assert.That(ActiveInputOwner.GetValue(null), Is.SameAs(hostInputOwner),
+        "Loading the gallery displaced the prior InputService.");
+
+      var session = gallery.MenuService.Session;
+      Assert.That(session.Select("gallery.build"), Is.True);
+      yield return Tap(GamepadButton.RightShoulder);
+      yield return WaitFor(() => session.Path.Count == 1, "The gallery did not handle its own confirm binding.");
+      Assert.That(hostInputCalls, Is.EqualTo(1), "The gallery also sent confirm to the prior input owner.");
+
+      var galleryEvents = gallery.InputModule.GetComponent<EventSystem>();
+      gallery.enabled = false;
+      Assert.That(galleryEvents.enabled, Is.False, "A disabled gallery must relinquish its EventSystem.");
+      gallery.enabled = true;
+      Assert.That(EventSystem.current, Is.SameAs(galleryEvents));
+
+      if (priorActiveScene.IsValid() && priorActiveScene.isLoaded) SceneManager.SetActiveScene(priorActiveScene);
+      var unload = SceneManager.UnloadSceneAsync(galleryScene);
+      Assert.That(unload, Is.Not.Null, "Unable to unload the gallery scene.");
+      yield return WaitFor(() => unload.isDone, "Gallery scene did not unload.");
+      Assert.That(ActiveInputOwner.GetValue(null), Is.SameAs(hostInputOwner));
+      Assert.That(hostInputOwner.RuntimeActions, Is.SameAs(hostRuntime));
+      yield return Tap(GamepadButton.RightShoulder);
+      Assert.That(hostInputCalls, Is.EqualTo(2), "The prior input owner did not resume after the gallery unloaded.");
     }
 
     [UnityTest]
@@ -780,6 +890,102 @@ namespace MToolKit.ContextMenus.Samples.Tests
     }
 
     [UnityTest]
+    public IEnumerator List_equipment_updates_weapon_glyphs_and_keeps_ammunition_collapsed()
+    {
+      yield return Open(MenuGalleryController.ListContextMenu);
+      keyboard = InputSystem.AddDevice<Keyboard>();
+      mouse = InputSystem.AddDevice<Mouse>();
+      var asset = gallery.InputModule.actionsAsset;
+      asset.devices = new InputDevice[] { gamepad, keyboard, mouse };
+      var prompts = (InputPromptService)gallery.PromptService;
+      prompts.SetContext(new InputPromptContext(keyboard));
+      var session = gallery.MenuService.Session;
+      const string equipment = "gallery.equipment";
+      const string revolver = "gallery.equipment/gallery.equip-revolver";
+      const string bow = "gallery.equipment/gallery.equip-bow";
+      var root = gallery.MenuService.Presenter.Root;
+
+      Button Control(string name) => root.GetComponentsInChildren<Button>()
+        .SingleOrDefault(button => button.name == name);
+      Vector2 Center(Button button)
+      {
+        Assert.That(button, Is.Not.Null);
+        var rect = (RectTransform)button.transform;
+        return RectTransformUtility.WorldToScreenPoint(null, rect.TransformPoint(rect.rect.center));
+      }
+
+      yield return WaitForPresentationLayout();
+      Assert.That(FindWidget("Service Revolver"), Is.Null, "Equipment must start collapsed.");
+      yield return MouseClick(Center(Control("Disclosure " + equipment)));
+      yield return WaitFor(() => FindWidget("Service Revolver") != null,
+        "The equipment disclosure must reveal the live weapon name as its main row label.");
+      asset.devices = new InputDevice[] { gamepad, keyboard, mouse };
+      Assert.That(session.Select(revolver), Is.True);
+      yield return WaitForPresentationLayout();
+      var row = FindWidget("Service Revolver");
+      var original = row.ActionImage.sprite;
+      Assert.That(Control("Disclosure " + bow), Is.Not.Null);
+      var previous = Control("Previous weapon " + revolver);
+      var next = Control("Next weapon " + revolver);
+      Assert.That(previous, Is.Not.Null);
+      Assert.That(next, Is.Not.Null);
+      Assert.That(previous.GetComponent<MenuActionWidget>().BindingHint.text, Is.EqualTo(
+        prompts.ResolvePath("<Keyboard>/q", InputPromptStyle.Glyph, new InputPromptContext(keyboard))));
+      Assert.That(next.GetComponent<MenuActionWidget>().BindingHint.text, Is.EqualTo(
+        prompts.ResolvePath("<Keyboard>/e", InputPromptStyle.Glyph, new InputPromptContext(keyboard))));
+      Assert.That(root.GetComponentsInChildren<RectTransform>().Any(rect => rect.name == "Option list"), Is.False);
+
+      InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.E));
+      yield return null; yield return null;
+      InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+      yield return WaitFor(() => FindWidget("Military Pistol") != null, "E did not refresh the visible weapon name.");
+      Assert.That(FindWidget("Military Pistol").ActionImage.sprite, Is.Not.SameAs(original));
+
+      yield return MouseClick(Center(Control("Previous weapon " + revolver)));
+      yield return WaitFor(() => FindWidget("Service Revolver") != null, "The Q glyph was not an actionable control.");
+      Assert.That(gallery.State.CommandsExecuted, Is.Zero, "Weapon cycling must not equip the weapon.");
+      yield return MouseClick(Center(Control("Disclosure " + revolver)));
+      yield return WaitFor(() => root.GetComponentsInChildren<RectTransform>().Any(rect => rect.name == "Option list"),
+        "The ammunition disclosure did not reveal the shared option list.");
+      Assert.That(root.GetComponentsInChildren<TMP_Text>().Any(label => label.text == "Normal"), Is.True);
+      Assert.That(root.GetComponentsInChildren<TMP_Text>().Any(label => label.text == "24 / 60"), Is.True);
+      Assert.That(gallery.State.CommandsExecuted, Is.Zero);
+      AssertContained();
+      var panel = root.GetComponentsInChildren<RectTransform>().Single(rect => rect.name == "Option list");
+      var optionCorners = new Vector3[4];
+      var followingCorners = new Vector3[4];
+      panel.GetWorldCorners(optionCorners);
+      ((RectTransform)FindWidget("Short Bow").transform).GetWorldCorners(followingCorners);
+      Assert.That(optionCorners[0].y, Is.GreaterThanOrEqualTo(followingCorners[1].y - .1f),
+        "The ammunition drawer must fit before the next equipment row.");
+
+      asset.devices = new InputDevice[] { gamepad, keyboard, mouse };
+      InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.X));
+      yield return null; yield return null;
+      InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+      yield return WaitFor(() => root.GetComponentsInChildren<TMP_Text>().Any(label => label.text == "Incendiary"),
+        "Ammunition cycling did not refresh the expanded option label.");
+      yield return MouseClick(Center(Control("Disclosure " + revolver)));
+      Assert.That(root.GetComponentsInChildren<RectTransform>().Any(rect => rect.name == "Option list"), Is.False);
+      Assert.That(gallery.State.CommandsExecuted, Is.Zero);
+      Assert.That(session.Select(revolver), Is.True);
+      yield return Stick(Vector2.right);
+      yield return WaitFor(() => root.GetComponentsInChildren<RectTransform>().Any(rect => rect.name == "Option list"),
+        "Controller navigation must be able to open the drawer.");
+      yield return Stick(Vector2.zero);
+      yield return Tap(GamepadButton.East);
+      Assert.That(root.GetComponentsInChildren<RectTransform>().Any(rect => rect.name == "Option list"), Is.False);
+      Assert.That(session.Selected?.Id.Value, Is.EqualTo(revolver));
+      asset.devices = new InputDevice[] { gamepad, keyboard, mouse };
+      InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Enter));
+      yield return WaitFor(() => !gallery.MenuService.IsOpen, "Confirm must still equip the weapon.");
+      InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+      Assert.That(gallery.State.CommandsExecuted, Is.EqualTo(1));
+      Assert.That(gallery.State.LastCommand, Does.StartWith("Service Revolver"));
+      prompts.SetContext(null);
+    }
+
+    [UnityTest]
     public IEnumerator Hovered_branch_and_corner_share_the_primary_confirm_glyph_and_fallback()
     {
       gallery.Host.Close();
@@ -921,6 +1127,82 @@ namespace MToolKit.ContextMenus.Samples.Tests
     }
 
     [UnityTest]
+    public IEnumerator Touch_long_press_opens_persistently_and_taps_navigate()
+    {
+      yield return Open(MenuGalleryController.PieContextMenu);
+      gallery.Host.Close();
+      hudTouchscreen = InputSystem.AddDevice<Touchscreen>();
+      keyboard = InputSystem.AddDevice<Keyboard>();
+      gallery.InputModule.actionsAsset.devices = new InputDevice[] { hudTouchscreen, keyboard };
+      var center = new Vector2(Screen.width * .5f, Screen.height * .5f);
+
+      void Touch(int id, Vector2 position, UnityEngine.InputSystem.TouchPhase phase)
+      {
+        InputSystem.QueueStateEvent(hudTouchscreen, new TouchState { touchId = id, position = position, phase = phase });
+      }
+      IEnumerator Tap(string label, int id)
+      {
+        var widget = FindWidget(label);
+        Assert.That(widget, Is.Not.Null, label);
+        var rect = (RectTransform)widget.Button.transform;
+        var point = RectTransformUtility.WorldToScreenPoint(null, rect.TransformPoint(rect.rect.center));
+        AssertTopRaycastIsInside(point, widget.transform);
+        Touch(id, point, UnityEngine.InputSystem.TouchPhase.Began);
+        yield return null; yield return null;
+        Touch(id, point, UnityEngine.InputSystem.TouchPhase.Ended);
+        yield return null; yield return null;
+      }
+
+      Touch(81, center, UnityEngine.InputSystem.TouchPhase.Began);
+      yield return null;
+      Touch(81, center, UnityEngine.InputSystem.TouchPhase.Ended);
+      yield return new WaitForSecondsRealtime(.5f);
+      Assert.That(gallery.MenuService.IsOpen, Is.False, "A short tap must leave the closed menu alone.");
+
+      var openAction = gallery.RuntimeActions.FindAction("Shared/OpenContext", true);
+      double heldSeconds = 0;
+      void CaptureHold(InputAction.CallbackContext callback) => heldSeconds = callback.duration;
+      openAction.performed += CaptureHold;
+      try
+      {
+        Touch(82, center, UnityEngine.InputSystem.TouchPhase.Began);
+        yield return WaitFor(() => gallery.MenuService.IsOpen, "Holding a touch did not open the selected menu.");
+        Assert.That(heldSeconds, Is.GreaterThanOrEqualTo(.44), "The opening action must wait for its authored threshold.");
+      }
+      finally { openAction.performed -= CaptureHold; }
+      Touch(82, center, UnityEngine.InputSystem.TouchPhase.Ended);
+      yield return WaitForPresentationLayout();
+      Assert.That(gallery.MenuService.IsOpen, Is.True, "Lifting the opening finger must keep the touch menu open.");
+      var session = gallery.MenuService.Session;
+      Assert.That(session.Path.Count, Is.Zero);
+      Assert.That(gallery.State.CommandsExecuted, Is.Zero);
+
+      var click = gallery.RuntimeActions.FindAction("UI/Click", true);
+      int touchPresses = 0;
+      void RecordPress(InputAction.CallbackContext callback)
+      {
+        if (callback.control.device == hudTouchscreen && callback.ReadValue<float>() >= .5f)
+          touchPresses++;
+      }
+      click.performed += RecordPress;
+      try { yield return Tap("Build", 83); }
+      finally { click.performed -= RecordPress; }
+      Assert.That(touchPresses, Is.GreaterThan(0), "The next touch should reach the shared pointer submit action.");
+      yield return WaitFor(() => session.Path.Count == 1, "The touch reached pointer submit but did not enter the submenu.");
+      InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Escape));
+      yield return WaitFor(() => session.Path.Count == 0, "The Back binding must step out one level.");
+      InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+      yield return WaitForPresentationLayout();
+
+      yield return Tap("Build", 84);
+      yield return WaitFor(() => session.Path.Count == 1, "Could not reopen the submenu with a tap.");
+      yield return WaitForPresentationLayout();
+      yield return Tap("Back", 85);
+      yield return WaitFor(() => session.Path.Count == 0, "The on-screen Back button must step out one level.");
+      Assert.That(gallery.State.CommandsExecuted, Is.Zero);
+    }
+
+    [UnityTest]
     public IEnumerator Corner_buttons_open_confirm_and_back_with_mouse_and_touch()
     {
       gallery.Host.Close();
@@ -1045,6 +1327,76 @@ namespace MToolKit.ContextMenus.Samples.Tests
       yield return Open(MenuGalleryController.NestedWheelContextMenu);
       Assert.That(FindWidget("Previous"), Is.Null);
       Assert.That(FindWidget("Next"), Is.Null);
+    }
+
+    [UnityTest]
+    public IEnumerator Pie_equipment_exposes_independent_weapon_and_option_controls()
+    {
+      yield return Open(MenuGalleryController.PieContextMenu);
+      var radial = (RadialMenuPresenter)gallery.MenuService.Presenter;
+      var session = gallery.MenuService.Session;
+      yield return Aim(radial.InnerGeometry.Segments[1]);
+      Assert.That(session.Selected?.Id.Value, Is.EqualTo("gallery.equipment"));
+      yield return Tap(GamepadButton.RightShoulder);
+      yield return WaitFor(() => session.Path.Count == 1, "Pie did not open Equipment.");
+      yield return Aim(radial.InnerGeometry.Segments[0]);
+
+      keyboard = InputSystem.AddDevice<Keyboard>();
+      gallery.InputModule.actionsAsset.devices = new InputDevice[] { gamepad, keyboard };
+      IEnumerator Press(Key key)
+      {
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState(key));
+        yield return null;
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+        yield return null;
+      }
+
+      var original = FindWidget("Service Revolver");
+      Assert.That(original?.ActionImage?.sprite, Is.Not.Null);
+      var originalImage = original.ActionImage.sprite;
+      yield return Press(Key.E);
+      var updated = FindWidget("Military Pistol");
+      Assert.That(updated, Is.Not.Null, "The active choice must rename the Pie button.");
+      Assert.That(updated.ActionImage?.sprite, Is.Not.Null.And.Not.SameAs(originalImage));
+      var center = radial.Root.GetComponentInChildren<MenuCenterWidget>();
+      Assert.That(center, Is.Not.Null, "Pie equipment needs a visible option picker for the selected item.");
+      var option = center.GetComponentsInChildren<TMP_Text>().Single(text => text.name == "Selected option");
+      Assert.That(option.text, Is.EqualTo("Normal"));
+      yield return Press(Key.Z);
+      Assert.That(option.text, Is.EqualTo("Explosive"));
+      Assert.That(FindWidget("Military Pistol"), Is.Not.Null);
+      yield return Press(Key.Q);
+      Assert.That(FindWidget("Service Revolver"), Is.Not.Null);
+      Assert.That(option.text, Is.EqualTo("Explosive"));
+      yield return Press(Key.X);
+      Assert.That(option.text, Is.EqualTo("Normal"));
+      yield return WaitForPresentationLayout();
+      Assert.That(center.GetComponentsInChildren<MenuActionWidget>().Any(widget =>
+        widget.name == "Previous option" && widget.BindingHint.text.Contains("keycap-z")), Is.True);
+      Assert.That(center.GetComponentsInChildren<MenuActionWidget>().Any(widget =>
+        widget.name == "Next option" && widget.BindingHint.text.Contains("keycap-x")), Is.True);
+      Assert.That(radial.Root.GetComponentsInChildren<MenuActionWidget>().Any(widget =>
+        widget.name == "Previous choice" && widget.BindingHint.text.Contains("keycap-q")), Is.True);
+      Assert.That(radial.Root.GetComponentsInChildren<MenuActionWidget>().Any(widget =>
+        widget.name == "Next choice" && widget.BindingHint.text.Contains("keycap-e")), Is.True);
+      var centerRect = (RectTransform)center.transform;
+      var corners = new Vector3[4];
+      Rect Bounds(RectTransform rect)
+      {
+        rect.GetWorldCorners(corners);
+        return Rect.MinMaxRect(corners[0].x, corners[0].y, corners[2].x, corners[2].y);
+      }
+      var centerBounds = Bounds(centerRect);
+      foreach (var label in new[] { "Service Revolver", "Short Bow", "Tools" })
+      {
+        var card = FindWidget(label);
+        Assert.That(card, Is.Not.Null);
+        Assert.That(centerBounds.Overlaps(Bounds((RectTransform)card.transform)), Is.False,
+          "The center information must clear the " + label + " button.");
+      }
+      Assert.That(session.Path.Count, Is.EqualTo(1));
+      Assert.That(gallery.State.CommandsExecuted, Is.Zero);
+      AssertContained();
     }
 
     [UnityTest]
@@ -1611,7 +1963,7 @@ namespace MToolKit.ContextMenus.Samples.Tests
     }
 
     [UnityTest]
-    public IEnumerator Pie_mouse_Back_is_centered_in_submenus_and_returns_one_level_per_click()
+    public IEnumerator Pie_mouse_Back_stays_reachable_in_submenus_and_returns_one_level_per_click()
     {
       mouse ??= InputSystem.AddDevice<Mouse>();
       gallery.InputModule.actionsAsset.devices = new InputDevice[] { gamepad, mouse };
@@ -1642,8 +1994,10 @@ namespace MToolKit.ContextMenus.Samples.Tests
       Assert.That(globalBack.gameObject.activeInHierarchy, Is.False, "The local Back button already shows this action.");
       var backPoint = ItemCenter("Back");
       var root = gallery.MenuService.Presenter.Root;
-      Vector2 pieCenter = RectTransformUtility.WorldToScreenPoint(null, root.TransformPoint(Vector2.zero));
-      Assert.That(Vector2.Distance(backPoint, pieCenter), Is.LessThan(1f), "Keep the pointer Back target inside the open center.");
+      var information = root.GetComponentInChildren<MenuCenterWidget>();
+      if (information != null)
+        Assert.That(RectTransformUtility.RectangleContainsScreenPoint((RectTransform)information.transform, backPoint),
+          Is.False, "Back must remain separate from the configured center information.");
 
       yield return MouseClick(backPoint);
       Assert.That(gallery.MenuService.IsOpen, Is.True, pointerTrace);

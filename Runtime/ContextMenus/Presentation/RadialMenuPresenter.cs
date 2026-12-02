@@ -64,10 +64,20 @@ namespace MToolKit.ContextMenus.Presentation
       { ReportCannotFit("The configured radial band is thinner than the minimum hit target; use the accessible fallback profile."); return; }
       bool concentric = Profile.Navigation == MenuNavigationPolicy.Concentric && Session.ParentActions.Count > 0;
       if (Profile.ChildRingWidth < Profile.MinimumTargetSize) concentric = false;
-      float outerRadius = Profile.InnerRadius + Profile.RingWidth;
+      bool pie = !Profile.DrawSegments && Profile.Navigation != MenuNavigationPolicy.Concentric && !Session.CanCycleWheels;
+      float innerRadius = Profile.InnerRadius;
+      float outerRadius = innerRadius + Profile.RingWidth;
       float maximumRadius = concentric ? outerRadius + Profile.RingGap + Profile.ChildRingWidth : outerRadius;
       float extent = maximumRadius + Mathf.Max(Profile.WidgetSize.x, Profile.WidgetSize.y) * .5f;
-      if (!MenuScreenPlacement.TryPlace(Root, Context.Canvas, Context.ScreenPosition,
+      float pagingCenterY = 0;
+      bool canCenterBack = false;
+      if (pie)
+      {
+        if (!TryPlacePie(out innerRadius, out outerRadius, out pagingCenterY, out canCenterBack)) return;
+        maximumRadius = outerRadius;
+        extent = (innerRadius + outerRadius + Mathf.Max(Profile.WidgetSize.x, Profile.WidgetSize.y)) * .5f;
+      }
+      else if (!MenuScreenPlacement.TryPlace(Root, Context.Canvas, Context.ScreenPosition,
           new Vector2(extent * 2, extent * 2), out var diagnostic, Context.ResolveAnchor(Profile.Anchor)))
       {
         // Preserve the hierarchy and use a one-ring sliding window if only the outer arc cannot fit.
@@ -82,7 +92,7 @@ namespace MToolKit.ContextMenus.Presentation
         { ReportCannotFit(diagnostic); return; }
       }
       FitsViewport = true; PlacementDiagnostic = null;
-      int innerCapacity = Capacity(360, Profile.InnerRadius + Profile.RingWidth * .5f);
+      int innerCapacity = Capacity(360, (innerRadius + outerRadius) * .5f, pie);
       int currentCapacity = concentric ? Capacity(Profile.ChildArcDegrees,
         outerRadius + Profile.RingGap + Profile.ChildRingWidth * .5f) : innerCapacity;
       Session.PageSize = currentCapacity;
@@ -107,14 +117,14 @@ namespace MToolKit.ContextMenus.Presentation
       for (int i = 0; i < innerActions.Count; i++) if (innerActions[i] == Session.ParentSelected) { localParent = i; break; }
       float parentCenter = Profile.StartAngle + sign * 360 / Math.Max(1, innerActions.Count) * (localParent + .5f);
       float childStart = parentCenter - sign * Profile.ChildArcDegrees * .5f;
-      var key = (innerActions.Count, outerActions.Count, Profile.InnerRadius,
-        Profile.RingWidth, Profile.RingGap, Profile.ChildRingWidth, Profile.StartAngle, Profile.Clockwise,
+      var key = (innerActions.Count, outerActions.Count, innerRadius,
+        outerRadius - innerRadius, Profile.RingGap, Profile.ChildRingWidth, Profile.StartAngle, Profile.Clockwise,
         Profile.AngularGap, Profile.ChildArcDegrees, concentric ? childStart : 0, Profile.AnalogDeadZone, Profile.AnalogHysteresis);
       if (!hasShape || !key.Equals(shapeKey))
       {
         bool hadOuter = OuterGeometry != null;
         InnerGeometry = innerActions.Count == 0 ? null : new RadialRingGeometry(0, innerActions.Count,
-          Profile.InnerRadius, outerRadius, Profile.StartAngle, sign * 360, Profile.AngularGap);
+          innerRadius, outerRadius, Profile.StartAngle, sign * 360, Profile.AngularGap);
         OuterGeometry = outerActions.Count == 0 ? null : new RadialRingGeometry(1, outerActions.Count,
           outerRadius + Profile.RingGap, outerRadius + Profile.RingGap + Profile.ChildRingWidth,
           childStart, sign * Profile.ChildArcDegrees, Profile.AngularGap);
@@ -144,7 +154,6 @@ namespace MToolKit.ContextMenus.Presentation
       var wheelNames = UsesRadialPromptLayout
         ? (wheelStrip ??= new RadialWheelStrip(Root)).Bind(Session, Context, theme, navigationExtent, navigationGap)
         : null;
-      SetRadialNavigation(navigationExtent, navigationGap, pageIndex, pageCount, wheelNames);
       if (UsesRadialPromptLayout)
       {
         if (wheelTitle != null) wheelTitle.gameObject.SetActive(false);
@@ -161,6 +170,8 @@ namespace MToolKit.ContextMenus.Presentation
           BindCenter(true, showConfirmation: false, resolveConfirmation: ConfirmationPromptFor(hasTarget ? Session.Selected : null));
         else BindCenter(true);
       }
+      if (pie) SetPieNavigation(pagingCenterY, pageIndex, pageCount, canCenterBack);
+      else SetRadialNavigation(navigationExtent, navigationGap, pageIndex, pageCount, wheelNames);
       PlaceBoundContent(false);
       QueueContentLayoutCheck();
     }
@@ -170,9 +181,9 @@ namespace MToolKit.ContextMenus.Presentation
       var selected = hasTarget ? Session.Selected : null;
       var viewport = Context.Foreground != null ? Context.Foreground : (RectTransform)Context.Canvas.transform;
       BindCenter(true, includeSecondary: false, showConfirmation: false, resolveConfirmation: ConfirmationPromptFor(selected));
-      var optionList = BindCenterOptions(selected);
+      var optionList = BindCenterOptions(selected, !Profile.DrawSegments, out bool hasCenterChoiceSteps);
       (actionPrompts ??= new RadialActionPrompts(Root, viewport)).Bind(selected,
-        FindSelectedSector(selected), Profile, theme, AuxiliaryStateFor, optionList);
+        FindSelectedSector(selected), Profile, theme, AuxiliaryStateFor, optionList, hasCenterChoiceSteps);
     }
 
     private Func<string> ConfirmationPromptFor(MenuAction selected)
@@ -307,10 +318,60 @@ namespace MToolKit.ContextMenus.Presentation
     public void GraphicUpdateComplete() { }
     public bool IsDestroyed() => this == null;
 
-    private int Capacity(float arcDegrees, float radius)
+    private bool TryPlacePie(out float inner, out float outer, out float pagingCenterY, out bool centerBack)
+    {
+      inner = outer = pagingCenterY = 0;
+      centerBack = true;
+      Vector2 viewport = MenuScreenPlacement.LogicalCapacity(Root, Context.Canvas);
+      Vector2 widget = Profile.WidgetSize;
+      float preferredRadius = Profile.InnerRadius + Profile.RingWidth * .5f;
+      float gap = Mathf.Max(4, Profile.GetTheme(Context.Themes).GetSpacing()?.Gap ?? 8);
+      float radius = Mathf.Min(preferredRadius, Mathf.Min(viewport.x - widget.x, viewport.y - widget.y) * .5f);
+      bool paged = Session.Actions.Count > Capacity(360, radius, true);
+      float footerHeight = 0;
+      float footerSpace = 0;
+      // Pagination and an off-center Back can each add controls to the footer.
+      // Both decisions are monotonic, so at most one retry is needed per decision.
+      for (int attempt = 0; attempt < 3; attempt++)
+      {
+        SetPieNavigation(0, 0, paged ? 2 : 1, centerBack);
+        footerHeight = Mathf.Max(NavigationControlSize.y, Profile.ShowCenter ? NavigationBackSize.y : 0);
+        footerSpace = footerHeight > 0 ? footerHeight + gap : 0;
+        radius = Mathf.Min(preferredRadius,
+          Mathf.Min(viewport.x - widget.x, viewport.y - widget.y - footerSpace) * .5f);
+        bool needsPages = Session.Actions.Count > Capacity(360, radius, true);
+        bool movesBack = centerBack && NavigationBackSize != Vector2.zero &&
+          radius < (NavigationBackSize.magnitude + widget.magnitude) * .5f;
+        if ((!needsPages || paged) && !movesBack) break;
+        paged |= needsPages;
+        centerBack &= !movesBack;
+      }
+      if (radius < .5f || NavigationControlSize.x > viewport.x)
+      {
+        ReportCannotFit("The Pie menu and its navigation controls need more viewport space at the current size.");
+        return false;
+      }
+      var body = widget + Vector2.one * (radius * 2);
+      Root.sizeDelta = body;
+      pagingCenterY = -body.y * .5f - gap - footerHeight * .5f;
+      float fullWidth = Mathf.Max(body.x, NavigationControlSize.x);
+      var bounds = new Rect(-fullWidth * .5f, -body.y * .5f - footerSpace, fullWidth, body.y + footerSpace);
+      if (!MenuScreenPlacement.TryPlaceBounds(Root, Context.Canvas, Context.ScreenPosition, bounds,
+          out var diagnostic, Context.ResolveAnchor(Profile.Anchor)))
+      {
+        ReportCannotFit(diagnostic);
+        return false;
+      }
+      float halfBand = Mathf.Min(Profile.RingWidth * .5f, radius);
+      inner = radius - halfBand;
+      outer = radius + halfBand;
+      return true;
+    }
+
+    private int Capacity(float arcDegrees, float radius, bool pie = false)
     {
       double availableArc = arcDegrees * Math.PI / 180 * radius;
-      double target = Math.Max(Profile.MinimumTargetSize, Profile.WidgetSize.x);
+      double target = Math.Max(Profile.MinimumTargetSize, pie ? Profile.WidgetSize.magnitude : Profile.WidgetSize.x);
       int count = Math.Max(1, Math.Min(Profile.MaximumVisibleItems, (int)Math.Floor(availableArc / target)));
       while (count > 1 && 2 * radius * Math.Sin(Math.Min(Math.PI, arcDegrees * Math.PI / 180 / count) * .5) < target) count--;
       return count;
@@ -352,9 +413,10 @@ namespace MToolKit.ContextMenus.Presentation
         if (pointer == null) pointer = graphic.gameObject.AddComponent<MenuSectorPointer>();
         pointer.Configure(() => SelectPointerAction(action, selectedRing), SemanticPointerRouting || !action.Behavior.IsInteractive ? null
           : () => ActivateRingActionAsync(action, selectedRing).Forget(), () => ClearPointerHover(action), HandlePointerExit);
-        item.Bind(StateFor(action, selected,
+        var itemState = StateFor(action, selected,
           SemanticPointerRouting || !action.Behavior.IsInteractive ? null : () => ActivateRingActionAsync(action, selectedRing).Forget(),
-          () => SelectRingAction(action, selectedRing)));
+          () => SelectRingAction(action, selectedRing));
+        item.Bind(Profile.DrawSegments ? itemState : ResolveDisplayLabel(itemState));
         ConfigureNavigation(item);
         // Factory-owned widgets use the sector fill for selection on native wheels.
         if (item.DefaultWidget != null) item.DefaultWidget.SuppressSelectionHighlight = Profile.DrawSegments;

@@ -41,6 +41,12 @@ namespace MToolKit.ContextMenus.Widgets
     int NextSecondaryIndex { get; }
   }
 
+  /// <summary>Optional current label for a list row, independently of the action's stable identity.</summary>
+  public interface IMenuActionDisplayLabel
+  {
+    MenuLabel? DisplayLabel { get; }
+  }
+
   /// <summary>Optional per-state artwork. A missing sprite falls back to the action's authored sprite.</summary>
   public interface IMenuActionVisuals
   {

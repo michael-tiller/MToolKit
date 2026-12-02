@@ -13,8 +13,8 @@ The four styles open the same initial action hierarchy.
 | Profile | Composition |
 | --- | --- |
 | WheelContextMenu | Native ring with icons and artwork, an information center, and a group of Actions, Workshop, and Equipment wheels. |
-| PieContextMenu | Individual button prefabs without a wedge background or center information panel. Submenus replace the buttons and add a centered Back button. |
-| ListContextMenu | Accessible list with inline foldouts, checked-state indicators, bounded pagination and shared Back navigation. |
+| PieContextMenu | Individual buttons arranged around an optional information panel. Submenus replace the buttons and include a Back button. Equipment provides independent controls for the available weapons and ammunition. |
+| ListContextMenu | Accessible scrolling list with inline triangle foldouts, checked-state indicators, and shared Back navigation. Equipment shows the active weapon and its rebindable controls. Expand the weapon?s arrow to show its ammunition options. |
 | NestedWheelContextMenu | Default; independent parent/child rings, a 120-degree child arc, center information and secondary controls. Build > Doors > Metal doors demonstrates depth beyond two rings. |
 
 Choose **WheelContextMenu** to see the named root sets. The binding above the tab names advances through Actions, Workshop, and Equipment. Switching tabs clears the selection. Aim at an equipment slot to cycle weapons with the glyphs beside its icon. The center option list shows the selected ammunition name, the cycling glyphs, and a row of available ammunition icons.
@@ -24,7 +24,7 @@ The wheel's center is a configuration choice. Assign `Prefabs/CustomCenter.prefa
 
 **Interactions** opens Greet, Chat, and Conversation using the active style. NestedWheel shows the actions on its child arc. Wheel and Pie replace the active ring or buttons, and List expands the branch inline. `ReplacementCards` is an opt-in example of a full presenter override that you can assign to a submenu asset.
 
-On a touchscreen, tap a gallery style button to open its menu and tap an item to open its submenu or run its action. The same navigation is available using the mouse or controller.
+Touch and hold the open area to open the current style, or tap a style button. Lifting the opening finger leaves the menu open. Tap an item to enter its submenu or run its action, and tap Back to return one level.
 
 The state is a plain `MenuGalleryState` stored in `MenuContext.Target`. Reusable ScriptableObjects contain definitions only. Preferences includes a noninteractive header, toggle, exclusive choices, and an asynchronous inventory provider. Taking the last inventory item removes that choice on refresh. The disabled recipe displays a structured availability reason. Equipment has independently enabled variant actions, whose refresh updates the center without dismissing the menu.
 

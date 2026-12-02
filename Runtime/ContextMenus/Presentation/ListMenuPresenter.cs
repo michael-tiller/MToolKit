@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Cysharp.Threading.Tasks;
 using MToolKit.ContextMenus.Configuration;
+using MToolKit.ContextMenus.Widgets;
 using MToolKit.Runtime.UI;
 using MToolKit.Runtime.Input.Contexts;
 using UnityEngine;
@@ -13,6 +14,8 @@ namespace MToolKit.ContextMenus.Presentation
   /// <summary>Accessible hierarchy with bounded pagination or native clipped scrolling.</summary>
   public sealed class ListMenuPresenter : MenuPresenterBase, IScrollHandler
   {
+    private const float IndentStep = 18;
+    private const float OptionGap = 4;
     private bool pointerTarget = true;
     private int visible;
     private int parentWidgetCount;
@@ -22,12 +25,28 @@ namespace MToolKit.ContextMenus.Presentation
     private MenuActionId lastSelection, lastParent;
     private int lastSelectionIndex = -1;
     private readonly List<MenuWidgetInstance> ownedRows = new List<MenuWidgetInstance>();
+    private readonly Dictionary<int, ListMenuRowControls> rowControls = new();
     private ScrollRect currentScroll, parentScroll;
+    private MenuWheelSet displayedWheel;
+    private MenuActionId expandedOptionOwner;
+    private bool revealExpandedOptions;
+    private RectTransform optionContainer;
+    private Image optionBackground;
+    private MenuOptionListView optionView;
 
     private bool Scrolling => Profile != null && Profile.ListOverflow == MenuListOverflowPolicy.Scrolling;
     protected override bool PreferNativeItemPointer => Scrolling;
     protected override bool AcceptNativePointerHover => !Scrolling || Session.InteractionMode == MenuInteractionMode.Pointer ||
       Context.ResolveRoleAction(InputStandardRoles.Point, Profile.InputBindings?.Point) == null;
+
+    protected override bool OwnsAdditionalControl(GameObject control)
+    {
+      if (optionContainer != null && optionContainer.gameObject.activeInHierarchy &&
+          control.transform.IsChildOf(optionContainer)) return true;
+      foreach (var row in rowControls.Values)
+        if (row.OwnsControl(control)) return true;
+      return false;
+    }
 
     protected override bool NativeItemPointerOwnsConfirmation()
     {
@@ -45,6 +64,12 @@ namespace MToolKit.ContextMenus.Presentation
 
     protected override void Render(bool forceLayout)
     {
+      if (!ReferenceEquals(displayedWheel, Session.ActiveWheel))
+      {
+        displayedWheel = Session.ActiveWheel;
+        expandedOptionOwner = default;
+        revealExpandedOptions = false;
+      }
       var capacity = MenuScreenPlacement.LogicalCapacity(Root, Context.Canvas);
       int rows = Math.Min(Profile.MaximumVisibleItems,
         (int)((capacity.y - (ShouldShowBackControl || Session.CanCycleWheels ? 44 : 0)) / Profile.RowHeight));
@@ -79,16 +104,23 @@ namespace MToolKit.ContextMenus.Presentation
       parentWidgetCount = parentCount;
       int displayedRows = Math.Max(1, Math.Max(visible, parentCount));
       if (scrolling) displayedRows = Math.Min(rows, displayedRows);
-      float height = displayedRows * Profile.RowHeight + footerHeight;
+      int optionIndex = FindExpandedOptionIndex(out var options);
+      string optionDetail = optionIndex >= 0 ? Context.Resolve(options.Options[options.SelectedIndex].Detail) : string.Empty;
+      float optionHeight = optionIndex >= 0 ? MenuOptionListView.RequiredHeight(optionDetail, Profile.MinimumTargetSize) : 0;
+      float optionSpace = optionIndex >= 0 ? optionHeight + OptionGap : 0;
+      float contentHeight = displayedRows * Profile.RowHeight;
+      if (optionIndex >= 0)
+        contentHeight = Mathf.Min(rows * Profile.RowHeight,
+          Mathf.Max(contentHeight, visible * Profile.RowHeight + optionSpace));
+      float height = contentHeight + footerHeight;
       if (!MenuScreenPlacement.TryPlace(Root, Context.Canvas, Context.ScreenPosition,
           new Vector2(width, height), out var diagnostic, Context.ResolveAnchor(Profile.Anchor)))
       { ReportCannotFit(diagnostic); return; }
       FitsViewport = true; PlacementDiagnostic = null;
-      float contentHeight = displayedRows * Profile.RowHeight;
       if (scrolling)
       {
         ConfigureScroll(ref currentScroll, "Menu rows", flyout ? Profile.ListWidth * .5f : 0,
-          contentHeight, visible, footerHeight);
+          contentHeight, visible, footerHeight, optionSpace);
         if (flyout) ConfigureScroll(ref parentScroll, "Menu parents", -Profile.ListWidth * .5f,
           contentHeight, parentCount, footerHeight);
         else if (parentScroll != null) parentScroll.gameObject.SetActive(false);
@@ -108,11 +140,12 @@ namespace MToolKit.ContextMenus.Presentation
         {
           var parent = Session.ParentActions[i];
           var item = RowItem(widgetIndex++);
+          if (rowControls.TryGetValue(widgetIndex - 1, out var controls)) controls.Hide();
           PlaceRow(item, scrolling ? parentScroll : null, -Profile.ListWidth * .5f, height, i, 0);
           var selectedParent = parent;
-          item.Bind(StateFor(parent, parent == Session.ParentSelected,
+          item.Bind(ResolveDisplayLabel(StateFor(parent, parent == Session.ParentSelected,
             SemanticPointerRouting && !scrolling ? null : () => EnterSiblingAsync(selectedParent).Forget(),
-            () => EnterSiblingAsync(selectedParent).Forget()));
+            () => EnterSiblingAsync(selectedParent).Forget())));
           if (!Owns(renderingSession, revision)) return;
           ConfigureNavigation(item);
         }
@@ -122,15 +155,22 @@ namespace MToolKit.ContextMenus.Presentation
         var row = Session.Rows[i];
         var action = row.Action;
         var item = RowItem(widgetIndex++);
-        float indent = Math.Min(Profile.ListWidth * .35f, row.Depth * 18);
-        PlaceRow(item, scrolling ? currentScroll : null, flyout ? Profile.ListWidth * .5f : 0, height, i, indent);
-        var state = StateFor(action, Session.Selected == action, PointerActivation(action), () => SelectRow(action));
-        if (item.DefaultWidget != null && action.HasChildren)
+        float indent = RowIndent(row.Depth);
+        var state = ResolveDisplayLabel(StateFor(action, Session.Selected == action, PointerActivation(action), () => SelectRow(action)));
+        var controls = BindRowControls(widgetIndex - 1, row, state, indent);
+        if (!Owns(renderingSession, revision)) return;
+        PlaceRow(item, scrolling ? currentScroll : null, flyout ? Profile.ListWidth * .5f : 0, height, i, indent,
+          i > optionIndex ? optionSpace : 0, controls);
+        if (item.DefaultWidget != null && action.HasChildren && (controls == null || controls.Leading <= 0))
           state = state.WithLabel((row.Expanded ? "− " : "+ ") + state.Label);
         item.Bind(state);
         if (!Owns(renderingSession, revision)) return;
         ConfigureNavigation(item);
       }
+      foreach (var pair in rowControls)
+        if (pair.Key >= widgetIndex) pair.Value.Hide();
+      BindExpandedOptions(optionIndex, options, optionDetail, optionHeight);
+      if (!Owns(renderingSession, revision)) return;
       FinishItems(widgetIndex);
       if (!Owns(renderingSession, revision)) return;
       PositionFooter(new Vector2(0, -height * .5f + footerHeight * .5f));
@@ -143,6 +183,9 @@ namespace MToolKit.ContextMenus.Presentation
       if (scrolling && !selectingFromPointer &&
           (selectedId != lastSelection || selectedIndex != lastSelectionIndex || branchChanged)) RevealSelected();
       if (scrolling && flyout && branchChanged) RevealParent();
+      if (revealExpandedOptions && optionIndex >= 0)
+        ScrollIntoViewOnSelect.EnsureVisible(optionContainer, RowItem(parentCount + optionIndex).Rect);
+      revealExpandedOptions = false;
       lastSelection = selectedId; lastSelectionIndex = selectedIndex; lastParent = parentId;
     }
 
@@ -158,7 +201,8 @@ namespace MToolKit.ContextMenus.Presentation
 
     protected override void OnNavigationLayoutChanged() => Refresh(false);
 
-    private void ConfigureScroll(ref ScrollRect scroll, string name, float x, float height, int count, float footerHeight)
+    private void ConfigureScroll(ref ScrollRect scroll, string name, float x, float height, int count,
+      float footerHeight, float extraHeight = 0)
     {
       if (scroll == null)
       {
@@ -183,19 +227,127 @@ namespace MToolKit.ContextMenus.Presentation
       }
       scroll.gameObject.SetActive(true);
       MenuWidgetFactory.Place((RectTransform)scroll.transform, new Vector2(x, footerHeight * .5f), new Vector2(Profile.ListWidth, height));
-      scroll.content.sizeDelta = new Vector2(Profile.ListWidth, Math.Max(1, count) * Profile.RowHeight);
+      scroll.content.sizeDelta = new Vector2(Profile.ListWidth, Mathf.Max(height, count * Profile.RowHeight + extraHeight));
       var position = scroll.content.anchoredPosition;
       position.x = 0; position.y = Mathf.Clamp(position.y, 0, Mathf.Max(0, scroll.content.rect.height - height));
       scroll.content.anchoredPosition = position;
     }
 
-    private void PlaceRow(MenuWidgetInstance item, ScrollRect scroll, float x, float height, int index, float indent)
+    private void PlaceRow(MenuWidgetInstance item, ScrollRect scroll, float x, float height, int index, float indent,
+      float extraAbove = 0, ListMenuRowControls controls = null)
     {
       var parent = scroll != null ? scroll.content : Root;
       if (item.Rect.parent != parent) item.Rect.SetParent(parent, false);
       float top = scroll != null ? scroll.content.rect.height * .5f : height * .5f;
-      MenuWidgetFactory.Place(item.Rect, new Vector2((scroll != null ? 0 : x) + indent * .5f,
-        top - Profile.RowHeight * (index + .5f)), new Vector2(Profile.ListWidth - indent - 4, Profile.RowHeight));
+      var position = new Vector2((scroll != null ? 0 : x) + indent * .5f,
+        top - Profile.RowHeight * (index + .5f) - extraAbove);
+      var size = new Vector2(Profile.ListWidth - indent - 4, Profile.RowHeight);
+      controls?.Place(parent, position, size);
+      float leading = controls?.Leading ?? 0;
+      float trailing = controls?.Trailing ?? 0;
+      position.x += (leading - trailing) * .5f;
+      size.x -= leading + trailing;
+      MenuWidgetFactory.Place(item.Rect, position, size);
+    }
+
+    private float RowIndent(int depth) => Math.Min(Profile.ListWidth * .35f, depth * IndentStep);
+
+    private ListMenuRowControls BindRowControls(int index, MenuRow row, MenuWidgetState state, float indent)
+    {
+      var action = row.Action;
+      rowControls.TryGetValue(index, out var controls);
+      bool disclosure = Profile.ListShowActionControls && (action.HasChildren || GetInlineOptions(action, row.Depth) != null);
+      bool glyphs = Profile.ListShowActionControls && state.IsSelected && action.SecondaryActions.Count > 0;
+      if (!disclosure && !glyphs)
+      {
+        controls?.Hide();
+        return null;
+      }
+      if (controls == null)
+      {
+        controls = new ListMenuRowControls(Root);
+        rowControls.Add(index, controls);
+      }
+      var previous = glyphs ? RowAuxiliaryStateFor(action, Profile.ListPreviousSecondaryIndex) : null;
+      var next = glyphs && Profile.ListNextSecondaryIndex != Profile.ListPreviousSecondaryIndex
+        ? RowAuxiliaryStateFor(action, Profile.ListNextSecondaryIndex) : null;
+      controls.Bind(state, disclosure ? () => ToggleDisclosure(action) : null,
+        row.Expanded || expandedOptionOwner == action.Id, !action.HasChildren || state.Availability.Enabled,
+        previous, next, Profile.ListWidth - indent - 4, Profile.MinimumTargetSize);
+      return controls;
+    }
+
+    private MenuWidgetState RowAuxiliaryStateFor(MenuAction action, int index)
+      => AuxiliaryStateFor(action, index, () =>
+      {
+        if (SelectControlOwner(action)) InvokeSecondary(index);
+      });
+
+    private bool SelectControlOwner(MenuAction action)
+    {
+      var session = Session;
+      long revision = bindingRevision;
+      if (!Owns(session, revision)) return false;
+      if (!ReferenceEquals(session.Selected, action)) SelectRow(action);
+      if (!Owns(session, revision) || !ReferenceEquals(session.Selected, action)) return false;
+      pointerTarget = true;
+      pointerParentTarget = false;
+      return true;
+    }
+
+    private IMenuOptionList GetInlineOptions(MenuAction action, int depth)
+    {
+      if (!Profile.ListShowActionControls || !Scrolling || action.HasChildren ||
+          action.Metadata is not IMenuOptionList options || options.Options == null ||
+          options.SelectedIndex < 0 || options.SelectedIndex >= options.Options.Count) return null;
+      float width = Profile.ListWidth - RowIndent(depth + 1) - 4;
+      float minimumWidth = Mathf.Max(40, Profile.MinimumTargetSize) * 2 + Profile.MinimumTargetSize;
+      return width >= minimumWidth ? options : null;
+    }
+
+    private int FindExpandedOptionIndex(out IMenuOptionList options)
+    {
+      options = null;
+      if (!expandedOptionOwner.IsValid) return -1;
+      for (int i = 0; i < Session.Rows.Count; i++)
+      {
+        var row = Session.Rows[i];
+        if (row.Action.Id != expandedOptionOwner) continue;
+        options = GetInlineOptions(row.Action, row.Depth);
+        if (options != null) return i;
+        break;
+      }
+      expandedOptionOwner = default;
+      return -1;
+    }
+
+    private void BindExpandedOptions(int index, IMenuOptionList options, string detail, float height)
+    {
+      if (index < 0)
+      {
+        optionView?.Unbind();
+        if (optionContainer != null) optionContainer.gameObject.SetActive(false);
+        return;
+      }
+      var row = Session.Rows[index];
+      var scrollContent = currentScroll.content;
+      if (optionContainer == null)
+      {
+        optionContainer = MenuWidgetFactory.Rect("Inline options", scrollContent);
+        optionBackground = optionContainer.gameObject.AddComponent<Image>();
+        optionView = new MenuOptionListView(optionContainer, null, Profile.MinimumTargetSize);
+      }
+      var theme = Profile.GetTheme(Context.Themes);
+      optionBackground.color = theme.GetColor(MenuVisualRole.Auxiliary);
+      float indent = RowIndent(row.Depth + 1);
+      float top = scrollContent.rect.height * .5f - Profile.RowHeight * (index + 1) - OptionGap * .5f;
+      MenuWidgetFactory.Place(optionContainer, new Vector2(indent * .5f, top - height * .5f),
+        new Vector2(Profile.ListWidth - indent - 4, height));
+      optionContainer.gameObject.SetActive(true);
+      var label = options.Options[options.SelectedIndex].Label;
+      optionView.Bind(options.Options, options.SelectedIndex, Context.Resolve(label), detail,
+        RowAuxiliaryStateFor(row.Action, options.PreviousSecondaryIndex),
+        RowAuxiliaryStateFor(row.Action, options.NextSecondaryIndex), theme);
     }
 
     private int SelectedIndex()
@@ -231,14 +383,56 @@ namespace MToolKit.ContextMenus.Presentation
       if (!IsBound || TryRouteControlSubmit() || Session.Selected == null ||
           Session.InteractionMode == MenuInteractionMode.Pointer && (!pointerTarget || pointerParentTarget)) return;
       var action = Session.Selected;
-      if (action.HasChildren && Profile.Navigation == MenuNavigationPolicy.Inline)
+      if (action.HasChildren) ConfirmBranch(action);
+      else Session.ActivateAsync().Forget();
+    }
+
+    private void ConfirmBranch(MenuAction action)
+    {
+      if (Profile.Navigation == MenuNavigationPolicy.Inline)
       {
         for (int i = 0; i < Session.Rows.Count; i++)
           if (Session.Rows[i].Action == action && Session.Rows[i].Expanded) { Session.Collapse(action.Id); return; }
         Session.ExpandAsync(action.Id).Forget();
       }
-      else if (action.HasChildren) Session.EnterSubmenuAsync(action.Id).Forget();
-      else Session.ActivateAsync().Forget();
+      else Session.EnterSubmenuAsync(action.Id).Forget();
+    }
+
+    private void ToggleDisclosure(MenuAction action)
+    {
+      if (!SelectControlOwner(action)) return;
+      if (action.HasChildren) ConfirmBranch(action);
+      else if (expandedOptionOwner == action.Id) CollapseOptions();
+      else ExpandSelectedOptions();
+    }
+
+    private void ExpandSelectedOptions()
+    {
+      int index = SelectedIndex();
+      if (index < 0) return;
+      var row = Session.Rows[index];
+      if (expandedOptionOwner == row.Action.Id || GetInlineOptions(row.Action, row.Depth) == null) return;
+      expandedOptionOwner = row.Action.Id;
+      revealExpandedOptions = true;
+      Refresh(false);
+    }
+
+    private void CollapseOptions()
+    {
+      expandedOptionOwner = default;
+      revealExpandedOptions = false;
+      Refresh(false);
+    }
+
+    public override void Back()
+    {
+      if (IsBound && expandedOptionOwner.IsValid)
+      {
+        CancelSelectionReset();
+        CollapseOptions();
+        return;
+      }
+      base.Back();
     }
 
     public override void Navigate(Vector2 direction, bool analog)
@@ -252,8 +446,9 @@ namespace MToolKit.ContextMenus.Presentation
       {
         Session.InteractionMode = analog ? MenuInteractionMode.Controller : MenuInteractionMode.Keyboard;
         SetPointerHovered(null);
-        if (direction.x > 0 && Session.Selected.HasChildren) Confirm();
-        else if (direction.x < 0) Back();
+        if (direction.x < 0) Back();
+        else if (Session.Selected?.HasChildren == true) Confirm();
+        else ExpandSelectedOptions();
         return;
       }
       base.Navigate(direction, analog);
@@ -325,14 +520,28 @@ namespace MToolKit.ContextMenus.Presentation
     {
       bindingRevision++;
       var oldCurrent = currentScroll; var oldParents = parentScroll;
+      var oldOptionView = optionView;
+      var oldControls = rowControls.Count == 0 ? null : new List<ListMenuRowControls>(rowControls.Values);
+      rowControls.Clear();
       currentScroll = parentScroll = null;
+      optionView = null; optionContainer = null; optionBackground = null;
+      displayedWheel = null; expandedOptionOwner = default; revealExpandedOptions = false;
       ownedRows.Clear(); lastSelection = lastParent = default; lastSelectionIndex = -1;
       pointerParentTarget = selectingFromPointer = false; pointerTarget = true;
       visible = parentWidgetCount = viewportRows = 0;
       try { base.Unbind(); }
       finally
       {
-        DestroyScroll(oldCurrent); DestroyScroll(oldParents);
+        try
+        {
+          if (oldControls != null)
+            foreach (var controls in oldControls) controls.Dispose();
+        }
+        finally
+        {
+          try { oldOptionView?.Dispose(); }
+          finally { DestroyScroll(oldCurrent); DestroyScroll(oldParents); }
+        }
       }
     }
 

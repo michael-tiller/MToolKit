@@ -42,6 +42,12 @@ namespace MToolKit.ContextMenus.Configuration
     [field: SerializeField] public float ListWidth { get; set; } = 320;
     [field: SerializeField] public float RowHeight { get; set; } = 40;
     [field: SerializeField] public MenuListOverflowPolicy ListOverflow { get; set; } = MenuListOverflowPolicy.Pagination;
+    [field: SerializeField, Tooltip("Show disclosure controls and focused-row secondary glyphs. Scrolling lists can also expand an action's option list.")]
+    public bool ListShowActionControls { get; set; }
+    [field: SerializeField, Min(-1), Tooltip("Secondary action shown before the next control on the focused row. Use -1 to omit it.")]
+    public int ListPreviousSecondaryIndex { get; set; }
+    [field: SerializeField, Min(-1), Tooltip("Secondary action shown after the previous control on the focused row. Use -1 to omit it.")]
+    public int ListNextSecondaryIndex { get; set; } = 1;
     [field: SerializeField] public Vector2 WidgetSize { get; set; } = new Vector2(96, 64);
     [field: SerializeField] public bool ShowCenter { get; set; } = true;
     [field: SerializeField, Tooltip("Show one action sprite in the default widgets. Prefer the icon and use the image when needed.")]

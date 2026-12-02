@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Cysharp.Threading.Tasks;
 using MToolKit.ContextMenus.Authoring;
 using MToolKit.ContextMenus.Hosting;
+using MToolKit.Runtime.Core;
 using MToolKit.Runtime.Input;
 using MToolKit.Runtime.Input.Contexts;
 using MToolKit.Runtime.Input.Prompts;
@@ -55,12 +56,17 @@ namespace MToolKit.ContextMenus.Samples
     [field: SerializeField] public ThemeAsset LightTheme { get; set; }
 
     private readonly List<InputActionReference> runtimeReferences = new();
+    private readonly List<EventSystem> displacedEventSystems = new();
     private readonly MenuGalleryState state = new();
     private InputService input;
     private ContextualInputCoordinator coordinator;
     private NativeUiInputBoundary nativeBoundary;
     private NativeTextFocusViewInstaller focusInstaller;
     private IInputContextLease openingLease;
+    private IInputContextLease applicationInputLease;
+    private IContextualInputCoordinator injectedCoordinator;
+    private EventSystem previousEventSystem;
+    private GameObject previousSelection;
     private IInputPromptService prompts, injectedPrompts;
     private InputPromptService ownedPrompts;
     private IThemeService themes, injectedThemes;
@@ -77,8 +83,13 @@ namespace MToolKit.ContextMenus.Samples
     public IInputPromptService PromptService => prompts;
 
     [Inject]
-    public void Construct(IInputPromptService prompts = null, IThemeService themes = null)
-    { injectedPrompts = prompts; injectedThemes = themes; }
+    public void Construct(IInputPromptService prompts = null, IThemeService themes = null,
+      IContextualInputCoordinator applicationInput = null)
+    {
+      injectedPrompts = prompts;
+      injectedThemes = themes;
+      injectedCoordinator = applicationInput;
+    }
 
     private void Start() => StartAsync().Forget(Report);
 
@@ -94,12 +105,9 @@ namespace MToolKit.ContextMenus.Samples
       if (initialized) return;
       if (Host == null || HostConfig == null || ActionSet == null || InputActions == null || Canvas == null || OpeningInputProfile == null)
         throw new InvalidOperationException("The action-menu gallery requires its generated host, action set, input asset, opening profile and canvas references.");
-      input = new InputService();
+      input = InputService.CreateScoped();
       input.Initialize(InputActions);
-      input.Enable();
-      var gameplayMap = input.RuntimeActions.FindActionMap("Player", true);
-      input.Ownership.TrackGameplayMap(gameplayMap);
-      input.Ownership.SetDesiredMap(gameplayMap, true);
+      input.Ownership.TrackGameplayMap(input.RuntimeActions.FindActionMap("Player", true));
       coordinator = new ContextualInputCoordinator(input);
       ConfigureEventSystem();
       if (InputModule != null)
@@ -120,7 +128,7 @@ namespace MToolKit.ContextMenus.Samples
       fire = Required("Player/Fire"); move = Required("Player/Move");
       themeAction = Required("Shared/Theme"); scaleUpAction = Required("Shared/ScaleUp");
       scaleDownAction = Required("Shared/ScaleDown"); styleAction = Required("Shared/NextStyle");
-      RegisterOpeningInput();
+      ActivateInput();
       fire.performed += OnGameplayFire; move.performed += OnGameplayMove;
       themeAction.performed += OnTheme; scaleUpAction.performed += OnScaleUp; scaleDownAction.performed += OnScaleDown;
       styleAction.performed += OnNextStyle;
@@ -295,16 +303,80 @@ namespace MToolKit.ContextMenus.Samples
     }
     private void OnEnable()
     {
-      if (initialized) { input?.Enable(); BindHud(); }
+      if (initialized) { ActivateInput(); BindHud(); }
     }
     private void OnDisable()
     {
       CommandHud?.Unbind();
       service?.Close();
+      DeactivateInput();
+    }
+
+    private void ActivateInput()
+    {
+      var applicationInput = injectedCoordinator;
+      if (applicationInput == null && GameRoot.Resolver != null)
+        GameRoot.Resolver.TryResolve(out applicationInput);
+      applicationInputLease = applicationInput?.Register(new InputContextSpec(this,
+        new InputContextId(Guid.NewGuid()), int.MaxValue, modal: true, focused: true,
+        claims: Array.Empty<InputContextClaim>()));
+
+      try
+      {
+        if (InputModule != null)
+        {
+          var localEvents = InputModule.GetComponent<EventSystem>();
+          previousEventSystem = EventSystem.current;
+          if (previousEventSystem == localEvents) previousEventSystem = null;
+          previousSelection = previousEventSystem != null ? previousEventSystem.currentSelectedGameObject : null;
+          foreach (var other in Object.FindObjectsByType<EventSystem>(FindObjectsSortMode.None))
+          {
+            if (other == localEvents || !other.isActiveAndEnabled) continue;
+            displacedEventSystems.Add(other);
+            other.enabled = false;
+          }
+          localEvents.enabled = true;
+          EventSystem.current = localEvents;
+          InputModule.enabled = true;
+        }
+        input.Enable();
+        input.Ownership.SetDesiredMap(input.RuntimeActions.FindActionMap("Player", true), true);
+        RegisterOpeningInput();
+      }
+      catch
+      {
+        DeactivateInput();
+        throw;
+      }
+    }
+
+    private void DeactivateInput()
+    {
+      openingLease?.Dispose();
+      openingLease = null;
+      if (InputModule != null)
+      {
+        InputModule.enabled = false;
+        if (InputModule.TryGetComponent<EventSystem>(out var localEvents)) localEvents.enabled = false;
+      }
       input?.Disable();
+      foreach (var other in displacedEventSystems)
+        if (other != null) other.enabled = true;
+      displacedEventSystems.Clear();
+      if (previousEventSystem != null && previousEventSystem.isActiveAndEnabled)
+      {
+        EventSystem.current = previousEventSystem;
+        if (previousSelection != null && previousSelection.activeInHierarchy)
+          previousEventSystem.SetSelectedGameObject(previousSelection);
+      }
+      previousEventSystem = null;
+      previousSelection = null;
+      applicationInputLease?.Dispose();
+      applicationInputLease = null;
     }
     private void OnDestroy()
     {
+      DeactivateInput();
       state.Changed -= RefreshStatus;
       if (fire != null) fire.performed -= OnGameplayFire;
       if (move != null) move.performed -= OnGameplayMove;
@@ -313,14 +385,12 @@ namespace MToolKit.ContextMenus.Samples
       if (scaleDownAction != null) scaleDownAction.performed -= OnScaleDown;
       if (styleAction != null) styleAction.performed -= OnNextStyle;
       service?.Dispose(); service = null;
-      openingLease?.Dispose(); openingLease = null;
       focusInstaller?.Dispose(); focusInstaller = null;
       nativeBoundary?.Dispose(); nativeBoundary = null;
       coordinator?.Dispose(); coordinator = null;
       CommandHud?.Unbind(); ownedPrompts?.Dispose();
       if (ScaleCanvas != null) ScaleCanvas.Configure(null);
       scale?.Dispose();
-      if (InputModule != null) InputModule.enabled = false;
       foreach (var reference in runtimeReferences) if (reference != null) Object.Destroy(reference);
       runtimeReferences.Clear();
       input?.Dispose();

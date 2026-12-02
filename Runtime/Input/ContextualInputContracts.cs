@@ -1307,9 +1307,12 @@ namespace MToolKit.Runtime.Input.Contexts
         if (ReferenceEquals(candidates[0].Claim.Action, context.action)) OnValuePerformed(context, candidates[0]);
         return;
       }
-      if (!(context.control is ButtonControl)) return;
+      if (!(context.control is ButtonControl button)) return;
       if (!gestures.TryGetValue(context.control, out var gesture))
       {
+        // A newly enabled pass-through action can first report the release of a
+        // held opener. Only a pressed control can begin a physical gesture.
+        if (!button.isPressed) return;
         gesture = new Gesture(context.control, candidates, ++nextMonitorIndex, context.time);
         InputState.AddChangeMonitor(context.control, this, gesture.MonitorIndex);
         gestures.Add(context.control, gesture);

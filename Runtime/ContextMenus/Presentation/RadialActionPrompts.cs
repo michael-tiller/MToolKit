@@ -37,15 +37,16 @@ namespace MToolKit.ContextMenus.Presentation
       => rail != null && control != null && control.transform.IsChildOf(rail);
 
     public void Bind(MenuAction selected, RadialSegmentGeometry? sector, MenuProfile profile,
-      MenuThemeContext theme, Func<MenuAction, int, MenuWidgetState> auxiliaryState, IMenuOptionList optionList)
+      MenuThemeContext theme, Func<MenuAction, int, MenuWidgetState> auxiliaryState, IMenuOptionList optionList,
+      bool hasCenterChoiceSteps)
     {
       bool IsOptionStep(int index) => optionList != null &&
         (index == optionList.PreviousSecondaryIndex || index == optionList.NextSecondaryIndex);
       int leftIndex = IsOptionStep(profile.RadialLeftAuxiliaryIndex) ? -1 : profile.RadialLeftAuxiliaryIndex;
       int rightIndex = IsOptionStep(profile.RadialRightAuxiliaryIndex) ? -1 : profile.RadialRightAuxiliaryIndex;
-      var leftState = selected != null && sector.HasValue ? auxiliaryState(selected, leftIndex) : null;
-      var rightState = selected != null && sector.HasValue && rightIndex != leftIndex
-        ? auxiliaryState(selected, rightIndex) : null;
+      bool drawWedgeHints = selected != null && sector.HasValue && !hasCenterChoiceSteps;
+      var leftState = drawWedgeHints ? auxiliaryState(selected, leftIndex) : null;
+      var rightState = drawWedgeHints && rightIndex != leftIndex ? auxiliaryState(selected, rightIndex) : null;
       bool hasLeft = left.Bind(wheel, "Left", sector, leftState, -1, profile.WidgetSize.x, theme);
       bool hasRight = right.Bind(wheel, "Right", sector, rightState, 1, profile.WidgetSize.x, theme);
       if (hasLeft != hasRight && !string.IsNullOrEmpty(leftState?.BindingHint)
@@ -61,7 +62,8 @@ namespace MToolKit.ContextMenus.Presentation
       {
         for (int index = 0; index < selected.SecondaryActions.Count; index++)
         {
-          if (IsOptionStep(index) || (index == leftIndex && hasLeft) || (index == rightIndex && hasRight)) continue;
+          if (IsOptionStep(index) || (index == leftIndex && (hasLeft || hasCenterChoiceSteps)) ||
+              (index == rightIndex && (hasRight || hasCenterChoiceSteps))) continue;
           var state = index == leftIndex && sector.HasValue ? leftState
             : index == rightIndex && sector.HasValue && rightIndex != leftIndex ? rightState
             : auxiliaryState(selected, index);

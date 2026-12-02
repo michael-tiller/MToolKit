@@ -158,6 +158,54 @@ namespace MToolKit.Tests.Editor.ContextMenus
     }
 
     [Test]
+    public void PieUsesSmallerPagesWhenTheViewportShrinksAndBackStillLeavesTheSubmenu()
+    {
+      var leaves = new List<MenuAction>();
+      for (int i = 0; i < 14; i++) leaves.Add(Command("action-" + i));
+      var branch = new MenuAction("branch", new MenuLabel("Branch"), children: leaves);
+      var actions = new List<MenuAction> { branch };
+      for (int i = 0; i < 13; i++) actions.Add(Command("root-" + i));
+      var presenter = Presenter<RadialMenuPresenter>(actions, out var profile);
+      profile.DrawSegments = false;
+      profile.ShowCenter = false;
+      profile.ShowBackControl = false;
+      profile.ShowBackControlInSubmenus = true;
+      profile.Navigation = MenuNavigationPolicy.Replacement;
+      profile.InnerRadius = 200;
+      profile.RingWidth = 48;
+      profile.WidgetSize = new Vector2(175, 48);
+      var canvas = (RectTransform)context.Canvas.transform;
+
+      void Resize(Vector2 size)
+      {
+        presenter.Unbind();
+        canvas.sizeDelta = size;
+        presenter.Bind(session, profile, context);
+      }
+
+      Resize(new Vector2(1200, 900));
+      Assert.That(presenter.FitsViewport, Is.True, presenter.PlacementDiagnostic);
+      int widePageSize = session.PageSize;
+      Resize(new Vector2(460, 380));
+      Assert.That(presenter.FitsViewport, Is.True, presenter.PlacementDiagnostic);
+      Assert.That(session.PageSize, Is.LessThan(widePageSize));
+      Assert.That(session.PageSize, Is.GreaterThan(1));
+      Assert.That(presenter.Root.Find("Menu navigation/Next").gameObject.activeSelf, Is.True);
+
+      Assert.That(session.Select(branch.Id), Is.True);
+      presenter.Confirm();
+      Assert.That(session.Path.Count, Is.EqualTo(1));
+      presenter.Page(1);
+      Assert.That(session.PageIndex, Is.EqualTo(1));
+      Assert.That(session.Path.Count, Is.EqualTo(1), "Paging must stay inside the same submenu.");
+      Assert.That(presenter.Root.Find("Menu navigation/Previous").gameObject.activeSelf, Is.True);
+      presenter.Back();
+      Assert.That(session.IsOpen, Is.True);
+      Assert.That(session.Path, Is.Empty, "Hierarchy Back leaves the submenu even on a later page.");
+      Assert.That(session.PageIndex, Is.Zero);
+    }
+
+    [Test]
     public void WheelSwitchControls_UseOuterPositionsAndClearTheHeldAim()
     {
       int calls = 0;

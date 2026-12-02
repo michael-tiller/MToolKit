@@ -39,7 +39,8 @@ MonoBehaviour:
   <MaximumVisibleItems>k__BackingField: 10
   <ListWidth>k__BackingField: 380
   <RowHeight>k__BackingField: 48
-  <ListOverflow>k__BackingField: 0
+  <ListOverflow>k__BackingField: 1
+  <ListShowActionControls>k__BackingField: 1
   <WidgetSize>k__BackingField: {x: 96, y: 64}
   <ShowCenter>k__BackingField: 0
   <ShowBackControl>k__BackingField: 0

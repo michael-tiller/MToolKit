@@ -73,9 +73,17 @@ namespace MToolKit.Runtime.Input
     private static int instanceCounter;
     private static InputService activeInstance;
     private readonly int instanceId;
+    private readonly bool applicationService;
 
-    public InputService()
+    public InputService() : this(applicationService: true) { }
+
+    /// <summary>Creates a local execution service without taking the application's input identity.</summary>
+    public static InputService CreateScoped() => new InputService(applicationService: false);
+
+    private InputService(bool applicationService)
     {
+      this.applicationService = applicationService;
+      if (!applicationService) return;
       instanceCounter++;
       instanceId = instanceCounter;
 
@@ -245,11 +253,13 @@ namespace MToolKit.Runtime.Input
       isEnabled = true;
 
       // Track the active instance - if another instance was previously active, log a warning
-      if (activeInstance != null && activeInstance != this)
-        log.ForMethod().Warning("InputService instance #{0} enabling, but instance #{1} is already active. This may cause input events to go to the wrong instance.",
-          instanceId, activeInstance.instanceId);
-
-      activeInstance = this;
+      if (applicationService)
+      {
+        if (activeInstance != null && activeInstance != this)
+          log.ForMethod().Warning("InputService instance #{0} enabling, but instance #{1} is already active. This may cause input events to go to the wrong instance.",
+            instanceId, activeInstance.instanceId);
+        activeInstance = this;
+      }
 
       // Final verification - log pause action status
       if (pauseAction != null)

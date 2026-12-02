@@ -177,7 +177,8 @@ MonoBehaviour:
         ThemeSet: {fileID: 11400000, guid: 7f45e6a526fc2d34b82def88266b9ebd, type: 2}
         ListWidth: 380
         RowHeight: 48
-        Overflow: 0
+        Overflow: 1
+        ShowActionControls: 1
         Navigation: 0
     - rid: 6067106620727623823
       type: {class: CustomMenuStyleRecipe, ns: MToolKit.Editor.ContextMenus, asm: MToolKit.Editor.ContextMenus}

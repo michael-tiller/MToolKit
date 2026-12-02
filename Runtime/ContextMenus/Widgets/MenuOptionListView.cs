@@ -11,10 +11,10 @@ namespace MToolKit.ContextMenus.Widgets
 {
   internal sealed class MenuOptionListView : IDisposable
   {
-    private const float StepSize = 40;
-    private const float ListHeight = 68;
+    private const float DefaultStepSize = 40;
     private const float IconSize = 24;
     private const float DetailHeight = 24;
+    private readonly float stepSize;
     private readonly RectTransform root;
     private readonly RectTransform iconRow;
     private readonly LayoutElement layout;
@@ -28,18 +28,19 @@ namespace MToolKit.ContextMenus.Widgets
     private float oldMinimum, oldPreferred;
     private bool previousTextEnabled;
 
-    public MenuOptionListView(RectTransform container, TMP_Text replacedText)
+    public MenuOptionListView(RectTransform container, TMP_Text replacedText, float minimumTargetSize = 0)
     {
+      stepSize = Mathf.Max(DefaultStepSize, minimumTargetSize);
       this.replacedText = replacedText;
       layout = container.GetComponent<LayoutElement>() ?? container.gameObject.AddComponent<LayoutElement>();
       root = MenuWidgetFactory.Rect("Option list", container);
       Stretch(root, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
       var header = MenuWidgetFactory.Rect("Option header", root);
-      Stretch(header, Vector2.up, Vector2.one, new Vector2(0, -StepSize), Vector2.zero);
-      previous = Step("Previous option", header, 0);
-      next = Step("Next option", header, 1);
+      Stretch(header, Vector2.up, Vector2.one, new Vector2(0, -stepSize), Vector2.zero);
+      previous = Step("Previous option", header, 0, stepSize);
+      next = Step("Next option", header, 1, stepSize);
       title = MenuWidgetFactory.Text("Selected option", header);
-      Stretch(title.rectTransform, Vector2.zero, Vector2.one, new Vector2(StepSize, 0), new Vector2(-StepSize, 0));
+      Stretch(title.rectTransform, Vector2.zero, Vector2.one, new Vector2(stepSize, 0), new Vector2(-stepSize, 0));
 
       iconRow = MenuWidgetFactory.Rect("Option icons", root);
       Stretch(iconRow, Vector2.zero, Vector2.right, Vector2.zero, new Vector2(0, IconSize));
@@ -72,7 +73,7 @@ namespace MToolKit.ContextMenus.Widgets
       styling.ApplyTypography(title, theme.GetTypeset(true));
       bool showDetail = !string.IsNullOrWhiteSpace(detailText);
       float detailHeight = showDetail ? DetailHeight : 0;
-      layout.minHeight = layout.preferredHeight = ListHeight + detailHeight;
+      layout.minHeight = layout.preferredHeight = RequiredHeight(detailText, stepSize);
       iconRow.offsetMin = Vector2.up * detailHeight;
       iconRow.offsetMax = Vector2.up * (IconSize + detailHeight);
       detail.text = detailText;
@@ -126,14 +127,18 @@ namespace MToolKit.ContextMenus.Widgets
       return image;
     }
 
-    private static MenuActionWidget Step(string name, RectTransform header, int edge)
+    internal static float RequiredHeight(string detailText, float minimumTargetSize)
+      => Mathf.Max(DefaultStepSize, minimumTargetSize) + IconSize + 4 +
+        (string.IsNullOrWhiteSpace(detailText) ? 0 : DetailHeight);
+
+    internal static MenuActionWidget Step(string name, RectTransform header, int edge, float stepSize)
     {
       var rect = MenuWidgetFactory.Rect(name, header);
       rect.anchorMin = new Vector2(edge, 0);
       rect.anchorMax = new Vector2(edge, 1);
       rect.pivot = new Vector2(edge, .5f);
       rect.anchoredPosition = Vector2.zero;
-      rect.sizeDelta = new Vector2(StepSize, 0);
+      rect.sizeDelta = new Vector2(stepSize, 0);
       var background = rect.gameObject.AddComponent<Image>();
       background.color = Color.clear;
       var button = rect.gameObject.AddComponent<Button>();
@@ -150,7 +155,7 @@ namespace MToolKit.ContextMenus.Widgets
       return widget;
     }
 
-    private static void BindStep(MenuActionWidget widget, MenuWidgetState state, string fallback)
+    internal static void BindStep(MenuActionWidget widget, MenuWidgetState state, string fallback)
     {
       widget.Bind(state);
       widget.gameObject.SetActive(state != null);

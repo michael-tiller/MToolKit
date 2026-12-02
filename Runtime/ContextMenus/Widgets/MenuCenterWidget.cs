@@ -25,6 +25,12 @@ namespace MToolKit.ContextMenus.Widgets
     private readonly List<IMenuWidget[]> secondaryWidgets = new List<IMenuWidget[]>();
     private GameObject pooledPrefab;
     private MenuOptionListView optionList;
+    private TMP_Text choiceHeading;
+    private MenuActionWidget previousChoice, nextChoice;
+    private LayoutElement choiceLayout;
+    private Vector4 originalChoiceMargin;
+    private float originalChoiceHeight, choiceStepSize;
+    private bool showingChoiceSteps;
 
     public void ConfigureSecondaryPrefab(GameObject prefab)
     {
@@ -79,7 +85,51 @@ namespace MToolKit.ContextMenus.Widgets
       return true;
     }
 
-    internal void HideOptions() => optionList?.Unbind();
+    internal bool BindChoiceSteps(MenuWidgetState previous, MenuWidgetState next, float minimumTargetSize)
+    {
+      if (previous == null && next == null)
+      {
+        HideChoiceSteps();
+        return false;
+      }
+      if (choiceHeading == null)
+      {
+        choiceHeading = Cost != null ? Cost : Label;
+        if (choiceHeading == null) return false;
+        choiceStepSize = Mathf.Max(40, minimumTargetSize);
+        choiceLayout = choiceHeading.GetComponent<LayoutElement>() ?? choiceHeading.gameObject.AddComponent<LayoutElement>();
+        previousChoice = MenuOptionListView.Step("Previous choice", choiceHeading.rectTransform, 0, choiceStepSize);
+        nextChoice = MenuOptionListView.Step("Next choice", choiceHeading.rectTransform, 1, choiceStepSize);
+      }
+      if (!showingChoiceSteps)
+      {
+        originalChoiceMargin = choiceHeading.margin;
+        originalChoiceHeight = choiceLayout.minHeight;
+        showingChoiceSteps = true;
+      }
+      choiceLayout.minHeight = Mathf.Max(originalChoiceHeight, choiceStepSize);
+      choiceHeading.margin = originalChoiceMargin + new Vector4(previous != null ? choiceStepSize : 0, 0,
+        next != null ? choiceStepSize : 0, 0);
+      MenuOptionListView.BindStep(previousChoice, previous, "?");
+      MenuOptionListView.BindStep(nextChoice, next, "?");
+      return true;
+    }
+
+    private void HideChoiceSteps()
+    {
+      if (!showingChoiceSteps || choiceHeading == null) return;
+      showingChoiceSteps = false;
+      choiceHeading.margin = originalChoiceMargin;
+      choiceLayout.minHeight = originalChoiceHeight;
+      MenuOptionListView.BindStep(previousChoice, null, string.Empty);
+      MenuOptionListView.BindStep(nextChoice, null, string.Empty);
+    }
+
+    internal void HideOptions()
+    {
+      HideChoiceSteps();
+      optionList?.Unbind();
+    }
 
     public override void Unbind()
     {
