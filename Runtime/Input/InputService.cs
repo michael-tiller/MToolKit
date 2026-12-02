@@ -8,6 +8,7 @@ using ILogger = Serilog.ILogger;
 using Object = UnityEngine.Object;
 using Vector2 = UnityEngine.Vector2;
 using UnityEngine.InputSystem;
+using VContainer;
 
 namespace MToolKit.Runtime.Input
 {
@@ -75,6 +76,7 @@ namespace MToolKit.Runtime.Input
     private readonly int instanceId;
     private readonly bool applicationService;
 
+    [Inject]
     public InputService() : this(applicationService: true) { }
 
     /// <summary>Creates a local execution service without taking the application's input identity.</summary>

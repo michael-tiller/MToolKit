@@ -72,6 +72,8 @@ not a roadmap milestone.
 
 ### Fixed
 
+- Let VContainer use the application input-service constructor while the gallery retains its own scoped input service. (v1.32.3)
+
 - Size menu option controls to fit their bound glyphs and keep glyph text clear of TMP ellipsis handling. (v1.32.2)
 
 - Match the saved sample's command HUD size and style-button order to the generated and imported gallery. (v1.32.1)
