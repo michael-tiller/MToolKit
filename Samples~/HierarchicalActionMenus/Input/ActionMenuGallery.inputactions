@@ -809,15 +809,37 @@
                     "isPartOfComposite": true
                 },
                 {
-                    "name": "",
+                    "name": "2DVector",
                     "id": "9e9b7c32-4769-4544-93dc-205df618bb06",
-                    "path": "<Gamepad>/dpad",
+                    "path": "2DVector(mode=0)",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "",
+                    "action": "Navigate",
+                    "isComposite": true,
+                    "isPartOfComposite": false
+                },
+                {
+                    "name": "Up",
+                    "id": "a646c0c4-6dfb-54af-9b1a-31bb7e315fac",
+                    "path": "<Gamepad>/dpad/up",
                     "interactions": "",
                     "processors": "",
                     "groups": "",
                     "action": "Navigate",
                     "isComposite": false,
-                    "isPartOfComposite": false
+                    "isPartOfComposite": true
+                },
+                {
+                    "name": "Down",
+                    "id": "f481264b-17b9-5d93-b846-4db169628d14",
+                    "path": "<Gamepad>/dpad/down",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "",
+                    "action": "Navigate",
+                    "isComposite": false,
+                    "isPartOfComposite": true
                 },
                 {
                     "name": "",
@@ -849,6 +871,28 @@
                     "processors": "",
                     "groups": "",
                     "action": "Submit",
+                    "isComposite": false,
+                    "isPartOfComposite": false
+                },
+                {
+                    "name": "",
+                    "id": "003fd81b-f50c-5a2a-8646-f2d01dd84c6f",
+                    "path": "<Gamepad>/buttonSouth",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "",
+                    "action": "Submit",
+                    "isComposite": false,
+                    "isPartOfComposite": false
+                },
+                {
+                    "name": "",
+                    "id": "fbc98082-8c08-5b53-91c1-a101ae32435a",
+                    "path": "<Mouse>/rightButton",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "",
+                    "action": "Back",
                     "isComposite": false,
                     "isPartOfComposite": false
                 },
@@ -910,7 +954,7 @@
                 {
                     "name": "",
                     "id": "0733f0d4-a27d-444f-93bd-b592fc9c4f61",
-                    "path": "<Gamepad>/rightTrigger",
+                    "path": "<Gamepad>/buttonWest",
                     "interactions": "",
                     "processors": "",
                     "groups": "",
@@ -932,7 +976,7 @@
                 {
                     "name": "",
                     "id": "abac3a1a-0be9-4f30-b085-873d87675704",
-                    "path": "<Gamepad>/leftTrigger",
+                    "path": "<Gamepad>/leftStickPress",
                     "interactions": "",
                     "processors": "",
                     "groups": "",
@@ -954,7 +998,7 @@
                 {
                     "name": "",
                     "id": "51548a32-a535-4ae7-9716-fb227740eec1",
-                    "path": "<Gamepad>/buttonWest",
+                    "path": "<Gamepad>/dpad/right",
                     "interactions": "",
                     "processors": "",
                     "groups": "",
@@ -1130,7 +1174,7 @@
                 {
                     "name": "",
                     "id": "c1f04166-2ed0-5cea-ab4c-d6be609481a9",
-                    "path": "<Gamepad>/leftStickPress",
+                    "path": "<Gamepad>/dpad/left",
                     "interactions": "",
                     "processors": "",
                     "groups": "",
@@ -1151,8 +1195,30 @@
                 },
                 {
                     "name": "",
+                    "id": "bb2ef8b9-81e9-51e4-9b94-647640edddc3",
+                    "path": "<Gamepad>/leftTrigger",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "",
+                    "action": "PreviousWeapon",
+                    "isComposite": false,
+                    "isPartOfComposite": false
+                },
+                {
+                    "name": "",
                     "id": "f1dfc6f3-1531-5c7c-9a34-1d943541d4b2",
                     "path": "<Keyboard>/e",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "",
+                    "action": "NextWeapon",
+                    "isComposite": false,
+                    "isPartOfComposite": false
+                },
+                {
+                    "name": "",
+                    "id": "c9c101a5-c805-5f73-bb3a-36ce9d6f0090",
+                    "path": "<Gamepad>/rightTrigger",
                     "interactions": "",
                     "processors": "",
                     "groups": "",
@@ -1174,7 +1240,7 @@
                 {
                     "name": "",
                     "id": "31d572ef-b53f-5f7b-be98-c9202ef431c8",
-                    "path": "<Gamepad>/dpad/right",
+                    "path": "<Gamepad>/buttonNorth",
                     "interactions": "",
                     "processors": "",
                     "groups": "",
@@ -1293,15 +1359,37 @@
                     "isPartOfComposite": true
                 },
                 {
-                    "name": "",
+                    "name": "2DVector",
                     "id": "0e9c6102-2655-5a92-ad8d-6eaba0e5f2a2",
-                    "path": "<Gamepad>/dpad",
+                    "path": "2DVector(mode=0)",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "",
+                    "action": "RadialNavigate",
+                    "isComposite": true,
+                    "isPartOfComposite": false
+                },
+                {
+                    "name": "Up",
+                    "id": "a5540fa5-806b-53d8-8534-89c8c970a068",
+                    "path": "<Gamepad>/dpad/up",
                     "interactions": "",
                     "processors": "",
                     "groups": "",
                     "action": "RadialNavigate",
                     "isComposite": false,
-                    "isPartOfComposite": false
+                    "isPartOfComposite": true
+                },
+                {
+                    "name": "Down",
+                    "id": "2bd0588b-cba3-5f22-bd63-afb983dd0bd8",
+                    "path": "<Gamepad>/dpad/down",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "",
+                    "action": "RadialNavigate",
+                    "isComposite": false,
+                    "isPartOfComposite": true
                 },
                 {
                     "name": "",

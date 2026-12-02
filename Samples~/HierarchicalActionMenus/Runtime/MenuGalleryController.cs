@@ -177,7 +177,9 @@ namespace MToolKit.ContextMenus.Samples
           if (!foundTouch)
             position = context.Control?.device is Pointer pointer ? pointer.position.ReadValue() : point.ReadValue<Vector2>();
         }
-        OpenAsync(selectedStyle, position, openingDevice: context.Control?.device).Forget(Report);
+        if (context.Origin == InputCommandOrigin.Pointer || context.Origin == InputCommandOrigin.Touch)
+          OpenFromPointerAsync(position, context.Control?.device).Forget(Report);
+        else OpenAsync(selectedStyle, position, openingDevice: context.Control?.device).Forget(Report);
       });
       var holdClaim = Claim(hold, context =>
       {
@@ -187,6 +189,14 @@ namespace MToolKit.ContextMenus.Samples
       openingLease = coordinator.Register(new InputContextSpec(this, new InputContextId(Guid.NewGuid()),
         0, false, false, new[] { openClaim, holdClaim }));
     }
+    private async UniTask OpenFromPointerAsync(Vector2 position, InputDevice device)
+    {
+      // Let Input System finish dispatching this click before taking ownership of a shared control.
+      await UniTask.Yield(PlayerLoopTiming.Update);
+      if (this != null && isActiveAndEnabled && !service.IsOpen)
+        await OpenAsync(selectedStyle, position, openingDevice: device);
+    }
+
     private void OnGameplayFire(InputAction.CallbackContext _) => state.RecordGameplayFire();
     private void OnGameplayMove(InputAction.CallbackContext _) => state.RecordGameplayMove();
     private void OnTheme(InputAction.CallbackContext _) => ToggleTheme();
@@ -231,7 +241,8 @@ namespace MToolKit.ContextMenus.Samples
       await Host.OpenAsync(new MenuOpenRequest(actions, currentContext, Canvas,
         position, profileName: style, activationHeld: activationHeld, openingOwner: openingOwner,
         openingGesture: openingGesture, openingDevice: openingDevice, wheelGroup: wheelGroup,
-        openingAction: openingAction, openingControl: openingControl),
+        openingAction: openingAction, openingControl: openingControl)
+        { SelectionPreservingControl = CommandHud?.ConfirmationControl },
         this.GetCancellationTokenOnDestroy());
       RefreshStatus();
     }
@@ -262,7 +273,9 @@ namespace MToolKit.ContextMenus.Samples
       if (CommandHud != null && prompts != null && input != null)
       {
         var glyphTypeset = HostConfig.Resolve(WheelContextMenu)?.GetTheme(themes).GetBindingHintTypeset();
-        CommandHud.Bind(prompts, input.RuntimeActions, () => service?.Presenter?.Back(), service, glyphTypeset);
+        CommandHud.Bind(prompts, input.RuntimeActions, () => service?.Presenter?.Back(), service, glyphTypeset,
+          hold: () => { if (!service.IsOpen) OpenAsync(WheelContextMenu, ScreenCenter()).Forget(Report); },
+          confirm: () => service?.Presenter?.Confirm());
       }
     }
     private void RefreshStatus()

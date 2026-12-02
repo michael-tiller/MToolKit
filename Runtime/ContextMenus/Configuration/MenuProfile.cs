@@ -54,6 +54,8 @@ namespace MToolKit.ContextMenus.Configuration
     public int RadialRightAuxiliaryIndex { get; set; } = -1;
     [field: SerializeField, Tooltip("Show this presenter's Back control. Disable when a host supplies one shared Back control.")]
     public bool ShowBackControl { get; set; } = true;
+    [field: SerializeField, Tooltip("Show a local Back control in submenus even when the root uses a shared Back control.")]
+    public bool ShowBackControlInSubmenus { get; set; }
     [field: SerializeField] public bool Backdrop { get; set; } = true;
     [field: SerializeField] public bool DrawSegments { get; set; } = true;
     [field: SerializeField] public bool ReducedMotion { get; set; }

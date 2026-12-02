@@ -63,6 +63,7 @@ namespace MToolKit.ContextMenus.Presentation
     }
     public Canvas Canvas { get; }
     internal RectTransform Foreground { get; set; }
+    internal RectTransform SelectionPreservingControl { get; set; }
     public Vector2 ScreenPosition { get; }
     public IThemeService Themes { get; }
     public IInputPromptService Prompts { get; }
@@ -80,6 +81,38 @@ namespace MToolKit.ContextMenus.Presentation
     public InputAction ResolveRoleAction(InputRoleId? role, InputActionReference legacyReference = null)
       => resolveRole != null ? role.HasValue ? resolveRole(role.Value) : null : ResolveInputAction(legacyReference);
     public bool UsesContextualInput => resolveRole != null;
+
+    /// <summary>Resolves the preferred control for a menu operation in the active input context.</summary>
+    public static string ResolvePrimaryGlyph(IInputPromptService prompts, InputAction action, InputAction pointerAction = null)
+    {
+      if (prompts == null) return string.Empty;
+      var context = prompts.Context;
+      if (pointerAction != null && !(context.Device is Gamepad))
+      {
+        string glyph = prompts.Resolve(pointerAction, InputPromptStyle.Glyph,
+          context.WithUnboundBehavior(InputPromptUnboundBehavior.Hide));
+        if (!string.IsNullOrEmpty(glyph)) return glyph;
+      }
+
+      if (action != null && (context.Device == null || context.Device is Keyboard || context.Device is Mouse))
+      {
+        for (int i = 0; i < action.bindings.Count; i++)
+        {
+          var binding = action.bindings[i];
+          if (binding.isComposite || binding.isPartOfComposite || string.IsNullOrEmpty(binding.effectivePath)) continue;
+          var layout = InputControlPath.TryGetDeviceLayout(binding.effectivePath);
+          if (!string.Equals(layout, "Mouse", StringComparison.OrdinalIgnoreCase) &&
+              (string.IsNullOrEmpty(layout) || !InputSystem.IsFirstLayoutBasedOnSecond(layout, "Mouse"))) continue;
+          var pointerContext = new InputPromptContext(context.Device, context.BindingGroup, context.FamilyOverride,
+            i, context.FontAsset, context.PlatformOverride, InputPromptUnboundBehavior.Hide);
+          string glyph = prompts.Resolve(action, InputPromptStyle.Glyph, pointerContext);
+          if (!string.IsNullOrEmpty(glyph)) return glyph;
+        }
+      }
+
+      return action != null ? prompts.Resolve(action, InputPromptStyle.Glyph) ?? string.Empty : string.Empty;
+    }
+
     /// <summary>The effective confirmation policy selected for the opening device.</summary>
     public MenuConfirmationPolicy Confirmation { get; private set; }
     public bool IsActivationHeld => isActivationHeld?.Invoke() ?? false;
@@ -88,10 +121,14 @@ namespace MToolKit.ContextMenus.Presentation
     public string ResolveHeldPrompt(InputPromptStyle style = InputPromptStyle.Glyph)
       => IsActivationHeld ? resolveHeldPrompt?.Invoke(style) ?? string.Empty : string.Empty;
 
-    /// <summary>Returns a rich-text release hint while a release-confirm gesture is held.</summary>
-    public string ResolveHeldConfirmation()
+    /// <summary>Returns a rich-text release hint for the root menu of a held release-confirm gesture.</summary>
+    public string ResolveHeldConfirmation() => ResolveHeldConfirmation(0);
+
+    /// <summary>Returns a rich-text release hint when the held gesture can confirm at the given navigation depth.</summary>
+    public string ResolveHeldConfirmation(int depth)
     {
-      if (Confirmation != MenuConfirmationPolicy.ReleaseToConfirm) return string.Empty;
+      if (Prompts == null || (Confirmation != MenuConfirmationPolicy.ReleaseToConfirm &&
+          (Confirmation != MenuConfirmationPolicy.ReleaseRootLeafToConfirm || depth != 0))) return string.Empty;
       var glyph = ResolveHeldPrompt();
       return string.IsNullOrEmpty(glyph) ? string.Empty
         : Prompts.Localize("menu.prompt.releaseConfirm", "Release {0} to confirm", glyph);

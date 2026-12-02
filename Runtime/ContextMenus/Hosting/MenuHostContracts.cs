@@ -53,6 +53,8 @@ namespace MToolKit.ContextMenus.Hosting
     public Func<MenuLabel, string> LabelResolver { get; }
     public MenuAnchorPolicy? AnchorOverride { get; }
     public Func<bool> BackInputAllowed { get; }
+    /// <summary>An optional external control that retains the current selection while handling pointer input.</summary>
+    public RectTransform SelectionPreservingControl { get; set; }
     public IInputContextLease OpeningOwner { get; }
     public InputGestureId OpeningGesture { get; }
     /// <summary>The device that initiated the request, used to resolve authored input overrides for this session.</summary>

@@ -118,6 +118,7 @@ MonoBehaviour:
         Skin: {fileID: 0}
         OverrideShowCenter: 1
         ShowCenter: 0
+        ShowBackControlInSubmenus: 1
         OverrideInputBindings: 0
         InputBindings:
           navigate: {fileID: 0}

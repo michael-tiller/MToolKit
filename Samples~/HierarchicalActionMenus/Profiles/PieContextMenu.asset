@@ -43,6 +43,7 @@ MonoBehaviour:
   <WidgetSize>k__BackingField: {x: 300, y: 64}
   <ShowCenter>k__BackingField: 0
   <ShowBackControl>k__BackingField: 0
+  <ShowBackControlInSubmenus>k__BackingField: 1
   <Backdrop>k__BackingField: 1
   <DrawSegments>k__BackingField: 0
   <ReducedMotion>k__BackingField: 1

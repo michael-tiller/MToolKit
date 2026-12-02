@@ -30,6 +30,9 @@ namespace MToolKit.Editor.Input
     /// Rebaking retains the asset/atlas GUIDs and refreshes the owned generated Sprite subassets.
     /// </summary>
     public static TMP_SpriteAsset Bake(string assetPath, IReadOnlyList<NamedSprite> sources)
+      => Bake(assetPath, sources, 1f);
+
+    public static TMP_SpriteAsset Bake(string assetPath, IReadOnlyList<NamedSprite> sources, float spriteScale)
     {
       ValidateDestination(assetPath);
       if (sources == null || sources.Count == 0)
@@ -90,7 +93,7 @@ namespace MToolKit.Editor.Input
         asset.hashCode = TMP_TextUtilities.GetHashCode(asset.name);
         asset.faceInfo = new FaceInfo
         {
-          familyName = asset.name, pointSize = 64, scale = 1, lineHeight = 64,
+          familyName = asset.name, pointSize = 64, scale = Mathf.Clamp(spriteScale, 1f, 2f), lineHeight = 64,
           ascentLine = 51.2f, capLine = 51.2f, meanLine = 32, baseline = 0, descentLine = -12.8f
         };
         asset.spriteSheet = savedAtlas;

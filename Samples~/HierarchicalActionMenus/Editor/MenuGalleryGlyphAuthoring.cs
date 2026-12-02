@@ -29,6 +29,11 @@ namespace MToolKit.ContextMenus.Samples.Editor
       AssetDatabase.CreateAsset(catalog, folder + "/MenuGlyphCatalog.asset");
       var keyboard = ScriptableObject.CreateInstance<InputKeycapBakeProfile>();
       keyboard.Catalog = catalog; keyboard.Font = font; keyboard.FontSize = 40;
+      keyboard.BackgroundColor = Color.white;
+      keyboard.BorderColor = Color.black;
+      keyboard.TextColor = Color.black;
+      keyboard.OverrideFontColor = true;
+      keyboard.FontColor = Color.black;
       keyboard.SpriteAssetPath = folder + "/K" + identity + ".asset";
       keyboard.Locales = new[] { "en" };
       var required = new HashSet<string>(new[] { "enter", "escape", "tab", "backspace", "pageUp", "pageDown", "f1", "f2", "f8", "minus", "equals", "space", "leftShift", "leftCtrl", "upArrow", "downArrow", "leftArrow", "rightArrow" }, StringComparer.OrdinalIgnoreCase);
@@ -55,12 +60,12 @@ namespace MToolKit.ContextMenus.Samples.Editor
           ["leftTrigger"] = "LT", ["rightTrigger"] = "RT", ["start"] = "Menu", ["select"] = "View", ["rightStickPress"] = "RS" };
         foreach (var pair in controls)
         {
-          var texture = InputKeycapBaker.Render(keyboard, pair.Value);
+          var texture = RenderControllerBadge(keyboard, pair.Value);
           var sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(.5f, .5f), 100, 0, SpriteMeshType.FullRect);
           string semantic = "menu-gamepad-" + pair.Key.ToLowerInvariant(); sprite.name = semantic;
           Add(InputGlyphFamily.Generic, pair.Key, semantic, pair.Value, sprite);
         }
-        var atlas = InputGlyphSpriteAssetBuilder.Bake(folder + "/C" + identity + ".asset", names);
+        var atlas = InputGlyphSpriteAssetBuilder.Bake(folder + "/C" + identity + ".asset", names, 1.5f);
         var entries = new List<InputGlyphCatalog.Entry>(catalog.Entries);
         foreach (var row in rows) entries.Add(new InputGlyphCatalog.Entry { Family = row.family, ControlPath = row.control,
           SpriteAsset = atlas, SpriteName = row.semantic, ImageSprite = InputGlyphSpriteAssetBuilder.GetSprite(atlas, row.semantic),
@@ -105,12 +110,12 @@ namespace MToolKit.ContextMenus.Samples.Editor
       {
         foreach (var control in controls)
         {
-          var texture = InputKeycapBaker.Render(keyboard, control.Text);
+          var texture = RenderControllerBadge(keyboard, control.Text);
           var sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height),
             new Vector2(.5f, .5f), 100, 0, SpriteMeshType.FullRect);
           sprites.Add(new InputGlyphSpriteAssetBuilder.NamedSprite(control.Name, sprite));
         }
-        var atlas = InputGlyphSpriteAssetBuilder.Bake(folder + "/W" + identity + ".asset", sprites);
+        var atlas = InputGlyphSpriteAssetBuilder.Bake(folder + "/W" + identity + ".asset", sprites, 1.5f);
         var entries = catalog.Entries.Where(entry => entry.Family != InputGlyphFamily.Generic
           || !controls.Any(control => string.Equals(control.Path, entry.ControlPath, StringComparison.OrdinalIgnoreCase))).ToList();
         foreach (var control in controls)
@@ -130,6 +135,21 @@ namespace MToolKit.ContextMenus.Samples.Editor
           Object.DestroyImmediate(texture);
         }
       }
+    }
+
+    private static Texture2D RenderControllerBadge(InputKeycapBakeProfile keyboard, string label)
+    {
+      // Preserve the established portable controller badge palette independently of keyboard caps.
+      var badge = Object.Instantiate(keyboard);
+      try
+      {
+        badge.BackgroundColor = new Color32(28, 32, 40, 255);
+        badge.BorderColor = new Color32(112, 124, 144, 255);
+        badge.TextColor = Color.white;
+        badge.OverrideFontColor = false;
+        return InputKeycapBaker.Render(badge, label);
+      }
+      finally { Object.DestroyImmediate(badge); }
     }
   }
 }

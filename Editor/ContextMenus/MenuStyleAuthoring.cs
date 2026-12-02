@@ -277,6 +277,7 @@ namespace MToolKit.Editor.ContextMenus
         profile.Anchor = common.Anchor;
         profile.ShowCenter = common.ShowCenter; profile.Backdrop = common.Backdrop;
         profile.ShowBackControl = common.ShowBackControl;
+        profile.ShowBackControlInSubmenus = recipe.ShowBackControlInSubmenus;
         profile.ReducedMotion = common.ReducedMotion; profile.MinimumTargetSize = common.MinimumTargetSize;
         profile.AnalogDeadZone = common.AnalogDeadZone; profile.AnalogHysteresis = common.AnalogHysteresis;
         profile.AnalogSelectionResetDelay = common.AnalogSelectionResetDelay;

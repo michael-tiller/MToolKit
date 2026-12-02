@@ -12,6 +12,8 @@ not a roadmap milestone.
 
 ### Added
 
+- Add configurable hold-to-confirm at the root and direct Back controls for replacement menus. Use shared, rebindable menu prompts with clickable gallery controls. Default keycaps use white fill and black ink, with larger symbol artwork and adjustable mouse and controller atlas scales. (v1.31.0)
+
 - Add selected-action option strips, state-dependent artwork, and optional forward-only wheel groups. The gallery uses right-shoulder confirmation and supports touchscreen selection. (v1.30.0)
 
 - Add an optional radial prompt layout with a wheel-group strip, selected-wedge glyphs, a viewport action list, and confirmation hints that follow the active gesture. (v1.29.0)

@@ -41,7 +41,7 @@ namespace MToolKit.Editor.Input
       [Tooltip("SourceRect preserves the authored rectangle. AlphaBounds trims transparent padding. MonochromeInkBounds converts white-on-black brightness to alpha and trims the visible ink. Source assets remain unchanged.")]
       public InputKeycapArtworkSizing ArtworkSizing;
       [Tooltip("Maximum central artwork size in baked pixels. Bounds modes measure visible content; SourceRect measures the whole source rectangle. Native Image preserves the aspect ratio.")]
-      public Vector2 SpriteSize = new(32, 32);
+      public Vector2 SpriteSize = new(48, 48);
       public InputKeycapWidthRule WidthRule;
       public int FixedWidth;
     }
@@ -67,13 +67,13 @@ namespace MToolKit.Editor.Input
     public InputKeycapImageMode BackgroundImageMode;
     [Tooltip("Optional UGUI prefab for any authored/procedural keycap background. No vendor dependency is required.")]
     public GameObject BackgroundPrefab;
-    public Color32 BackgroundColor = new(28, 32, 40, 255);
-    public Color32 BorderColor = new(112, 124, 144, 255);
+    public Color32 BackgroundColor = new(255, 255, 255, 255);
+    public Color32 BorderColor = new(0, 0, 0, 255);
     [Tooltip("Central artwork tint. Also tints captions unless Override Font Color is enabled.")]
-    public Color32 TextColor = new(255, 255, 255, 255);
+    public Color32 TextColor = new(0, 0, 0, 255);
     [Tooltip("Use a separate caption color while retaining the central artwork tint. Disabled preserves existing profiles.")]
     public bool OverrideFontColor;
-    public Color32 FontColor = new(255, 255, 255, 255);
+    public Color32 FontColor = new(0, 0, 0, 255);
     public bool UniformCharacters = true;
     [Tooltip("ProjectEnabled follows Unity Localization's enabled project locales. ProfileLocales uses only the manual list.")]
     public InputKeycapLocaleSource LocaleSource;

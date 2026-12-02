@@ -27,6 +27,7 @@ namespace MToolKit.Editor.Input
     public InputGlyphCatalog Catalog;
     public InputGlyphFamily Family;
     public string SpriteAssetPath = "Assets/InputGlyphs/MTK_InputGlyphs.asset";
+    [Range(1f, 2f)] public float SpriteScale = 1f;
     public Glyph[] Glyphs = Array.Empty<Glyph>();
   }
 }

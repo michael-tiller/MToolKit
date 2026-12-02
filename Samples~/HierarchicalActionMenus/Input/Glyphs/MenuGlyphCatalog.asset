@@ -16,6 +16,244 @@ MonoBehaviour:
   - Kind: 0
     DeviceLayout: 
     Family: 0
+    ControlPath: leftButton
+    SpriteAsset: {fileID: 11400000, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
+    SpriteName: menu-mouse-left
+    Symbol: 
+    LocalizationKey: 
+    DisplayName: leftButton
+    ImageSprite: {fileID: 591835382679827009, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
+    LocaleCode: 
+    BakedLabel: 
+    KeycapContent: 0
+    Platform: 0
+  - Kind: 0
+    DeviceLayout: 
+    Family: 0
+    ControlPath: rightButton
+    SpriteAsset: {fileID: 11400000, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
+    SpriteName: menu-mouse-right
+    Symbol: 
+    LocalizationKey: 
+    DisplayName: rightButton
+    ImageSprite: {fileID: 3755695876283781135, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
+    LocaleCode: 
+    BakedLabel: 
+    KeycapContent: 0
+    Platform: 0
+  - Kind: 0
+    DeviceLayout: 
+    Family: 0
+    ControlPath: middleButton
+    SpriteAsset: {fileID: 11400000, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
+    SpriteName: menu-mouse-middle
+    Symbol: 
+    LocalizationKey: 
+    DisplayName: middleButton
+    ImageSprite: {fileID: 4133068869635240218, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
+    LocaleCode: 
+    BakedLabel: 
+    KeycapContent: 0
+    Platform: 0
+  - Kind: 0
+    DeviceLayout: 
+    Family: 4
+    ControlPath: buttonSouth
+    SpriteAsset: {fileID: 11400000, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
+    SpriteName: menu-gamepad-south
+    Symbol: 
+    LocalizationKey: 
+    DisplayName: buttonSouth
+    ImageSprite: {fileID: 5730016179901680456, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
+    LocaleCode: 
+    BakedLabel: 
+    KeycapContent: 0
+    Platform: 0
+  - Kind: 0
+    DeviceLayout: 
+    Family: 4
+    ControlPath: buttonEast
+    SpriteAsset: {fileID: 11400000, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
+    SpriteName: menu-gamepad-east
+    Symbol: 
+    LocalizationKey: 
+    DisplayName: buttonEast
+    ImageSprite: {fileID: -1565432033819339007, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
+    LocaleCode: 
+    BakedLabel: 
+    KeycapContent: 0
+    Platform: 0
+  - Kind: 0
+    DeviceLayout: 
+    Family: 4
+    ControlPath: buttonWest
+    SpriteAsset: {fileID: 11400000, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
+    SpriteName: menu-gamepad-west
+    Symbol: 
+    LocalizationKey: 
+    DisplayName: buttonWest
+    ImageSprite: {fileID: -742741530596798440, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
+    LocaleCode: 
+    BakedLabel: 
+    KeycapContent: 0
+    Platform: 0
+  - Kind: 0
+    DeviceLayout: 
+    Family: 4
+    ControlPath: buttonNorth
+    SpriteAsset: {fileID: 11400000, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
+    SpriteName: menu-gamepad-north
+    Symbol: 
+    LocalizationKey: 
+    DisplayName: buttonNorth
+    ImageSprite: {fileID: -4410854347505120794, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
+    LocaleCode: 
+    BakedLabel: 
+    KeycapContent: 0
+    Platform: 0
+  - Kind: 0
+    DeviceLayout: 
+    Family: 4
+    ControlPath: leftShoulder
+    SpriteAsset: {fileID: 11400000, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
+    SpriteName: menu-gamepad-leftshoulder
+    Symbol: 
+    LocalizationKey: 
+    DisplayName: LB
+    ImageSprite: {fileID: 4158075545244999743, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
+    LocaleCode: 
+    BakedLabel: 
+    KeycapContent: 0
+    Platform: 0
+  - Kind: 0
+    DeviceLayout: 
+    Family: 4
+    ControlPath: rightShoulder
+    SpriteAsset: {fileID: 11400000, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
+    SpriteName: menu-gamepad-rightshoulder
+    Symbol: 
+    LocalizationKey: 
+    DisplayName: RB
+    ImageSprite: {fileID: 3022424853767262737, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
+    LocaleCode: 
+    BakedLabel: 
+    KeycapContent: 0
+    Platform: 0
+  - Kind: 0
+    DeviceLayout: 
+    Family: 4
+    ControlPath: leftTrigger
+    SpriteAsset: {fileID: 11400000, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
+    SpriteName: menu-gamepad-lefttrigger
+    Symbol: 
+    LocalizationKey: 
+    DisplayName: LT
+    ImageSprite: {fileID: 7238145024024451330, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
+    LocaleCode: 
+    BakedLabel: 
+    KeycapContent: 0
+    Platform: 0
+  - Kind: 0
+    DeviceLayout: 
+    Family: 4
+    ControlPath: rightTrigger
+    SpriteAsset: {fileID: 11400000, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
+    SpriteName: menu-gamepad-righttrigger
+    Symbol: 
+    LocalizationKey: 
+    DisplayName: RT
+    ImageSprite: {fileID: 1427574546674635041, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
+    LocaleCode: 
+    BakedLabel: 
+    KeycapContent: 0
+    Platform: 0
+  - Kind: 0
+    DeviceLayout: 
+    Family: 4
+    ControlPath: start
+    SpriteAsset: {fileID: 11400000, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
+    SpriteName: menu-gamepad-start
+    Symbol: 
+    LocalizationKey: 
+    DisplayName: Menu
+    ImageSprite: {fileID: -5249482498250749110, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
+    LocaleCode: 
+    BakedLabel: 
+    KeycapContent: 0
+    Platform: 0
+  - Kind: 0
+    DeviceLayout: 
+    Family: 4
+    ControlPath: select
+    SpriteAsset: {fileID: 11400000, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
+    SpriteName: menu-gamepad-select
+    Symbol: 
+    LocalizationKey: 
+    DisplayName: View
+    ImageSprite: {fileID: 3976533447320244480, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
+    LocaleCode: 
+    BakedLabel: 
+    KeycapContent: 0
+    Platform: 0
+  - Kind: 0
+    DeviceLayout: 
+    Family: 4
+    ControlPath: rightStickPress
+    SpriteAsset: {fileID: 11400000, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
+    SpriteName: menu-gamepad-rightstickpress
+    Symbol: 
+    LocalizationKey: 
+    DisplayName: RS
+    ImageSprite: {fileID: 75226254497503684, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
+    LocaleCode: 
+    BakedLabel: 
+    KeycapContent: 0
+    Platform: 0
+  - Kind: 0
+    DeviceLayout: 
+    Family: 4
+    ControlPath: dpad/left
+    SpriteAsset: {fileID: 11400000, guid: 237a41695dedb064e95a61c088bfc65e, type: 2}
+    SpriteName: menu-gamepad-dpad-left
+    Symbol: 
+    LocalizationKey: 
+    DisplayName: D Left
+    ImageSprite: {fileID: -380579018525446760, guid: 237a41695dedb064e95a61c088bfc65e, type: 2}
+    LocaleCode: 
+    BakedLabel: 
+    KeycapContent: 0
+    Platform: 0
+  - Kind: 0
+    DeviceLayout: 
+    Family: 4
+    ControlPath: dpad/right
+    SpriteAsset: {fileID: 11400000, guid: 237a41695dedb064e95a61c088bfc65e, type: 2}
+    SpriteName: menu-gamepad-dpad-right
+    Symbol: 
+    LocalizationKey: 
+    DisplayName: D Right
+    ImageSprite: {fileID: -3221348623755121690, guid: 237a41695dedb064e95a61c088bfc65e, type: 2}
+    LocaleCode: 
+    BakedLabel: 
+    KeycapContent: 0
+    Platform: 0
+  - Kind: 0
+    DeviceLayout: 
+    Family: 4
+    ControlPath: leftStickPress
+    SpriteAsset: {fileID: 11400000, guid: 237a41695dedb064e95a61c088bfc65e, type: 2}
+    SpriteName: menu-gamepad-leftstickpress
+    Symbol: 
+    LocalizationKey: 
+    DisplayName: LS
+    ImageSprite: {fileID: -5131015421262033937, guid: 237a41695dedb064e95a61c088bfc65e, type: 2}
+    LocaleCode: 
+    BakedLabel: 
+    KeycapContent: 0
+    Platform: 0
+  - Kind: 0
+    DeviceLayout: 
+    Family: 0
     ControlPath: a
     SpriteAsset: {fileID: 11400000, guid: 794ff88dbc890f94ea206bd1c6f19ad4, type: 2}
     SpriteName: keycap-a
@@ -767,244 +1005,6 @@ MonoBehaviour:
     ImageSprite: {fileID: 1576487508326713306, guid: 1b28819a573bc4245a3ac0d1be48ac3a, type: 2}
     LocaleCode: en
     BakedLabel: F8
-    KeycapContent: 0
-    Platform: 0
-  - Kind: 0
-    DeviceLayout: 
-    Family: 0
-    ControlPath: leftButton
-    SpriteAsset: {fileID: 11400000, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
-    SpriteName: menu-mouse-left
-    Symbol: 
-    LocalizationKey: 
-    DisplayName: leftButton
-    ImageSprite: {fileID: 591835382679827009, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
-    LocaleCode: 
-    BakedLabel: 
-    KeycapContent: 0
-    Platform: 0
-  - Kind: 0
-    DeviceLayout: 
-    Family: 0
-    ControlPath: rightButton
-    SpriteAsset: {fileID: 11400000, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
-    SpriteName: menu-mouse-right
-    Symbol: 
-    LocalizationKey: 
-    DisplayName: rightButton
-    ImageSprite: {fileID: 3755695876283781135, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
-    LocaleCode: 
-    BakedLabel: 
-    KeycapContent: 0
-    Platform: 0
-  - Kind: 0
-    DeviceLayout: 
-    Family: 0
-    ControlPath: middleButton
-    SpriteAsset: {fileID: 11400000, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
-    SpriteName: menu-mouse-middle
-    Symbol: 
-    LocalizationKey: 
-    DisplayName: middleButton
-    ImageSprite: {fileID: 4133068869635240218, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
-    LocaleCode: 
-    BakedLabel: 
-    KeycapContent: 0
-    Platform: 0
-  - Kind: 0
-    DeviceLayout: 
-    Family: 4
-    ControlPath: buttonSouth
-    SpriteAsset: {fileID: 11400000, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
-    SpriteName: menu-gamepad-south
-    Symbol: 
-    LocalizationKey: 
-    DisplayName: buttonSouth
-    ImageSprite: {fileID: 5730016179901680456, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
-    LocaleCode: 
-    BakedLabel: 
-    KeycapContent: 0
-    Platform: 0
-  - Kind: 0
-    DeviceLayout: 
-    Family: 4
-    ControlPath: buttonEast
-    SpriteAsset: {fileID: 11400000, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
-    SpriteName: menu-gamepad-east
-    Symbol: 
-    LocalizationKey: 
-    DisplayName: buttonEast
-    ImageSprite: {fileID: -1565432033819339007, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
-    LocaleCode: 
-    BakedLabel: 
-    KeycapContent: 0
-    Platform: 0
-  - Kind: 0
-    DeviceLayout: 
-    Family: 4
-    ControlPath: buttonWest
-    SpriteAsset: {fileID: 11400000, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
-    SpriteName: menu-gamepad-west
-    Symbol: 
-    LocalizationKey: 
-    DisplayName: buttonWest
-    ImageSprite: {fileID: -742741530596798440, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
-    LocaleCode: 
-    BakedLabel: 
-    KeycapContent: 0
-    Platform: 0
-  - Kind: 0
-    DeviceLayout: 
-    Family: 4
-    ControlPath: buttonNorth
-    SpriteAsset: {fileID: 11400000, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
-    SpriteName: menu-gamepad-north
-    Symbol: 
-    LocalizationKey: 
-    DisplayName: buttonNorth
-    ImageSprite: {fileID: -4410854347505120794, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
-    LocaleCode: 
-    BakedLabel: 
-    KeycapContent: 0
-    Platform: 0
-  - Kind: 0
-    DeviceLayout: 
-    Family: 4
-    ControlPath: leftShoulder
-    SpriteAsset: {fileID: 11400000, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
-    SpriteName: menu-gamepad-leftshoulder
-    Symbol: 
-    LocalizationKey: 
-    DisplayName: LB
-    ImageSprite: {fileID: 4158075545244999743, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
-    LocaleCode: 
-    BakedLabel: 
-    KeycapContent: 0
-    Platform: 0
-  - Kind: 0
-    DeviceLayout: 
-    Family: 4
-    ControlPath: rightShoulder
-    SpriteAsset: {fileID: 11400000, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
-    SpriteName: menu-gamepad-rightshoulder
-    Symbol: 
-    LocalizationKey: 
-    DisplayName: RB
-    ImageSprite: {fileID: 3022424853767262737, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
-    LocaleCode: 
-    BakedLabel: 
-    KeycapContent: 0
-    Platform: 0
-  - Kind: 0
-    DeviceLayout: 
-    Family: 4
-    ControlPath: leftTrigger
-    SpriteAsset: {fileID: 11400000, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
-    SpriteName: menu-gamepad-lefttrigger
-    Symbol: 
-    LocalizationKey: 
-    DisplayName: LT
-    ImageSprite: {fileID: 7238145024024451330, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
-    LocaleCode: 
-    BakedLabel: 
-    KeycapContent: 0
-    Platform: 0
-  - Kind: 0
-    DeviceLayout: 
-    Family: 4
-    ControlPath: rightTrigger
-    SpriteAsset: {fileID: 11400000, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
-    SpriteName: menu-gamepad-righttrigger
-    Symbol: 
-    LocalizationKey: 
-    DisplayName: RT
-    ImageSprite: {fileID: 1427574546674635041, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
-    LocaleCode: 
-    BakedLabel: 
-    KeycapContent: 0
-    Platform: 0
-  - Kind: 0
-    DeviceLayout: 
-    Family: 4
-    ControlPath: start
-    SpriteAsset: {fileID: 11400000, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
-    SpriteName: menu-gamepad-start
-    Symbol: 
-    LocalizationKey: 
-    DisplayName: Menu
-    ImageSprite: {fileID: -5249482498250749110, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
-    LocaleCode: 
-    BakedLabel: 
-    KeycapContent: 0
-    Platform: 0
-  - Kind: 0
-    DeviceLayout: 
-    Family: 4
-    ControlPath: select
-    SpriteAsset: {fileID: 11400000, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
-    SpriteName: menu-gamepad-select
-    Symbol: 
-    LocalizationKey: 
-    DisplayName: View
-    ImageSprite: {fileID: 3976533447320244480, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
-    LocaleCode: 
-    BakedLabel: 
-    KeycapContent: 0
-    Platform: 0
-  - Kind: 0
-    DeviceLayout: 
-    Family: 4
-    ControlPath: rightStickPress
-    SpriteAsset: {fileID: 11400000, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
-    SpriteName: menu-gamepad-rightstickpress
-    Symbol: 
-    LocalizationKey: 
-    DisplayName: RS
-    ImageSprite: {fileID: 75226254497503684, guid: b2d0731e48c5c0c4194cb7494b847ec8, type: 2}
-    LocaleCode: 
-    BakedLabel: 
-    KeycapContent: 0
-    Platform: 0
-  - Kind: 0
-    DeviceLayout: 
-    Family: 4
-    ControlPath: dpad/left
-    SpriteAsset: {fileID: 11400000, guid: 237a41695dedb064e95a61c088bfc65e, type: 2}
-    SpriteName: menu-gamepad-dpad-left
-    Symbol: 
-    LocalizationKey: 
-    DisplayName: D Left
-    ImageSprite: {fileID: -380579018525446760, guid: 237a41695dedb064e95a61c088bfc65e, type: 2}
-    LocaleCode: 
-    BakedLabel: 
-    KeycapContent: 0
-    Platform: 0
-  - Kind: 0
-    DeviceLayout: 
-    Family: 4
-    ControlPath: dpad/right
-    SpriteAsset: {fileID: 11400000, guid: 237a41695dedb064e95a61c088bfc65e, type: 2}
-    SpriteName: menu-gamepad-dpad-right
-    Symbol: 
-    LocalizationKey: 
-    DisplayName: D Right
-    ImageSprite: {fileID: -3221348623755121690, guid: 237a41695dedb064e95a61c088bfc65e, type: 2}
-    LocaleCode: 
-    BakedLabel: 
-    KeycapContent: 0
-    Platform: 0
-  - Kind: 0
-    DeviceLayout: 
-    Family: 4
-    ControlPath: leftStickPress
-    SpriteAsset: {fileID: 11400000, guid: 237a41695dedb064e95a61c088bfc65e, type: 2}
-    SpriteName: menu-gamepad-leftstickpress
-    Symbol: 
-    LocalizationKey: 
-    DisplayName: LS
-    ImageSprite: {fileID: -5131015421262033937, guid: 237a41695dedb064e95a61c088bfc65e, type: 2}
-    LocaleCode: 
-    BakedLabel: 
     KeycapContent: 0
     Platform: 0
   layoutRules: []

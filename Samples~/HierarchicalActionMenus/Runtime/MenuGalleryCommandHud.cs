@@ -29,9 +29,11 @@ namespace MToolKit.ContextMenus.Samples
   {
     [field: SerializeField] public MenuGalleryHudRow[] Rows { get; set; } = Array.Empty<MenuGalleryHudRow>();
 
+    public RectTransform ConfirmationControl { get; private set; }
+
     private readonly List<IDisposable> bindings = new();
     private readonly List<(Button Button, UnityAction Listener)> listeners = new();
-    private readonly List<GameObject> suppressedRows = new();
+    private GameObject suppressedHoldRow, suppressedSubmitRow, suppressedBackRow;
     private LayoutElement[] columns = Array.Empty<LayoutElement>();
     private float[] naturalWidths = Array.Empty<float>();
     private IContextMenuHostService menu;
@@ -41,7 +43,7 @@ namespace MToolKit.ContextMenus.Samples
     private long generation;
 
     public void Bind(IInputPromptService prompts, InputActionAsset actions, Action back,
-      IContextMenuHostService menu = null, Typeset glyphTypeset = null)
+      IContextMenuHostService menu = null, Typeset glyphTypeset = null, Action hold = null, Action confirm = null)
     {
       if (prompts == null) throw new ArgumentNullException(nameof(prompts));
       if (actions == null) throw new ArgumentNullException(nameof(actions));
@@ -58,6 +60,7 @@ namespace MToolKit.ContextMenus.Samples
         resolved[i] = actions.FindAction(row.ActionPath, throwIfNotFound: true);
       }
 
+      var pointerClick = actions.FindAction("UI/Click");
       long current = ++generation;
       columns = new LayoutElement[rows.Length];
       naturalWidths = new float[rows.Length];
@@ -80,16 +83,29 @@ namespace MToolKit.ContextMenus.Samples
           var binding = prompts.Bind(row.GlyphTarget, () =>
           {
             if (this == null || current != generation) return string.Empty;
-            string glyph = prompts.Resolve(action, InputPromptStyle.Glyph) ?? string.Empty;
-            naturalWidths[index] = MeasureGlyph(row.GlyphTarget, glyph);
+            string glyph = row.ActionPath == "Menu/Submit" || row.ActionPath == "Menu/Back"
+              ? MenuPresentationContext.ResolvePrimaryGlyph(prompts, action,
+                row.ActionPath == "Menu/Submit" ? pointerClick : null)
+              : prompts.Resolve(action, InputPromptStyle.Glyph) ?? string.Empty;
+            if (row.GlyphTarget.text != glyph) row.GlyphTarget.text = glyph;
+            naturalWidths[index] = MeasureGlyph(row.GlyphTarget);
             UpdateColumns();
             return glyph;
           });
           if (current != generation) { binding.Dispose(); return; }
           bindings.Add(binding);
-          if (row.ActionPath == "Menu/Back" && row.Button != null && back != null)
+          if (row.ActionPath == "Menu/Submit" && row.Button != null)
+            ConfirmationControl = (RectTransform)row.Button.transform;
+          Action activate = row.ActionPath switch
           {
-            UnityAction listener = () => { if (this != null && current == generation) back(); };
+            "Shared/HoldWheel" => hold,
+            "Menu/Submit" => confirm,
+            "Menu/Back" => back,
+            _ => null
+          };
+          if (row.Button != null && activate != null)
+          {
+            UnityAction listener = () => { if (this != null && current == generation) activate(); };
             row.Button.onClick.AddListener(listener);
             listeners.Add((row.Button, listener));
           }
@@ -101,21 +117,27 @@ namespace MToolKit.ContextMenus.Samples
         {
           // Use the installed presenter because the host can swap to an accessible
           // fallback after a canvas resize.
-          Canvas.preWillRenderCanvases += UpdateRadialPromptLayout;
-          UpdateRadialPromptLayout();
+          Canvas.preWillRenderCanvases += UpdateCommandHud;
+          UpdateCommandHud();
         }
       }
       catch { Unbind(); throw; }
     }
 
-    private void UpdateRadialPromptLayout()
+    private void UpdateCommandHud()
     {
-      if (this == null) return;
-      var radial = menu?.Presenter as RadialMenuPresenter;
-      bool active = radial != null && radial.isActiveAndEnabled && radial.UsesRadialPromptLayout;
-      float height = active ? radial.CornerActionHudHeight : 0;
+      if (this == null || menu == null) return;
+      var currentPresenter = menu.Presenter;
+      var presenter = currentPresenter as MenuPresenterBase;
+      bool open = menu.IsOpen && currentPresenter != null;
+      var radial = presenter as RadialMenuPresenter;
+      bool radialActive = open && radial != null && radial.isActiveAndEnabled && radial.UsesRadialPromptLayout;
+      float height = radialActive ? radial.CornerActionHudHeight : 0;
       const float gap = 8;
-      SetRadialPromptLayout(active, height > 0 ? height + gap : 0);
+      SetRadialPromptLayout(radialActive, height > 0 ? height + gap : 0);
+      SetRowSuppressed(ref suppressedHoldRow, "Shared/HoldWheel", open);
+      SetRowSuppressed(ref suppressedSubmitRow, "Menu/Submit", !open);
+      SetRowSuppressed(ref suppressedBackRow, "Menu/Back", !open || (presenter != null && presenter.IsBackControlVisible));
     }
 
     public void SetRadialPromptLayout(bool active, float reservedBottom)
@@ -124,41 +146,45 @@ namespace MToolKit.ContextMenus.Samples
       if (radialLayout != active)
       {
         radialLayout = active;
-        if (active)
-        {
-          normalPosition = frame.anchoredPosition;
-          foreach (var row in Rows ?? Array.Empty<MenuGalleryHudRow>())
-          {
-            if (row == null || row.ActionPath != "Menu/Submit") continue;
-            var rowRoot = row.LabelTarget != null ? row.LabelTarget.transform.parent : null;
-            if (rowRoot == null || rowRoot.parent != frame || !rowRoot.gameObject.activeSelf) continue;
-            suppressedRows.Add(rowRoot.gameObject);
-            rowRoot.gameObject.SetActive(false);
-          }
-        }
-        else
-        {
-          frame.anchoredPosition = normalPosition;
-          foreach (var row in suppressedRows)
-            if (row != null) row.SetActive(true);
-          suppressedRows.Clear();
-        }
+        if (active) normalPosition = frame.anchoredPosition;
+        else frame.anchoredPosition = normalPosition;
       }
       if (!active) return;
       Vector2 position = normalPosition + Vector2.up * Mathf.Max(0, reservedBottom);
       if (frame.anchoredPosition != position) frame.anchoredPosition = position;
     }
 
-    private static float MeasureGlyph(TMP_Text target, string glyph)
+    private void SetRowSuppressed(ref GameObject suppressed, string actionPath, bool hide)
     {
-      if (string.IsNullOrEmpty(glyph) || target.font == null) return 0;
-      return Mathf.Ceil(Mathf.Max(28, target.GetPreferredValues(glyph, Mathf.Infinity, Mathf.Infinity).x));
+      if (!hide)
+      {
+        var restore = suppressed;
+        suppressed = null;
+        if (restore != null) restore.SetActive(true);
+        return;
+      }
+      if (suppressed != null) return;
+      foreach (var row in Rows ?? Array.Empty<MenuGalleryHudRow>())
+      {
+        if (row == null || row.ActionPath != actionPath || row.LabelTarget == null) continue;
+        var rowRoot = row.LabelTarget.transform.parent;
+        if (rowRoot == null || rowRoot.parent != transform || !rowRoot.gameObject.activeSelf) continue;
+        suppressed = rowRoot.gameObject;
+        suppressed.SetActive(false);
+        return;
+      }
+    }
+
+    private static float MeasureGlyph(TMP_Text target)
+    {
+      if (string.IsNullOrEmpty(target.text) || target.font == null) return 0;
+      return Mathf.Ceil(Mathf.Max(28, target.preferredWidth));
     }
 
     private void RefreshColumnWidths()
     {
       for (int i = 0; i < naturalWidths.Length; i++)
-        naturalWidths[i] = MeasureGlyph(Rows[i].GlyphTarget, Rows[i].GlyphTarget.text);
+        naturalWidths[i] = MeasureGlyph(Rows[i].GlyphTarget);
       UpdateColumns();
     }
 
@@ -179,9 +205,13 @@ namespace MToolKit.ContextMenus.Samples
       generation++;
       if (scaleCanvas != null) scaleCanvas.ConstraintChanged -= RefreshColumnWidths;
       scaleCanvas = null;
-      Canvas.preWillRenderCanvases -= UpdateRadialPromptLayout;
+      Canvas.preWillRenderCanvases -= UpdateCommandHud;
       menu = null;
+      ConfirmationControl = null;
       SetRadialPromptLayout(false, 0);
+      SetRowSuppressed(ref suppressedHoldRow, "Shared/HoldWheel", false);
+      SetRowSuppressed(ref suppressedSubmitRow, "Menu/Submit", false);
+      SetRowSuppressed(ref suppressedBackRow, "Menu/Back", false);
       var oldBindings = bindings.ToArray(); bindings.Clear();
       var oldListeners = listeners.ToArray(); listeners.Clear();
       columns = Array.Empty<LayoutElement>(); naturalWidths = Array.Empty<float>();

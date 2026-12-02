@@ -17,8 +17,8 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
 {
   public sealed class MenuGalleryHudTests
   {
-    private static readonly string[] Labels = { "Open", "Hold", "Confirm", "Back" };
-    private static readonly string[] Paths = { "Shared/OpenContext", "Shared/HoldWheel", "Menu/Submit", "Menu/Back" };
+    private static readonly string[] Labels = { "Hold", "Confirm", "Back" };
+    private static readonly string[] Paths = { "Shared/HoldWheel", "Menu/Submit", "Menu/Back" };
 
     [Test]
     public void Supplied_gallery_separates_left_demo_buttons_from_right_menu_hints()
@@ -64,8 +64,8 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
           Assert.That(row.LabelTarget.GetComponent<LayoutElement>().flexibleWidth, Is.GreaterThan(0), row.Label);
           Assert.That(row.GlyphTarget.GetComponent<LayoutElement>().minWidth, Is.GreaterThan(0), row.Label);
         }
-        Assert.That(hud.Rows.Single(row => row.ActionPath == "Menu/Back").Button, Is.Not.Null,
-          "The single global Back row retains pointer navigation.");
+        Assert.That(hud.Rows.All(row => row.Button != null), Is.True,
+          "Each HUD row must be a native mouse and touch button.");
         Assert.That(controller.Hints == null || !controller.Hints.gameObject.activeSelf, Is.True,
           "The previous combined hint paragraph must not remain as duplicate instructions.");
         var showBack = typeof(MenuProfile).GetProperty("ShowBackControl");
@@ -137,7 +137,7 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
     }
 
     [Test]
-    public void Radial_prompt_layout_suppresses_duplicate_rows_and_reserves_corner_space_until_close()
+    public void Radial_prompt_layout_reserves_corner_space_without_changing_visible_rows()
     {
       var root = new GameObject("Owned command HUD", typeof(RectTransform), typeof(MenuGalleryCommandHud));
       try
@@ -150,7 +150,7 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
         var back = hud.Rows.Single(row => row.ActionPath == "Menu/Back").Button.gameObject;
 
         hud.SetRadialPromptLayout(true, 44);
-        Assert.That(confirm.activeSelf, Is.False);
+        Assert.That(confirm.activeSelf, Is.True);
         Assert.That(back.activeSelf, Is.True, "The global Back row must remain reachable.");
         Assert.That(frame.anchoredPosition, Is.EqualTo(new Vector2(-24, 68)));
         hud.SetRadialPromptLayout(true, 24);

@@ -165,6 +165,7 @@ namespace MToolKit.ContextMenus.Samples.Editor
       var interactions = Profile(outputRoot, "PieContextMenu", radialPresenter, pieItem, null, theme.Skin, bindings);
       interactions.DrawSegments = false; interactions.ShowCenter = false; interactions.WidgetSize = new Vector2(300, 64);
       interactions.InnerRadius = 250; interactions.RingWidth = 40;
+      interactions.ShowBackControlInSubmenus = true;
       var concentric = Profile(outputRoot, "NestedWheelContextMenu", radialPresenter, iconOnly, center, theme.Skin, bindings);
       concentric.Navigation = MenuNavigationPolicy.Concentric; concentric.RingWidth = 60; concentric.RingGap = 10;
       concentric.ChildRingWidth = 144; concentric.ChildArcDegrees = 120; concentric.SecondaryPrefab = secondary; concentric.InnerRadius = 200;
@@ -174,8 +175,8 @@ namespace MToolKit.ContextMenus.Samples.Editor
       custom.MaximumVisibleItems = 8; custom.ShowCenter = false;
       var heldGamepad = Asset<MenuDeviceInputProfile>(outputRoot + "/Input/HeldGamepadWheel.asset");
       heldGamepad.DeviceLayout = "Gamepad";
-      heldGamepad.Confirmation = MenuConfirmationPolicy.ReleaseToConfirm;
-      wheel.Confirmation = MenuConfirmationPolicy.Explicit;
+      heldGamepad.Confirmation = MenuConfirmationPolicy.ReleaseRootLeafToConfirm;
+      wheel.Confirmation = MenuConfirmationPolicy.ReleaseRootLeafToConfirm;
       wheel.DeviceInputProfiles = new[] { heldGamepad };
       concentric.Confirmation = MenuConfirmationPolicy.Explicit;
       foreach (var profile in new[] { wheel, concentric })
@@ -279,21 +280,22 @@ namespace MToolKit.ContextMenus.Samples.Editor
         Button(shared, "ScaleUp", "<Keyboard>/equals"); Button(shared, "ScaleDown", "<Keyboard>/minus");
         Button(shared, "NextStyle", "<Keyboard>/f2", "<Gamepad>/rightStickPress");
         var menu = asset.AddActionMap("Menu");
-        Directions(menu.AddAction("Navigate", InputActionType.Value, expectedControlLayout: "Vector2"), true);
+        Directions(menu.AddAction("Navigate", InputActionType.Value, expectedControlLayout: "Vector2"),
+          true, reserveHorizontalDpad: true);
         Directions(menu.AddAction("RadialNavigate", InputActionType.Value, expectedControlLayout: "Vector2"),
-          true, rightStick: true);
+          true, rightStick: true, reserveHorizontalDpad: true);
         Directions(menu.AddAction("WheelNavigate", InputActionType.Value, expectedControlLayout: "Vector2"),
           true, rightStick: true, reserveHorizontalDpad: true);
-        Button(menu, "Submit", "<Keyboard>/enter", "<Gamepad>/rightShoulder");
-        Button(menu, "Back", "<Keyboard>/escape", "<Gamepad>/buttonEast");
+        Button(menu, "Submit", "<Keyboard>/enter", "<Gamepad>/rightShoulder", "<Gamepad>/buttonSouth");
+        Button(menu, "Back", "<Mouse>/rightButton", "<Keyboard>/escape", "<Gamepad>/buttonEast");
         Button(menu, "Cancel", "<Keyboard>/backspace", "<Gamepad>/start");
-        Button(menu, "PageForward", "<Keyboard>/pageDown", "<Gamepad>/rightTrigger");
-        Button(menu, "PageBackward", "<Keyboard>/pageUp", "<Gamepad>/leftTrigger");
-        Button(menu, "Secondary", "<Keyboard>/x", "<Gamepad>/buttonWest");
-        Button(menu, "PreviousVariant", "<Keyboard>/z", "<Gamepad>/leftStickPress");
-        Button(menu, "PreviousWeapon", "<Keyboard>/q");
-        Button(menu, "NextWeapon", "<Keyboard>/e");
-        Button(menu, "NextWheel", "<Keyboard>/r", "<Gamepad>/dpad/right");
+        Button(menu, "PageForward", "<Keyboard>/pageDown", "<Gamepad>/buttonWest");
+        Button(menu, "PageBackward", "<Keyboard>/pageUp", "<Gamepad>/leftStickPress");
+        Button(menu, "Secondary", "<Keyboard>/x", "<Gamepad>/dpad/right");
+        Button(menu, "PreviousVariant", "<Keyboard>/z", "<Gamepad>/dpad/left");
+        Button(menu, "PreviousWeapon", "<Keyboard>/q", "<Gamepad>/leftTrigger");
+        Button(menu, "NextWeapon", "<Keyboard>/e", "<Gamepad>/rightTrigger");
+        Button(menu, "NextWheel", "<Keyboard>/r", "<Gamepad>/buttonNorth");
         File.WriteAllText(path, asset.ToJson());
         AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
         return AssetDatabase.LoadAssetAtPath<InputActionAsset>(path)
@@ -718,6 +720,8 @@ namespace MToolKit.ContextMenus.Samples.Editor
     {
       var root = ActionWidget("Secondary action", font, labelTypeset, true, true, false);
       var widget = root.GetComponent<MenuActionWidget>(); widget.BackgroundRole = MenuVisualRole.Auxiliary;
+      widget.BindingHint.overflowMode = TextOverflowModes.Overflow;
+      widget.BindingHint.GetComponent<LayoutElement>().preferredWidth = -1;
       foreach (var media in new[] { widget.Icon, widget.ActionImage })
       {
         media.rectTransform.sizeDelta = new Vector2(16, 16);
@@ -889,8 +893,8 @@ namespace MToolKit.ContextMenus.Samples.Editor
       fit.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
       fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
       var hud = frame.gameObject.AddComponent<MenuGalleryCommandHud>();
-      string[] labels = { "Open", "Hold", "Confirm", "Back" };
-      string[] paths = { "Shared/OpenContext", "Shared/HoldWheel", "Menu/Submit", "Menu/Back" };
+      string[] labels = { "Hold", "Confirm", "Back" };
+      string[] paths = { "Shared/HoldWheel", "Menu/Submit", "Menu/Back" };
       var rows = new MenuGalleryHudRow[labels.Length];
       for (int i = 0; i < rows.Length; i++)
       {
@@ -913,13 +917,9 @@ namespace MToolKit.ContextMenus.Samples.Editor
         glyph.textWrappingMode = TextWrappingModes.NoWrap; glyph.overflowMode = TextOverflowModes.Overflow;
         var glyphSize = glyph.gameObject.AddComponent<LayoutElement>();
         glyphSize.minWidth = glyphSize.preferredWidth = 28;
-        Button button = null;
-        if (paths[i] == "Menu/Back")
-        {
-          var image = row.gameObject.AddComponent<Image>(); image.color = Color.clear;
-          button = row.gameObject.AddComponent<Button>(); button.targetGraphic = image;
-          button.navigation = new Navigation { mode = Navigation.Mode.None };
-        }
+        var image = row.gameObject.AddComponent<Image>(); image.color = Color.clear;
+        var button = row.gameObject.AddComponent<Button>(); button.targetGraphic = image;
+        button.navigation = new Navigation { mode = Navigation.Mode.None };
         rows[i] = new MenuGalleryHudRow { Label = labels[i], ActionPath = paths[i],
           LabelTarget = label, GlyphTarget = glyph, Button = button };
       }

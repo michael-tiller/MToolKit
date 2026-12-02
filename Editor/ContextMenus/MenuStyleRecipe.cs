@@ -23,6 +23,8 @@ namespace MToolKit.Editor.ContextMenus
     public MenuSkin Skin;
     public bool OverrideShowCenter;
     public bool ShowCenter;
+    [Tooltip("Show a local Back control in submenus even when shared settings hide it at the root.")]
+    public bool ShowBackControlInSubmenus;
     [Tooltip("Use this style's contextual input profile instead of the shared profile. An empty override selects legacy bindings.")]
     public bool OverrideContextInputProfile;
     public InputContextProfile ContextInputProfile;

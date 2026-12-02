@@ -244,14 +244,14 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
         }
       }
       var wheel = config.Resolve(MenuGalleryController.WheelContextMenu);
-      Assert.That(wheel.Confirmation, Is.EqualTo(MenuConfirmationPolicy.Explicit));
       Assert.That(wheel.DeviceInputProfiles, Has.Length.EqualTo(1));
       Assert.That(wheel.DeviceInputProfiles[0].DeviceLayout, Is.EqualTo("Gamepad"));
-      Assert.That(wheel.DeviceInputProfiles[0].Confirmation, Is.EqualTo(MenuConfirmationPolicy.ReleaseToConfirm));
+      Assert.That(wheel.Confirmation, Is.EqualTo(MenuConfirmationPolicy.ReleaseRootLeafToConfirm));
+      Assert.That(wheel.DeviceInputProfiles[0].Confirmation, Is.EqualTo(MenuConfirmationPolicy.ReleaseRootLeafToConfirm));
       Assert.That(wheel.ContextInputProfile.TryResolve(source, MenuInputRoles.PreviousWheel, out _), Is.False);
       Assert.That(wheel.ContextInputProfile.TryResolve(source, MenuInputRoles.NextWheel, out var next), Is.True);
       Assert.That(next.Action.bindings.Select(binding => binding.effectivePath), Does.Contain("<Keyboard>/r"));
-      Assert.That(next.Action.bindings.Select(binding => binding.effectivePath), Does.Contain("<Gamepad>/dpad/right"));
+      Assert.That(next.Action.bindings.Select(binding => binding.effectivePath), Does.Contain("<Gamepad>/buttonNorth"));
       var keyboardBindings = new Dictionary<string, string>
       {
         ["Menu/PreviousWeapon"] = "<Keyboard>/q", ["Menu/NextWeapon"] = "<Keyboard>/e",
@@ -260,9 +260,19 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
       foreach (var entry in keyboardBindings)
         Assert.That(source.RuntimeActions.FindAction(entry.Key, true).bindings.Select(binding => binding.effectivePath),
           Does.Contain(entry.Value), entry.Key);
+      var controllerBindings = new Dictionary<string, string>
+      {
+        ["Menu/PreviousWeapon"] = "<Gamepad>/leftTrigger", ["Menu/NextWeapon"] = "<Gamepad>/rightTrigger",
+        ["Menu/PreviousVariant"] = "<Gamepad>/dpad/left", ["Menu/Secondary"] = "<Gamepad>/dpad/right"
+      };
+      foreach (var entry in controllerBindings)
+        Assert.That(source.RuntimeActions.FindAction(entry.Key, true).bindings.Select(binding => binding.effectivePath),
+          Does.Contain(entry.Value), entry.Key);
       Assert.That(source.RuntimeActions.FindAction("Menu/Inspect"), Is.Null);
       Assert.That(source.RuntimeActions.FindAction("Menu/Submit", true).bindings.Select(binding => binding.effectivePath),
-        Is.EquivalentTo(new[] { "<Keyboard>/enter", "<Gamepad>/rightShoulder" }));
+        Is.EqualTo(new[] { "<Keyboard>/enter", "<Gamepad>/rightShoulder", "<Gamepad>/buttonSouth" }));
+      Assert.That(source.RuntimeActions.FindAction("Menu/Back", true).bindings.Select(binding => binding.effectivePath),
+        Is.EqualTo(new[] { "<Mouse>/rightButton", "<Keyboard>/escape", "<Gamepad>/buttonEast" }));
       Assert.That(source.RuntimeActions.FindAction("UI/Point", true).bindings.Select(binding => binding.effectivePath),
         Does.Contain("<Touchscreen>/touch*/position"));
       Assert.That(source.RuntimeActions.FindAction("UI/Click", true).bindings.Select(binding => binding.effectivePath),
@@ -280,7 +290,9 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
         .Select(binding => binding.effectivePath).ToArray();
       Assert.That(radialAimPaths, Does.Contain("<Gamepad>/rightStick"));
       Assert.That(radialAimPaths, Does.Not.Contain("<Gamepad>/leftStick"));
-      Assert.That(radialAimPaths, Does.Contain("<Gamepad>/dpad"));
+      Assert.That(radialAimPaths, Does.Contain("<Gamepad>/dpad/up"));
+      Assert.That(radialAimPaths, Does.Contain("<Gamepad>/dpad/down"));
+      Assert.That(radialAimPaths, Does.Not.Contain("<Gamepad>/dpad"));
       var replacement = AssetDatabase.LoadAssetAtPath<MenuProfile>(output + "/Profiles/ReplacementCards.asset");
       Assert.That(replacement.ContextInputProfile, Is.Null, "Visual overrides inherit the active input profile.");
       var fallback = AssetDatabase.LoadAssetAtPath<MenuProfile>(output + "/Profiles/ListFallback.asset");

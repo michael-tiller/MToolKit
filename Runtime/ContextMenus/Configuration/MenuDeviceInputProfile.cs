@@ -9,7 +9,9 @@ namespace MToolKit.ContextMenus.Configuration
   {
     Legacy = 0,
     Explicit = 1,
-    ReleaseToConfirm = 2
+    ReleaseToConfirm = 2,
+    /// <summary>Release confirms an aimed root leaf. Branches and deeper actions use explicit confirmation.</summary>
+    ReleaseRootLeafToConfirm = 3
   }
 
   /// <summary>Optional input configuration for an opening device on the running platform.</summary>
@@ -25,7 +27,7 @@ namespace MToolKit.ContextMenus.Configuration
     [field: SerializeField, Tooltip("Optional role bindings. An empty slot inherits the menu profile's contextual bindings.")]
     public InputContextProfile InputProfile { get; set; }
 
-    [field: SerializeField, Tooltip("Explicit confirmation dismisses an unconfirmed held menu on release. Release To Confirm commits an eligible leaf on release.")]
+    [field: SerializeField, Tooltip("Explicit dismisses on release. Release To Confirm commits an eligible leaf at any depth. Release Root Leaf To Confirm commits root leaves on release and leaves branches and submenus open for Submit.")]
     public MenuConfirmationPolicy Confirmation { get; set; }
 
     internal bool Matches(RuntimePlatform platform, InputDevice device)

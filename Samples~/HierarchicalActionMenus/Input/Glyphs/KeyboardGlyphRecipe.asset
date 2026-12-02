@@ -31,17 +31,17 @@ MonoBehaviour:
   BackgroundPrefab: {fileID: 0}
   BackgroundColor:
     serializedVersion: 2
-    rgba: 4280819740
+    rgba: 4294967295
   BorderColor:
     serializedVersion: 2
-    rgba: 4287659120
+    rgba: 4278190080
   TextColor:
     serializedVersion: 2
-    rgba: 4294967295
-  OverrideFontColor: 0
+    rgba: 4278190080
+  OverrideFontColor: 1
   FontColor:
     serializedVersion: 2
-    rgba: 4294967295
+    rgba: 4278190080
   UniformCharacters: 1
   LocaleSource: 0
   Locales:

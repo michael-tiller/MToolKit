@@ -68,7 +68,7 @@ namespace MToolKit.ContextMenus.Input
 
         Action<InputCommandInvocationContext> operation;
         if (role.Equals(InputStandardRoles.Submit) || role.Equals(InputStandardRoles.PointerSubmit)) operation = Confirm;
-        else if (role.Equals(InputStandardRoles.Back)) operation = _ => target.Back();
+        else if (role.Equals(InputStandardRoles.Back)) operation = Back;
         else if (role.Equals(InputStandardRoles.DismissAll)) operation = _ => target.Cancel();
         else if (role.Equals(InputStandardRoles.Previous)) operation = _ => target.Page(-1);
         else if (role.Equals(InputStandardRoles.Next)) operation = _ => target.Page(1);
@@ -134,6 +134,19 @@ namespace MToolKit.ContextMenus.Input
       if (!transfer.TryTransfer(openingLease, gesture, lease, releaseId, cancelId)) return false;
       target.BeginHold();
       return true;
+    }
+
+    private void Back(InputCommandInvocationContext context)
+    {
+      if (IsPointerOrigin(context.Origin)) BackAfterInputUpdate().Forget();
+      else target.Back();
+    }
+
+    private async UniTask BackAfterInputUpdate()
+    {
+      // Back can retire the modal and enable a second action bound to the same mouse button.
+      await UniTask.Yield(PlayerLoopTiming.Update);
+      if (!disposed) target.Back();
     }
 
     private void Confirm(InputCommandInvocationContext context)

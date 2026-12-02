@@ -21,6 +21,13 @@ namespace MToolKit.ContextMenus.Input
     void EndLeafHold(bool pointer);
   }
 
+  /// <summary>Optional held-activation support for ReleaseRootLeafToConfirm.</summary>
+  public interface IMenuHeldRootLeafConfirmationTarget
+  {
+    /// <summary>Finishes the hold, submitting only an eligible root leaf and keeping hierarchical navigation available.</summary>
+    void EndRootLeafHold(bool pointer);
+  }
+
   /// <summary>Semantic menu operations. The target coordinates the session and its current presenter.</summary>
   public interface IMenuInputTarget
   {

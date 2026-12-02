@@ -19,7 +19,8 @@ namespace MToolKit.Editor.ContextMenus
     private readonly HashSet<string> composition = new HashSet<string>();
     private static readonly HashSet<string> BaseFields = new HashSet<string> {
       "Id", "AssetName", "Output", "PresenterPrefab", "ItemPrefab", "CenterPrefab", "SecondaryPrefab",
-      "ThemeOverrides", "ThemeSet", "Skin", "OverrideShowCenter", "ShowCenter", "OverrideContextInputProfile", "ContextInputProfile", "OverrideInputBindings", "InputBindings", "MaximumVisibleItems", "WidgetSize", "Navigation"
+      "ThemeOverrides", "ThemeSet", "Skin", "OverrideShowCenter", "ShowCenter", "OverrideContextInputProfile", "ContextInputProfile", "OverrideInputBindings", "InputBindings", "MaximumVisibleItems", "WidgetSize", "Navigation",
+      nameof(MenuStyleRecipe.ShowBackControlInSubmenus)
     };
 
     private void OnDisable()
@@ -88,7 +89,7 @@ namespace MToolKit.Editor.ContextMenus
             }
             EditorGUI.indentLevel--;
           }
-          Draw(property, "Navigation", "OverrideContextInputProfile");
+          Draw(property, "Navigation", nameof(MenuStyleRecipe.ShowBackControlInSubmenus), "OverrideContextInputProfile");
           if (property.FindPropertyRelative("OverrideContextInputProfile").boolValue) Draw(property, "ContextInputProfile");
           Draw(property, "OverrideInputBindings");
           if (property.FindPropertyRelative("OverrideInputBindings").boolValue) Draw(property, "InputBindings");

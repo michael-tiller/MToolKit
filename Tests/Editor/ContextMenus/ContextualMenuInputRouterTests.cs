@@ -9,6 +9,7 @@ using MToolKit.ContextMenus;
 using MToolKit.ContextMenus.Configuration;
 using MToolKit.ContextMenus.Hosting;
 using MToolKit.ContextMenus.Presentation;
+using MToolKit.ContextMenus.Widgets;
 using MToolKit.Runtime.AssetLoader.Interfaces;
 using MToolKit.Runtime.Input;
 using MToolKit.Runtime.Input.Contexts;
@@ -252,6 +253,100 @@ namespace MToolKit.Tests.Editor.ContextMenus
         Object.DestroyImmediate(catalog);
         Object.DestroyImmediate(hostConfig);
         Object.DestroyImmediate(gamepadProfile);
+        Object.DestroyImmediate(profile);
+        Object.DestroyImmediate(prefab);
+        Object.DestroyImmediate(canvas);
+      }
+    }
+
+    [TestCase(false, false, false)]
+    [TestCase(false, false, true)]
+    [TestCase(true, false, false)]
+    [TestCase(true, true, false)]
+    public void HeldRadialMenuUsesReleaseForRootLeavesAndSubmitForHierarchy(bool nested, bool releaseBeforeEntering,
+      bool attemptDisabledSubmit)
+    {
+      using var fixture = new Fixture();
+      fixture.RuntimeSubmit.ApplyBindingOverride(0, "<Gamepad>/rightShoulder");
+      var canvas = new GameObject("held-radial-canvas", typeof(RectTransform), typeof(Canvas));
+      canvas.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+      ((RectTransform)canvas.transform).sizeDelta = new Vector2(1200, 900);
+      var prefab = new GameObject("held-radial-presenter", typeof(RectTransform), typeof(RadialMenuPresenter));
+      var profile = ScriptableObject.CreateInstance<MenuProfile>();
+      var hostConfig = ScriptableObject.CreateInstance<MenuHostConfig>();
+      var catalog = ScriptableObject.CreateInstance<InputGlyphCatalog>();
+      var settings = ScriptableObject.CreateInstance<InputPromptSettings>();
+      try
+      {
+        profile.PresenterPrefab = prefab;
+        profile.Anchor = MenuAnchorPolicy.Centered;
+        profile.Navigation = MenuNavigationPolicy.Concentric;
+        profile.UseRadialPromptLayout = true;
+        profile.ContextInputProfile = fixture.Profile;
+        profile.Confirmation = MenuConfirmationPolicy.ReleaseRootLeafToConfirm;
+        hostConfig.DefaultProfile = profile;
+        catalog.SetEntries(
+          new InputGlyphCatalog.Entry { Family = InputGlyphFamily.Generic, ControlPath = "leftShoulder", Symbol = "LB" },
+          new InputGlyphCatalog.Entry { Family = InputGlyphFamily.Generic, ControlPath = "rightShoulder", Symbol = "RB" });
+        settings.Configure(catalog, InputPromptStyle.Glyph);
+        using var prompts = new InputPromptService(settings, fixture.Source);
+        prompts.SetContext(new InputPromptContext(fixture.Pad));
+        using var host = new ContextMenuHostService(hostConfig, actions: fixture.Source, prompts: prompts,
+          coordinator: fixture.Coordinator);
+        int invocations = 0;
+        bool enabled = true;
+        var leaf = new MenuAction("leaf", new MenuLabel("Leaf"),
+          new MenuCommandBehavior(_ => invocations++, MenuActionOutcome.Keep),
+          state: _ => new MenuActionState(true, enabled));
+        var branch = new MenuAction("branch", new MenuLabel("Branch"), children: new[] { leaf });
+        fixture.BeginOpening((owner, gesture, action, control) =>
+          host.OpenAsync(new MenuOpenRequest(new[] { nested ? branch : leaf }, new MenuContext(),
+            canvas.GetComponent<Canvas>(), Vector2.zero, openingOwner: owner, openingGesture: gesture,
+            openingAction: action, openingControl: control)).GetAwaiter().GetResult(), gamepadOpening: true);
+
+        string ConfirmationHint() => host.Presenter.Root.GetComponentInChildren<MenuCenterWidget>().BindingHint.text;
+        fixture.AimRightStick(Vector2.down, holdOpen: true);
+        if (!nested)
+        {
+          Assert.That(ConfirmationHint(), Is.EqualTo("Release LB to confirm"));
+          if (attemptDisabledSubmit)
+          {
+            enabled = false;
+            leaf.NotifyChanged();
+            fixture.AimRightStick(Vector2.down, holdOpen: true, submit: true);
+            Assert.That(invocations, Is.Zero);
+            enabled = true;
+            leaf.NotifyChanged();
+          }
+          fixture.AimRightStick(Vector2.down);
+          Assert.That(invocations, Is.EqualTo(1));
+          Assert.That(ConfirmationHint(), Is.EqualTo("Confirm RB"));
+          return;
+        }
+
+        Assert.That(ConfirmationHint(), Is.EqualTo("Confirm RB"));
+        if (releaseBeforeEntering)
+        {
+          fixture.AimRightStick(Vector2.down);
+          Assert.That(host.IsOpen, Is.True);
+          Assert.That(host.Session.Path, Is.Empty);
+          Assert.That(invocations, Is.Zero);
+        }
+
+        fixture.AimRightStick(Vector2.down, holdOpen: !releaseBeforeEntering, submit: true);
+        Assert.That(host.Session.Path.Count, Is.EqualTo(1));
+        Assert.That(ConfirmationHint(), Is.EqualTo("Confirm RB"));
+        fixture.AimRightStick(Vector2.down);
+        Assert.That(host.IsOpen, Is.True);
+        Assert.That(invocations, Is.Zero);
+        fixture.AimRightStick(Vector2.down, submit: true);
+        Assert.That(invocations, Is.EqualTo(1));
+      }
+      finally
+      {
+        Object.DestroyImmediate(settings);
+        Object.DestroyImmediate(catalog);
+        Object.DestroyImmediate(hostConfig);
         Object.DestroyImmediate(profile);
         Object.DestroyImmediate(prefab);
         Object.DestroyImmediate(canvas);
@@ -1017,9 +1112,12 @@ namespace MToolKit.Tests.Editor.ContextMenus
         InputSystem.Update();
       }
 
-      public void AimRightStick(Vector2 stick)
+      public void AimRightStick(Vector2 stick, bool holdOpen = false, bool submit = false)
       {
-        InputSystem.QueueStateEvent(gamepad, new GamepadState { rightStick = stick });
+        var state = new GamepadState { rightStick = stick };
+        if (holdOpen) state = state.WithButton(GamepadButton.LeftShoulder);
+        if (submit) state = state.WithButton(GamepadButton.RightShoulder);
+        InputSystem.QueueStateEvent(gamepad, state);
         InputSystem.Update();
       }
 

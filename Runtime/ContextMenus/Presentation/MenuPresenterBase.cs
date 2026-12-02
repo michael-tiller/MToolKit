@@ -67,6 +67,8 @@ namespace MToolKit.ContextMenus.Presentation
     protected MenuProfile Profile { get; private set; }
     protected MenuPresentationContext Context { get; private set; }
     protected bool IsBound => Session != null && Session.IsOpen;
+    protected bool ShouldShowBackControl => Profile.ShowBackControl ||
+      (Profile.ShowBackControlInSubmenus && Session.Path.Count > 0);
     private bool UseNativeNavigation => Context.UsesContextualInput
       ? Context.ResolveRoleAction(InputStandardRoles.Navigate) == null
         && Context.ResolveRoleAction(InputStandardRoles.Submit) == null
@@ -82,6 +84,9 @@ namespace MToolKit.ContextMenus.Presentation
     public bool FitsViewport { get; protected set; } = true;
     public string PlacementDiagnostic { get; protected set; }
     public int VisibleWidgetCount { get; protected set; }
+    /// <summary>Whether the bound presenter currently renders a local Back control.</summary>
+    public bool IsBackControlVisible => IsBound && footerControls.Count > 0 &&
+      footerControls[0].Widget != null && footerControls[0].Widget.isActiveAndEnabled;
     public event Action ContainmentChanged;
     protected void NotifyContainmentChanged() => ContainmentChanged?.Invoke();
 
@@ -628,6 +633,7 @@ namespace MToolKit.ContextMenus.Presentation
         AddNavigationControl("Previous", InputStandardRoles.Previous, () => Page(-1));
         AddNavigationControl("Next", InputStandardRoles.Next, () => Page(1));
       }
+      bool showBack = ShouldShowBackControl;
       bool showWheelControls = Session.CanCycleWheels;
       if (showWheelControls && footerControls.Count == 3)
       {
@@ -640,7 +646,7 @@ namespace MToolKit.ContextMenus.Presentation
       for (int i = 0; i < footerControls.Count; i++)
       {
         var control = footerControls[i];
-        control.Visible = i == 0 ? Profile.ShowBackControl : i < 3 ? pageCount > 1
+        control.Visible = i == 0 ? showBack : i < 3 ? pageCount > 1
           : showWheelControls && (i != 3 || Session.CanCycleWheelsBackward);
         if (!control.Visible)
         {
@@ -661,7 +667,7 @@ namespace MToolKit.ContextMenus.Presentation
       footerControls[2].Label = "Next " + (pageIndex + 1) + "/" + pageCount;
       footerControls[2].Binding = Profile.InputBindings?.PageForward;
       footerControls[2].Enabled = pageIndex + 1 < pageCount;
-      footer.SetActive(Profile.ShowBackControl || pageCount > 1 || showWheelControls);
+      footer.SetActive(showBack || pageCount > 1 || showWheelControls);
       ThemeFooterControls();
       if (generation == bindingGeneration && ReferenceEquals(session, Session) && restoreItemFocus)
         FinishItems(VisibleWidgetCount);
@@ -715,8 +721,12 @@ namespace MToolKit.ContextMenus.Presentation
       bool selected = events != null && events.currentSelectedGameObject == control.Widget.gameObject;
       var action = Context.ResolveRoleAction(control.Role, control.Binding);
       if (!OwnsNavigation(control, session, generation)) return;
-      string hint = Context.Prompts != null && action != null
-        ? Context.Prompts.Resolve(action, InputPromptStyle.Glyph) : string.Empty;
+      var prompts = Context.Prompts;
+      Func<string> resolveHint = control.Role.Equals(InputStandardRoles.Back)
+        ? () => MenuPresentationContext.ResolvePrimaryGlyph(prompts, action)
+        : null;
+      string hint = resolveHint?.Invoke() ?? (prompts != null && action != null
+        ? prompts.Resolve(action, InputPromptStyle.Glyph) : string.Empty);
       if (!OwnsNavigation(control, session, generation)) return;
       bool showHint = !string.IsNullOrEmpty(hint);
       if (control.Widget.BindingHint != null) control.Widget.BindingHint.gameObject.SetActive(showHint);
@@ -727,7 +737,8 @@ namespace MToolKit.ContextMenus.Presentation
         label: control.Label, skin: Profile.Skin, themeService: Context.Themes,
         activate: control.Activate, select: ThemeFooterControls, isHovered: control.Hovered,
         hoverChanged: hot => { control.Hovered = hot; ThemeFooter(control); }, theme: Profile.GetTheme(Context.Themes),
-        bindingHint: hint, promptService: Context.Prompts, bindingAction: action));
+        bindingHint: hint, promptService: prompts, bindingAction: action)
+      { ResolveBindingHint = resolveHint });
       if (!OwnsNavigation(control, session, generation)) return;
       control.Size = MeasureNavigationControl(control);
       if (navigationThemeDepth == 0) LayoutNavigationControls();
@@ -800,8 +811,10 @@ namespace MToolKit.ContextMenus.Presentation
           else direction = new Vector2(i == 1 || i == 3 ? -.8660254f : .8660254f,
             showWheelControls && i < 3 ? -.5f : .5f);
           float support = Mathf.Abs(direction.x) * control.Size.x * .5f + Mathf.Abs(direction.y) * control.Size.y * .5f;
-          MenuWidgetFactory.Place((RectTransform)control.Widget.transform,
-            direction * (radialNavigationExtent + spacing + support), control.Size);
+          bool centerBack = i == 0 && Profile.ShowBackControlInSubmenus && Session.Path.Count > 0 &&
+            !Profile.DrawSegments && !Profile.ShowCenter;
+          var controlCenter = centerBack ? Vector2.zero : direction * (radialNavigationExtent + spacing + support);
+          MenuWidgetFactory.Place((RectTransform)control.Widget.transform, controlCenter, control.Size);
           PlaceNavigationContents(control);
         }
         NavigationControlSize = Vector2.zero;
@@ -937,7 +950,9 @@ namespace MToolKit.ContextMenus.Presentation
       PointerHitObject = hit;
       // Center information and auxiliary controls belong to the selected action. Crossing
       // from its sector into that authored affordance must not destroy the controls.
-      if (center?.GameObject != null && hit.transform.IsChildOf(center.Rect) || OwnsAdditionalControl(hit))
+      var externalControl = Context.SelectionPreservingControl;
+      if (center?.GameObject != null && hit.transform.IsChildOf(center.Rect) || OwnsAdditionalControl(hit) ||
+          externalControl != null && hit.transform.IsChildOf(externalControl))
       {
         PointerControlOwnsInput = true;
         if (SetPointerHovered(null)) Refresh(false);
@@ -1092,6 +1107,7 @@ namespace MToolKit.ContextMenus.Presentation
     public virtual void Page(int direction) { if (!IsBound) return; CancelSelectionReset(); if (direction > 0) Session.PageForward(); else Session.PageBackward(); }
     public virtual void SwitchRing() { }
     public virtual void BeginHold() { CancelSelectionReset(); holding = IsBound; }
+    protected void StopHold() => holding = false;
     public virtual void EndHold()
     {
       if (!holding) return;

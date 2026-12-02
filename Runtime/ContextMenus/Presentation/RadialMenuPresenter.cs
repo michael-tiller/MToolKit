@@ -16,7 +16,8 @@ using UnityEngine.EventSystems;
 namespace MToolKit.ContextMenus.Presentation
 {
   /// <summary>Single, replacement and sliding concentric windows over the same session hierarchy.</summary>
-  public sealed class RadialMenuPresenter : MenuPresenterBase, ICanvasElement, IMenuHeldLeafConfirmationTarget
+  public sealed class RadialMenuPresenter : MenuPresenterBase, ICanvasElement, IMenuHeldLeafConfirmationTarget,
+    IMenuHeldRootLeafConfirmationTarget
   {
     private readonly List<MenuAction> innerActions = new List<MenuAction>();
     private readonly List<MenuAction> outerActions = new List<MenuAction>();
@@ -29,6 +30,7 @@ namespace MToolKit.ContextMenus.Presentation
     private readonly MenuWidgetThemeBindings wheelTitleTheme = new();
     private (int, int, float, float, float, float, float, bool, float, float, float, float, float) shapeKey;
     private bool hasShape, hasTarget = true;
+    private bool submittedDuringRootHold;
     private int focusedRing;
     private int parentStart;
     private long branchRequest;
@@ -155,7 +157,9 @@ namespace MToolKit.ContextMenus.Presentation
         actionPrompts?.Dispose();
         actionPrompts = null;
         SetWheelTitle(theme, navigationExtent, navigationGap);
-        BindCenter(true);
+        if (Context.Confirmation == MenuConfirmationPolicy.ReleaseRootLeafToConfirm)
+          BindCenter(true, showConfirmation: false, resolveConfirmation: ConfirmationPromptFor(hasTarget ? Session.Selected : null));
+        else BindCenter(true);
       }
       PlaceBoundContent(false);
       QueueContentLayoutCheck();
@@ -165,32 +169,34 @@ namespace MToolKit.ContextMenus.Presentation
     {
       var selected = hasTarget ? Session.Selected : null;
       var viewport = Context.Foreground != null ? Context.Foreground : (RectTransform)Context.Canvas.transform;
-      var availability = selected?.Evaluate(Session.Context);
-      bool showConfirmation = selected != null && selected.Behavior.IsInteractive &&
-        availability.HasValue && availability.Value.Visible && availability.Value.Enabled;
-      bool releaseMode = Context.IsActivationHeld && Context.Confirmation == MenuConfirmationPolicy.ReleaseToConfirm;
-      bool showRelease = showConfirmation && releaseMode && !selected.HasChildren &&
-        (focusedRing != 0 || OuterGeometry == null) && !PointerControlOwnsInput && !NativeControlHasFocus;
-      Func<string> confirmationPrompt = null;
-      if (showRelease) confirmationPrompt = Context.ResolveHeldConfirmation;
-      else if (showConfirmation && !releaseMode) confirmationPrompt = () => ResolveExplicitConfirmation(selected);
-      BindCenter(true, includeSecondary: false, showConfirmation: false, resolveConfirmation: confirmationPrompt);
+      BindCenter(true, includeSecondary: false, showConfirmation: false, resolveConfirmation: ConfirmationPromptFor(selected));
       var optionList = BindCenterOptions(selected);
       (actionPrompts ??= new RadialActionPrompts(Root, viewport)).Bind(selected,
         FindSelectedSector(selected), Profile, theme, AuxiliaryStateFor, optionList);
     }
 
-    private string ResolveExplicitConfirmation(MenuAction selected)
+    private Func<string> ConfirmationPromptFor(MenuAction selected)
     {
+      if (selected == null || !selected.Behavior.IsInteractive) return null;
+      var availability = selected.Evaluate(Session.Context);
+      if (!availability.Visible || !availability.Enabled) return null;
+      bool releaseAtAnyDepth = Context.IsActivationHeld && Context.Confirmation == MenuConfirmationPolicy.ReleaseToConfirm;
+      bool releaseAtRoot = Context.IsActivationHeld && Context.Confirmation == MenuConfirmationPolicy.ReleaseRootLeafToConfirm &&
+        Session.Path.Count == 0 && !submittedDuringRootHold;
+      if ((releaseAtAnyDepth || releaseAtRoot) && !selected.HasChildren && CanUseHoldAim(selected))
+        return Context.ResolveHeldConfirmation;
+      if (releaseAtAnyDepth) return null;
+      return ResolveExplicitConfirmation;
+    }
+
+    private string ResolveExplicitConfirmation()
+    {
+      var bindings = Profile.InputBindings;
+      var submit = Context.ResolveRoleAction(InputStandardRoles.Submit, bindings?.Submit);
+      var pointerSubmit = Context.ResolveRoleAction(InputStandardRoles.PointerSubmit, bindings?.Click);
       var prompts = Context.Prompts;
-      var input = selected.BindingHint != null ? Context.ResolveInputAction(selected.BindingHint)
-        : Context.ResolveRoleAction(InputStandardRoles.Submit, Profile.InputBindings?.Submit);
-      if (prompts == null || input == null) return string.Empty;
-      string glyph = prompts.Resolve(input, InputPromptStyle.Glyph);
-      if (string.IsNullOrEmpty(glyph)) return string.Empty;
-      return selected.HasChildren
-        ? prompts.Localize("menu.prompt.openSubmenu", "Open {0}", glyph)
-        : prompts.Localize("menu.prompt.confirm", "Confirm {0}", glyph);
+      string glyph = MenuPresentationContext.ResolvePrimaryGlyph(prompts, submit, pointerSubmit);
+      return string.IsNullOrEmpty(glyph) ? string.Empty : prompts.Localize("menu.prompt.confirm", "Confirm {0}", glyph);
     }
 
     private RadialSegmentGeometry? FindSelectedSector(MenuAction selected)
@@ -507,8 +513,10 @@ namespace MToolKit.ContextMenus.Presentation
       SetPointerHovered(null);
       if (!analog)
       {
+        if (direction == Vector2.zero) return;
+        bool hadTarget = hasTarget;
         hasTarget = true;
-        if (focusedRing == 0 && OuterGeometry != null && innerActions.Count > 0 && direction != Vector2.zero)
+        if (focusedRing == 0 && OuterGeometry != null && innerActions.Count > 0)
         {
           int current = innerActions.IndexOf(Session.ParentSelected);
           int step = direction.y > 0 || direction.x < 0 ? -1 : 1;
@@ -522,27 +530,47 @@ namespace MToolKit.ContextMenus.Presentation
           return;
         }
         base.Navigate(direction, false);
+        if (!hadTarget) Refresh(false);
         return;
       }
       var ring = focusedRing == 1 ? OuterGeometry : InnerGeometry;
       int selected = selector == null ? -1 : selector.Select(direction, ring);
-      hasTarget = selected >= 0;
       if (selected >= 0)
       {
         ClearPointerControl();
         var actions = focusedRing == 1 ? outerActions : innerActions;
         SelectRingAction(actions[selected], focusedRing);
       }
-      else Refresh(false);
+      else if (hasTarget)
+      {
+        hasTarget = false;
+        Refresh(false);
+      }
     }
 
     public override void Confirm()
     {
       if (!IsBound || TryRouteControlSubmit() || !hasTarget) return;
       if (focusedRing == 0 && OuterGeometry != null) { focusedRing = 1; Refresh(false); return; }
-      if (Session.Selected == null) return;
-      if (Session.Selected.HasChildren) Session.EnterSubmenuAsync(Session.Selected.Id).Forget();
-      else Session.ActivateAsync().Forget();
+      var session = Session;
+      var selected = session.Selected;
+      if (selected == null) return;
+      if (selected.HasChildren)
+      {
+        session.EnterSubmenuAsync(selected.Id).Forget();
+        return;
+      }
+      if (Context.IsActivationHeld && Context.Confirmation == MenuConfirmationPolicy.ReleaseRootLeafToConfirm &&
+          session.Path.Count == 0 && !submittedDuringRootHold)
+      {
+        if (session.IsExecuting) return;
+        long generation = BindingGeneration;
+        var availability = selected.Evaluate(session.Context);
+        if (!OwnsBinding(session, generation) || !ReferenceEquals(session.Selected, selected) ||
+            !availability.Visible || !availability.Enabled) return;
+        submittedDuringRootHold = true;
+      }
+      session.ActivateAsync().Forget();
     }
 
     public override void Back()
@@ -576,14 +604,26 @@ namespace MToolKit.ContextMenus.Presentation
       base.EndHold();
     }
 
-    public void EndLeafHold(bool pointer)
+    public void EndLeafHold(bool pointer) => FinishLeafHold(pointer, rootOnly: false);
+
+    public void EndRootLeafHold(bool pointer) => FinishLeafHold(pointer, rootOnly: true);
+
+    private bool CanUseHoldAim(MenuAction action)
+      => hasTarget && (focusedRing != 0 || OuterGeometry == null) && !PointerControlOwnsInput &&
+        !NativeControlHasFocus && action != null && action.Behavior.IsInteractive;
+
+    private void FinishLeafHold(bool pointer, bool rootOnly)
     {
       var session = Session;
       long generation = BindingGeneration;
       if (!OwnsBinding(session, generation)) return;
+      if (rootOnly && (session.Path.Count != 0 || submittedDuringRootHold))
+      {
+        RetainAfterHold();
+        return;
+      }
       var selected = session.Selected;
-      if (!hasTarget || focusedRing == 0 && OuterGeometry != null || PointerControlOwnsInput ||
-          NativeControlHasFocus || selected == null || selected.HasChildren || !selected.Behavior.IsInteractive)
+      if (!CanUseHoldAim(selected) || !rootOnly && selected.HasChildren)
       {
         Cancel();
         return;
@@ -595,8 +635,15 @@ namespace MToolKit.ContextMenus.Presentation
         Cancel();
         return;
       }
-      if (pointer) EndPointerHold();
+      if (selected.HasChildren) RetainAfterHold();
+      else if (pointer) EndPointerHold();
       else EndHold();
+    }
+
+    private void RetainAfterHold()
+    {
+      StopHold();
+      Refresh(false);
     }
 
     public override void InvokeSecondary(int index)
@@ -605,6 +652,7 @@ namespace MToolKit.ContextMenus.Presentation
     public override void BeginHold()
     {
       base.BeginHold();
+      submittedDuringRootHold = false;
       hasTarget = false;
       selector?.Reset();
       Refresh(false);

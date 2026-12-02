@@ -145,7 +145,8 @@ namespace MToolKit.ContextMenus.Hosting
         presentationContext = new MenuPresentationContext(request.Canvas, request.ScreenPosition, themes, prompts,
           request.LabelResolver, action => (effectiveInput != null ? actions : profileActions.ActiveSource)?.ResolveRuntimeAction(action) ?? action,
           request.AnchorOverride, request.BackInputAllowed, inputOwnership, focusInstaller,
-          resolveRole: effectiveInput != null ? ResolveContextRole : null);
+          resolveRole: effectiveInput != null ? ResolveContextRole : null)
+        { SelectionPreservingControl = request.SelectionPreservingControl };
         if (foregroundOffset > 0)
           presentationContext.Foreground = CreateForeground(sessionRoot, request.Canvas, foregroundOffset);
         presentationContext.ConfigureConfirmation(confirmation, () => currentGeneration == generation && holdActive,
@@ -476,7 +477,7 @@ namespace MToolKit.ContextMenus.Hosting
       pendingHold = 0; pendingPointerRelease = false;
       ClearPendingAim();
       var current = Presenter;
-      current?.BeginHold();
+      DispatchHoldBegin(current);
       if (!ReferenceEquals(current, Presenter) || !IsOpen) return;
       if (replayPoint) current?.Point(point);
       else if (replayDirection) current?.Navigate(direction, analog);
@@ -492,13 +493,23 @@ namespace MToolKit.ContextMenus.Hosting
 
     private void DispatchHoldRelease(IContextMenuPresenter current, bool pointer)
     {
-      if (confirmation == MenuConfirmationPolicy.ReleaseToConfirm)
+      if (confirmation == MenuConfirmationPolicy.ReleaseRootLeafToConfirm)
+      {
+        if (current is IMenuHeldRootLeafConfirmationTarget rootLeaf) rootLeaf.EndRootLeafHold(pointer);
+      }
+      else if (confirmation == MenuConfirmationPolicy.ReleaseToConfirm)
       {
         if (current is IMenuHeldLeafConfirmationTarget leaf) leaf.EndLeafHold(pointer);
         else Close();
       }
       else if (pointer && current is IMenuPointerConfirmationTarget pointerTarget) pointerTarget.EndPointerHold();
       else current?.EndHold();
+    }
+
+    private void DispatchHoldBegin(IContextMenuPresenter current)
+    {
+      if (confirmation != MenuConfirmationPolicy.ReleaseRootLeafToConfirm ||
+          current is IMenuHeldRootLeafConfirmationTarget) current?.BeginHold();
     }
 
     private void CancelPending()
@@ -602,7 +613,7 @@ namespace MToolKit.ContextMenus.Hosting
         host.holdActive = true;
         host.CaptureHeldPrompt();
         var current = Current;
-        if (current != null) current.BeginHold();
+        if (current != null) host.DispatchHoldBegin(current);
         else host.pendingHold = 1;
       }
       public void EndHold() => FinishHold(false);

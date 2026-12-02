@@ -35,8 +35,12 @@ once per session. The glyph service resolves the active binding and device.
 **Explicit** uses click or Confirm and dismisses an unconfirmed held menu when
 the opener is released. **Release To Confirm** commits an eligible aimed leaf on
 release. Release cancels when the aim is clear or a branch is highlighted. Use
-explicit confirmation to enter a child ring. Existing profiles serialize
-**Legacy** by default.
+explicit confirmation to enter a child ring. **Release Root Leaf To Confirm**
+executes an eligible root command on release. Use Confirm or a click to enter a
+branch or execute a command inside it. Releasing the opener on an aimed branch
+or inside a submenu leaves the menu open for explicit confirmation. Releasing
+with no target at the root cancels. Existing profiles serialize **Legacy** by
+default.
 
 ## Radial prompt layout
 
@@ -78,7 +82,7 @@ Each recipe accepts one specific source asset type through Unity's typed object 
 | Style | Recipe | Theme source | Layout |
 | --- | --- | --- | --- |
 | `WheelContextMenu` | `SingleRingMenuStyleRecipe` | `WheelMenuThemeSet` | Radius, ring width, start angle, direction and gaps. |
-| `PieContextMenu` | `ReplacementMenuStyleRecipe` | `PieMenuThemeSet` | Button orbit and size; optional background ring. |
+| `PieContextMenu` | `ReplacementMenuStyleRecipe` | `PieMenuThemeSet` | Button orbit and size, optional background ring, and a Back control for submenus. |
 | `ListContextMenu` | `ListMenuStyleRecipe` | `ListMenuThemeSet` | List width, row height and Pagination/Scrolling overflow. |
 | `NestedWheelContextMenu` | `ConcentricMenuStyleRecipe` | `NestedWheelMenuThemeSet` | Independent parent/child widths, inter-ring gap and partial child arc. |
 
