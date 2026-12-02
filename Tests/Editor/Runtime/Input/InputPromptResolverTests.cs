@@ -123,7 +123,7 @@ namespace MToolKit.Tests.Editor.Runtime.Input
       other.ApplyBindingOverride(0, "<Keyboard>/f");
       Assert.That(rebinder.CheckBindingConflict(action, 0, "<Keyboard>/f"), Is.True);
       rebinder.ResolveBindingConflict(other, 0);
-      Assert.That(resolver.Resolve(other), Is.EqualTo("Q"));
+      Assert.That(resolver.Resolve(other), Is.EqualTo("Unbound"));
       rebinder.ResetActionBindings(action);
       Assert.That(resolver.Resolve(action), Is.EqualTo("E"));
     }

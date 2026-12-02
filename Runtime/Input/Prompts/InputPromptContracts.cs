@@ -103,13 +103,17 @@ namespace MToolKit.Runtime.Input.Prompts
   public readonly struct InputPromptControl
   {
     public InputPromptControl(string deviceLayout, string controlPath, string displayName, string character = null,
-      string partName = null)
+      string partName = null) : this(deviceLayout, controlPath, displayName, character, partName, -1) { }
+
+    public InputPromptControl(string deviceLayout, string controlPath, string displayName, string character,
+      string partName, int bindingIndex)
     {
       DeviceLayout = deviceLayout;
       ControlPath = controlPath;
       DisplayName = displayName;
       Character = character;
       PartName = partName;
+      BindingIndex = bindingIndex;
     }
 
     public string DeviceLayout { get; }
@@ -117,6 +121,8 @@ namespace MToolKit.Runtime.Input.Prompts
     public string DisplayName { get; }
     public string Character { get; }
     public string PartName { get; }
+    /// <summary>The selected binding index, or -1 for a standalone control path.</summary>
+    public int BindingIndex { get; }
   }
 
   public sealed class ResolvedInputBinding

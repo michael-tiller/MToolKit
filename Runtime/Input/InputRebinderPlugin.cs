@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using MToolKit.Runtime.Core.Abstractions;
+using MToolKit.Runtime.Input.Prompts;
 using MToolKit.Runtime.Installer;
 using Serilog;
 using Sirenix.OdinInspector;
@@ -30,7 +31,8 @@ namespace MToolKit.Runtime.Input
 
     protected override InputRebinderService CreateService(IObjectResolver resolver)
     {
-      InputRebinderService instance = new();
+      resolver.TryResolve(out IInputActionSource inputSource);
+      InputRebinderService instance = new(inputSource);
       log.ForGameObject(gameObject).ForMethod().Verbose("Created InputRebinderService instance with HashCode: {HashCode}", instance.GetHashCode());
       return instance;
     }

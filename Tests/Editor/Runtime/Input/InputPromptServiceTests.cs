@@ -1,5 +1,7 @@
 using System;
 using System.Runtime.CompilerServices;
+using MToolKit.Runtime.Input;
+using MToolKit.Runtime.Input.Interfaces;
 using MToolKit.Runtime.Input.Prompts;
 using NUnit.Framework;
 using R3;
@@ -7,12 +9,24 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
+using VContainer;
 using Object = UnityEngine.Object;
 
 namespace MToolKit.Tests.Editor.Runtime.Input
 {
   public sealed class InputPromptServiceTests
   {
+    [Test]
+    public void ApplicationPromptSourceUsesTheGlobalInstallerRegistration()
+    {
+      var builder = new ContainerBuilder();
+      builder.Register<InputService>(Lifetime.Singleton).As<IInputService>().As<IInputActionSource>();
+
+      using var container = builder.Build();
+
+      Assert.That(container.Resolve<IInputService>(), Is.SameAs(container.Resolve<IInputActionSource>()));
+    }
+
     [Test]
     public void TmpPromptInstancesChooseIndependentUnboundPoliciesAndRefreshBindings()
     {

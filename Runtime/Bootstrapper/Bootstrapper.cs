@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Cysharp.Threading.Tasks;
 using MToolKit.Runtime.Bootstrapper.Interfaces;
 using MToolKit.Runtime.Core.Singletons;
@@ -22,7 +23,11 @@ using VContainer;
 using ILogger = Serilog.ILogger;
 using Logger = Serilog.Core.Logger;
 #if ENABLE_INPUT_SYSTEM
+using MToolKit.Runtime.Input;
+using MToolKit.Runtime.Input.Prompts;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Controls;
+using UnityEngine.InputSystem.LowLevel;
 
 #endif
 
@@ -67,6 +72,11 @@ namespace MToolKit.Runtime.Bootstrapper
     public readonly ReactiveProperty<bool> IsLoading = new();
 #if ENABLE_INPUT_SYSTEM
     private InputAction anyKeyAction;
+    private IDisposable anyKeyEnablement;
+    private IDisposable inputSourceObservation;
+    private IInputActionSource boundSource;
+    private HeldTransitionFence transitionFence;
+    private static readonly Dictionary<InputAction, StandaloneOwnership> standaloneOwnership = new();
 #endif
     private IDisposable bootstrapDisposable;
     private bool isPreloadingDependencies;
@@ -127,20 +137,92 @@ namespace MToolKit.Runtime.Bootstrapper
 
       // Clean up input system
 #if ENABLE_INPUT_SYSTEM
+      inputSourceObservation?.Dispose();
+      inputSourceObservation = null;
       if (anyKeyAction != null)
       {
         anyKeyAction.performed -= OnAnyKeyPressed;
         anyKeyAction = null;
       }
-
-      if (inputActionAsset != null)
-        inputActionAsset.Disable();
+      anyKeyEnablement?.Dispose();
+      anyKeyEnablement = null;
+      boundSource = null;
+      transitionFence?.Dispose();
+      transitionFence = null;
 #endif
     }
 
 #if ENABLE_INPUT_SYSTEM
     private void InitializeInputSystem()
     {
+      inputSourceObservation ??= InputActionSourceAvailability.Observe(OnInputSourceAvailable);
+      IInputActionSource source = null;
+      var installer = GlobalInstaller.Instance;
+      if (installer != null && installer.Container != null)
+        installer.Container.TryResolve(out source);
+      InitializeInputWithSource(source);
+    }
+
+    private void OnInputSourceAvailable(IInputActionSource source)
+    {
+      if (this == null || inputActionAsset == null) return;
+      if (anyKeyAction == null)
+      {
+        if (source != null) InitializeInputWithSource(source);
+        return;
+      }
+
+      var authored = inputActionAsset.FindActionMap("UI")?.FindAction("AnyKey");
+      if (authored == null) return;
+      InputAction target;
+      if (source == null)
+      {
+        if (boundSource == null) return;
+        target = authored;
+      }
+      else
+      {
+        target = source.ResolveRuntimeAction(authored);
+        if (!ContainsAction(source.RuntimeActions, target)) return;
+        if (ReferenceEquals(source, boundSource) && ReferenceEquals(target, anyKeyAction)) return;
+      }
+
+      transitionFence ??= new HeldTransitionFence();
+      transitionFence.AddHeld(anyKeyAction);
+      transitionFence.AddHeld(target);
+      IDisposable nextLease = null;
+      bool subscribed = false;
+      try
+      {
+        nextLease = source is IInputOwnershipSource owned
+          ? owned.Ownership.AcquireActionEnablement(target)
+          : AcquireStandaloneEnablement(target);
+        bool changed = !ReferenceEquals(target, anyKeyAction);
+        if (changed)
+        {
+          target.performed += OnAnyKeyPressed;
+          subscribed = true;
+          anyKeyAction.performed -= OnAnyKeyPressed;
+        }
+        var previous = anyKeyEnablement;
+        anyKeyAction = target;
+        anyKeyEnablement = nextLease;
+        boundSource = source;
+        nextLease = null;
+        subscribed = false;
+        previous?.Dispose();
+      }
+      catch
+      {
+        if (subscribed) target.performed -= OnAnyKeyPressed;
+        nextLease?.Dispose();
+        throw;
+      }
+    }
+
+    private void InitializeInputWithSource(IInputActionSource source)
+    {
+      if (anyKeyAction != null) return;
       if (inputActionAsset == null)
       {
         log.ForMethod().Warning("InputActionAsset not assigned, falling back to device polling");
@@ -155,8 +237,15 @@ namespace MToolKit.Runtime.Bootstrapper
           anyKeyAction = uiActionMap.FindAction("AnyKey");
           if (anyKeyAction != null)
           {
+            anyKeyAction = source?.ResolveRuntimeAction(anyKeyAction) ?? anyKeyAction;
             anyKeyAction.performed += OnAnyKeyPressed;
-            inputActionAsset.Enable();
+            if (source is IInputOwnershipSource owned && ContainsAction(source.RuntimeActions, anyKeyAction))
+            {
+              anyKeyEnablement = owned.Ownership.AcquireActionEnablement(anyKeyAction);
+              boundSource = source;
+            }
+            else
+              anyKeyEnablement = AcquireStandaloneEnablement(anyKeyAction);
             log.ForMethod().Verbose("Input System initialized successfully");
           }
           else
@@ -171,7 +260,124 @@ namespace MToolKit.Runtime.Bootstrapper
       }
       catch (Exception ex)
       {
+        if (anyKeyAction != null) anyKeyAction.performed -= OnAnyKeyPressed;
+        anyKeyAction = null;
+        anyKeyEnablement?.Dispose();
+        anyKeyEnablement = null;
         log.ForMethod().Error(ex, "Failed to initialize Input System, falling back to device polling");
+      }
+    }
+
+    private static bool ContainsAction(InputActionAsset asset, InputAction action)
+    {
+      if (asset == null || action == null) return false;
+      foreach (var map in asset.actionMaps)
+        foreach (var candidate in map.actions)
+          if (ReferenceEquals(candidate, action)) return true;
+      return false;
+    }
+
+    // Only real neutral state events retire held controls. Device cancellation is not a release.
+    private sealed class HeldTransitionFence : IDisposable
+    {
+      private readonly HashSet<ButtonControl> held = new();
+      private bool listening;
+
+      internal void AddHeld(InputAction action)
+      {
+        if (action == null) return;
+        foreach (var control in action.controls)
+          if (control is ButtonControl button && button.isPressed) held.Add(button);
+        if (held.Count > 0 && !listening)
+        { InputState.onChange += OnStateChange; listening = true; }
+      }
+
+      internal bool Blocks(InputControl control)
+      {
+        foreach (var item in held)
+          if (IsSameOrAncestor(item, control) || IsSameOrAncestor(control, item)) return true;
+        return false;
+      }
+
+      private static bool IsSameOrAncestor(InputControl ancestor, InputControl control)
+      {
+        for (var item = control; item != null; item = item.parent)
+          if (ReferenceEquals(item, ancestor)) return true;
+        return false;
+      }
+
+      private void OnStateChange(InputDevice device, InputEventPtr eventPtr)
+      {
+        if (!eventPtr.valid || (!eventPtr.IsA<StateEvent>() && !eventPtr.IsA<DeltaStateEvent>())) return;
+        foreach (var button in new List<ButtonControl>(held))
+          if (ReferenceEquals(button.device, device) && button.ReadValueFromEvent(eventPtr, out var value) &&
+              value <= 0 && !button.isPressed) held.Remove(button);
+        if (held.Count == 0 && listening) { InputState.onChange -= OnStateChange; listening = false; }
+      }
+
+      public void Dispose()
+      {
+        if (listening) InputState.onChange -= OnStateChange;
+        listening = false;
+        held.Clear();
+      }
+    }
+
+    private static IDisposable AcquireStandaloneEnablement(InputAction action)
+    {
+      if (!standaloneOwnership.TryGetValue(action, out var owner))
+      {
+        owner = new StandaloneOwnership();
+        standaloneOwnership.Add(action, owner);
+      }
+      try
+      {
+        var lease = owner.Service.AcquireActionEnablement(action);
+        owner.Count++;
+        return new StandaloneLease(action, owner, lease);
+      }
+      catch
+      {
+        if (owner.Count == 0)
+        {
+          standaloneOwnership.Remove(action);
+          owner.Service.Dispose();
+        }
+        throw;
+      }
+    }
+
+    private sealed class StandaloneOwnership
+    {
+      internal readonly InputOwnershipService Service = new();
+      internal int Count;
+    }
+
+    private sealed class StandaloneLease : IDisposable
+    {
+      private InputAction action;
+      private StandaloneOwnership owner;
+      private IDisposable lease;
+
+      internal StandaloneLease(InputAction action, StandaloneOwnership owner, IDisposable lease)
+      { this.action = action; this.owner = owner; this.lease = lease; }
+
+      public void Dispose()
+      {
+        var current = owner;
+        if (current == null) return;
+        owner = null;
+        try { lease.Dispose(); }
+        finally
+        {
+          lease = null;
+          if (--current.Count == 0)
+          {
+            standaloneOwnership.Remove(action);
+            current.Service.Dispose();
+          }
+          action = null;
+        }
       }
     }
 #endif
@@ -326,6 +532,7 @@ namespace MToolKit.Runtime.Bootstrapper
 #if ENABLE_INPUT_SYSTEM
     private void OnAnyKeyPressed(InputAction.CallbackContext context)
     {
+      if (transitionFence != null && transitionFence.Blocks(context.control)) return;
       if (!userReadyToProceed)
       {
         log.ForMethod().Debug("AnyKey input received, user ready to proceed");

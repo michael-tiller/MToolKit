@@ -1,0 +1,99 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d61d364af732456a9354a0305160a203, type: 3}
+  m_Name: ContextReference
+  m_EditorClassIdentifier:
+  bindings:
+  - role: {fileID: 11400000, guid: 675b59331fef4a26b141b0ca3f95f52c, type: 2}
+    stableSlotGuid: eab5e093-91f0-44a3-aff5-eebe12201c05
+    stableGestureGuid: 9882f5f5-384d-48e0-b736-0480e9f7b3e9
+    activation: {fileID: 11400000, guid: f2a6a38a52ca41c4b38811ca5f211a4c, type: 2}
+    policy:
+      internallyBindable: 1
+      visibleInSettings: 1
+      playerMayRebind: 1
+    conflictingSlots: []
+    defaults:
+      keyboardPrimary: '<Keyboard>/tab'
+      keyboardAlternate: ''
+      gamepad: '<Gamepad>/leftShoulder'
+      layout: 0
+  - role: {fileID: 11400000, guid: fb0a3414f1284787a0b2e44c003f5722, type: 2}
+    stableSlotGuid: 471947ae-6864-4bce-b982-e8ab20dac658
+    stableGestureGuid: 5762428a-0adf-4d8b-820f-0aab2a4558fe
+    activation: {fileID: 11400000, guid: f2a6a38a52ca41c4b38811ca5f211a4c, type: 2}
+    policy:
+      internallyBindable: 1
+      visibleInSettings: 1
+      playerMayRebind: 1
+    conflictingSlots: []
+    defaults:
+      keyboardPrimary: '<Keyboard>/r'
+      keyboardAlternate: ''
+      gamepad: '<Gamepad>/rightShoulder'
+      layout: 0
+  - role: {fileID: 11400000, guid: 275e8e5f6c494b3db7440f7b1603d7f9, type: 2}
+    stableSlotGuid: f5507f20-daaa-49fd-a5a9-2331008d153e
+    stableGestureGuid: 650e768f-2880-42f3-8762-b05b7a27d3da
+    activation: {fileID: 11400000, guid: f2a6a38a52ca41c4b38811ca5f211a4c, type: 2}
+    policy:
+      internallyBindable: 1
+      visibleInSettings: 1
+      playerMayRebind: 1
+    conflictingSlots: []
+    defaults:
+      keyboardPrimary: '<Keyboard>/q'
+      keyboardAlternate: ''
+      gamepad: '<Gamepad>/leftTrigger'
+      layout: 0
+  - role: {fileID: 11400000, guid: 12f0f450f07445acae563e4e1cab4949, type: 2}
+    stableSlotGuid: 8e7286af-ad42-4509-b882-b731ff8b4961
+    stableGestureGuid: 9a406c54-20f2-49e1-8799-127d23ac9249
+    activation: {fileID: 11400000, guid: f2a6a38a52ca41c4b38811ca5f211a4c, type: 2}
+    policy:
+      internallyBindable: 1
+      visibleInSettings: 1
+      playerMayRebind: 1
+    conflictingSlots: []
+    defaults:
+      keyboardPrimary: '<Keyboard>/e'
+      keyboardAlternate: ''
+      gamepad: '<Gamepad>/rightTrigger'
+      layout: 0
+  - role: {fileID: 11400000, guid: d9fcaa8fd481449298ae1ceef25ba677, type: 2}
+    stableSlotGuid: c0c138cc-bad0-4904-9932-41d10b7327b8
+    stableGestureGuid: ec0f638d-9573-41e8-ac66-a02cd33fbd0a
+    activation: {fileID: 11400000, guid: f2a6a38a52ca41c4b38811ca5f211a4c, type: 2}
+    policy:
+      internallyBindable: 1
+      visibleInSettings: 1
+      playerMayRebind: 1
+    conflictingSlots: []
+    defaults:
+      keyboardPrimary: '<Keyboard>/z'
+      keyboardAlternate: ''
+      gamepad: '<Gamepad>/dpad/left'
+      layout: 0
+  - role: {fileID: 11400000, guid: 8b9ee5fb366c4b0c9ddefa7277311a8f, type: 2}
+    stableSlotGuid: 0d01f63d-fea5-4b52-b4e3-0749a8dd02ad
+    stableGestureGuid: 5eac54c9-5e4d-4f62-95aa-96f32b559b64
+    activation: {fileID: 11400000, guid: f2a6a38a52ca41c4b38811ca5f211a4c, type: 2}
+    policy:
+      internallyBindable: 1
+      visibleInSettings: 1
+      playerMayRebind: 1
+    conflictingSlots: []
+    defaults:
+      keyboardPrimary: '<Keyboard>/x'
+      keyboardAlternate: ''
+      gamepad: '<Gamepad>/dpad/right'
+      layout: 0

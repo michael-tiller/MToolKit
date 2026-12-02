@@ -14,7 +14,7 @@ using UnityEngine.Localization.Settings;
 
 namespace MToolKit.Runtime.Input.Prompts
 {
-  public sealed class InputPromptService : IInputDevicePromptService, IDisposable
+  public sealed class InputPromptService : IInputDevicePromptService, IInputPromptActionWatch, IDisposable
   {
     private static readonly Lazy<Serilog.ILogger> log = new(() => Log.Logger.ForContext<InputPromptService>().ForFeature("Input.Prompts"));
     private readonly Subject<Unit> changed = new();
@@ -38,6 +38,7 @@ namespace MToolKit.Runtime.Input.Prompts
     private TMP_FontAsset renderFont;
     private int resolving;
     private bool notifying;
+    private bool notifyPending;
     private bool disposed;
 
     public InputPromptService(InputPromptSettings settings = null, IInputActionSource actionSource = null,
@@ -70,6 +71,37 @@ namespace MToolKit.Runtime.Input.Prompts
     }
 
     public Observable<Unit> Changed => changed;
+
+    /// <summary>Keep a specific action's binding changes observable for the returned lifetime.</summary>
+    public IDisposable WatchAction(InputAction action)
+    {
+      ThrowIfDisposed();
+      if (Thread.CurrentThread.ManagedThreadId != ownerThread)
+        throw new InvalidOperationException("Prompt action watches must be created on the owning thread.");
+      if (action == null) throw new ArgumentNullException(nameof(action));
+      watchedActions.TryGetValue(action, out int count);
+      watchedActions[action] = count + 1;
+      return new ActionWatch(this, action);
+    }
+
+    private sealed class ActionWatch : IDisposable
+    {
+      private InputPromptService owner;
+      private readonly InputAction action;
+      internal ActionWatch(InputPromptService owner, InputAction action)
+      { this.owner = owner; this.action = action; }
+      public void Dispose()
+      {
+        var service = owner;
+        if (service == null) return;
+        if (Thread.CurrentThread.ManagedThreadId != service.ownerThread)
+          throw new InvalidOperationException("Prompt action watches must be retired on the owning thread.");
+        owner = null;
+        if (!service.watchedActions.TryGetValue(action, out int count)) return;
+        if (count > 1) service.watchedActions[action] = count - 1;
+        else service.watchedActions.Remove(action);
+      }
+    }
 
     /// <summary>Automatic context follows relevant action activity or this specific player's paired devices, never Gamepad.current.</summary>
     public InputPromptContext Context
@@ -240,13 +272,31 @@ namespace MToolKit.Runtime.Input.Prompts
 
     private InputActionAsset RelevantAsset => playerInput != null ? playerInput.actions : actions ?? actionSource?.RuntimeActions;
 
+    // Serialized action maps may have no asset back-reference. Membership must
+    // use object identity: another asset may contain the same map/action GUIDs.
+    private static bool ContainsMap(InputActionAsset asset, InputActionMap map)
+    {
+      if (asset == null || map == null) return false;
+      foreach (var candidate in asset.actionMaps)
+        if (ReferenceEquals(candidate, map)) return true;
+      return false;
+    }
+
+    private static bool ContainsAction(InputActionAsset asset, InputAction action)
+    {
+      if (asset == null || action == null || !ContainsMap(asset, action.actionMap)) return false;
+      foreach (var candidate in action.actionMap.actions)
+        if (ReferenceEquals(candidate, action)) return true;
+      return false;
+    }
+
     private bool IsActivityRelevant(InputAction action)
     {
       if (action == null) return false;
       var owner = RelevantAsset;
       if (owner != null || actions != null || playerInput != null)
-        return owner != null && action.actionMap?.asset == owner;
-      return watchedActions.ContainsKey(action) || owner != null && action.actionMap?.asset == owner
+        return ContainsAction(owner, action);
+      return watchedActions.ContainsKey(action)
         || actionSource != null && !ReferenceEquals(actionSource.ResolveRuntimeAction(action), action);
     }
 
@@ -258,7 +308,7 @@ namespace MToolKit.Runtime.Input.Prompts
       if (value is InputAction action) return IsBindingRelevant(action);
       if (value is InputActionMap map)
       {
-        if (RelevantAsset != null && map.asset == RelevantAsset) return true;
+        if (ContainsMap(RelevantAsset, map)) return true;
         foreach (var watched in watchedActions.Keys) if (watched.actionMap == map) return true;
         if (actions != null || playerInput != null) return false;
         if (actionSource != null)
@@ -269,7 +319,7 @@ namespace MToolKit.Runtime.Input.Prompts
       {
         if (asset == null) return false;
         if (asset == RelevantAsset) return true;
-        foreach (var watched in watchedActions.Keys) if (watched.actionMap?.asset == asset) return true;
+        foreach (var watched in watchedActions.Keys) if (ContainsAction(asset, watched)) return true;
         if (actions != null || playerInput != null) return false;
         if (actionSource != null)
           foreach (var candidate in asset)
@@ -328,10 +378,11 @@ namespace MToolKit.Runtime.Input.Prompts
         if (playerInput != null) RefreshPlayerContext();
         if (deviceChanged) NotifyChanged();
       }
-      else if (change == InputActionChange.BoundControlsChanged || change == InputActionChange.ActionEnabled
-        || change == InputActionChange.ActionDisabled || change == InputActionChange.ActionMapEnabled
-        || change == InputActionChange.ActionMapDisabled)
+      else if (change == InputActionChange.BoundControlsChanged)
       {
+        // Prompts describe effective bindings even while actions are disabled. Routing-only
+        // enable/disable bursts must not refresh every prompt and presenter once per action.
+        // Native binding resolution still publishes BoundControlsChanged, including on first use.
         if (IsBindingRelevant(value)) NotifyChanged();
       }
     }
@@ -387,15 +438,20 @@ namespace MToolKit.Runtime.Input.Prompts
 
     private void NotifyChanged()
     {
-      if (disposed || resolving != 0 || notifying) return;
+      if (disposed || resolving != 0) return;
       if (synchronizationContext != null && Thread.CurrentThread.ManagedThreadId != ownerThread)
       {
         synchronizationContext.Post(_ => NotifyChanged(), null);
         return;
       }
-      notifying = true;
-      try { changed.OnNext(Unit.Default); }
-      finally { notifying = false; }
+      if (notifying) { notifyPending = true; return; }
+      do
+      {
+        notifyPending = false;
+        notifying = true;
+        try { changed.OnNext(Unit.Default); }
+        finally { notifying = false; }
+      } while (notifyPending && !disposed);
     }
 
     private void ThrowIfDisposed()

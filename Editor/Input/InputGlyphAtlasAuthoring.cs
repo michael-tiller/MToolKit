@@ -58,7 +58,8 @@ namespace MToolKit.Editor.Input
       var old = AssetDatabase.LoadAssetAtPath<TMP_SpriteAsset>(source.SpriteAssetPath);
       var generatedSources = source.Glyphs.Select(glyph => AssetDatabase.GetAssetPath(glyph.SourceSprite) == source.SpriteAssetPath).ToArray();
       var asset = InputGlyphSpriteAssetBuilder.Bake(source.SpriteAssetPath,
-        source.Glyphs.Select(glyph => new InputGlyphSpriteAssetBuilder.NamedSprite(glyph.SpriteName, glyph.SourceSprite, glyph.Tint)).ToArray());
+        source.Glyphs.Select(glyph => new InputGlyphSpriteAssetBuilder.NamedSprite(glyph.SpriteName, glyph.SourceSprite, glyph.Tint)).ToArray(),
+        source.SpriteScale);
       var identities = new HashSet<string>(source.Glyphs.Select(glyph => Identity(glyph.Kind, glyph.DeviceLayout, glyph.ControlPath, glyph.LocaleCode, glyph.BakedLabel, glyph.KeycapContent, glyph.Platform)), StringComparer.OrdinalIgnoreCase);
       var entries = source.Catalog.Entries.Where(entry => entry != null
         && !(entry.Family == source.Family && old != null && entry.SpriteAsset == old)

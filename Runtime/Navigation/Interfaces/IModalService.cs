@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using MToolKit.Runtime.Navigation.DataStructures;
 using MToolKit.Runtime.Navigation.Enums;
 using MToolKit.Runtime.Navigation.Events;
 using MToolKit.Runtime.Navigation.Views;
@@ -62,5 +63,14 @@ namespace MToolKit.Runtime.Navigation.Interfaces
       ECanvasType canvasType = ECanvasType.None);
 
     public void OnInterstitialAlertRequest(InterstitialAlertRequestMessage msg, CancellationToken token);
+  }
+
+  /// <summary>Optional timed-modal capability with an exact instance handoff after initialization.</summary>
+  public interface ITimedModalInitializationService
+  {
+    UniTask CreateTimedModalView(CancellationToken token, string modalName, string title, string message,
+      ModalButtonConfig button1, float timeout, UnityAction timeoutCallback, Action<TimedModalView> postInit,
+      ModalButtonConfig button2 = default, ModalButtonConfig button3 = default,
+      ECanvasType canvasType = ECanvasType.None);
   }
 }
