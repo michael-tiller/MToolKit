@@ -72,6 +72,8 @@ not a roadmap milestone.
 
 ### Fixed
 
+- Match the saved sample's command HUD size and style-button order to the generated and imported gallery. (v1.32.1)
+
 - Center radial artwork, align command prompts, and keep selection on the nearest end when stick aim passes a child arc. Submenus in the gallery retain the selected presentation. (v1.30.0)
 
 - Keep contextual menu controls above overlapping HUD widgets with an optional foreground canvas. Unobscured HUD controls remain clickable. (v1.29.2)
