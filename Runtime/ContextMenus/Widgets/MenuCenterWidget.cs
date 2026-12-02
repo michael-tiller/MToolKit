@@ -108,10 +108,9 @@ namespace MToolKit.ContextMenus.Widgets
         showingChoiceSteps = true;
       }
       choiceLayout.minHeight = Mathf.Max(originalChoiceHeight, choiceStepSize);
-      choiceHeading.margin = originalChoiceMargin + new Vector4(previous != null ? choiceStepSize : 0, 0,
-        next != null ? choiceStepSize : 0, 0);
-      MenuOptionListView.BindStep(previousChoice, previous, "?");
-      MenuOptionListView.BindStep(nextChoice, next, "?");
+      float previousWidth = MenuOptionListView.BindStep(previousChoice, previous, "?", choiceStepSize);
+      float nextWidth = MenuOptionListView.BindStep(nextChoice, next, "?", choiceStepSize);
+      choiceHeading.margin = originalChoiceMargin + new Vector4(previousWidth, 0, nextWidth, 0);
       return true;
     }
 

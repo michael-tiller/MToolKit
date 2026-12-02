@@ -72,6 +72,8 @@ not a roadmap milestone.
 
 ### Fixed
 
+- Size menu option controls to fit their bound glyphs and keep glyph text clear of TMP ellipsis handling. (v1.32.2)
+
 - Match the saved sample's command HUD size and style-button order to the generated and imported gallery. (v1.32.1)
 
 - Center radial artwork, align command prompts, and keep selection on the nearest end when stick aim passes a child arc. Submenus in the gallery retain the selected presentation. (v1.30.0)

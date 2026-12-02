@@ -167,7 +167,13 @@ namespace MToolKit.ContextMenus.Widgets
       long generation = bindingGeneration;
       if (Label != null) Label.text = state.Label;
       if (Description != null) Description.text = state.Description;
-      if (BindingHint != null && promptBinding == null) BindingHint.text = state.BindingHint;
+      if (BindingHint != null)
+      {
+        // Keep inline glyphs out of TMP's ellipsis substitution during autosizing.
+        BindingHint.textWrappingMode = TextWrappingModes.NoWrap;
+        BindingHint.overflowMode = TextOverflowModes.Overflow;
+        if (promptBinding == null) BindingHint.text = state.BindingHint;
+      }
       if (Cost != null) Cost.text = state.Details?.CostText ?? string.Empty;
       if (Variant != null) Variant.text = state.Details?.VariantText ?? string.Empty;
       var icon = state.Icon;

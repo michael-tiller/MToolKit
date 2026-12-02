@@ -80,8 +80,10 @@ namespace MToolKit.ContextMenus.Widgets
       detail.color = theme.GetColor(MenuVisualRole.Description);
       styling.ApplyTypography(detail, theme.GetTypeset(true));
       detail.gameObject.SetActive(showDetail);
-      BindStep(previous, previousStep, "‹");
-      BindStep(next, nextStep, "›");
+      float previousWidth = BindStep(previous, previousStep, "‹", stepSize);
+      float nextWidth = BindStep(next, nextStep, "›", stepSize);
+      title.rectTransform.offsetMin = new Vector2(previousWidth, 0);
+      title.rectTransform.offsetMax = new Vector2(-nextWidth, 0);
       for (int i = 0; i < options.Count; i++)
       {
         var icon = i < icons.Count ? icons[i] : AddIcon();
@@ -155,11 +157,16 @@ namespace MToolKit.ContextMenus.Widgets
       return widget;
     }
 
-    internal static void BindStep(MenuActionWidget widget, MenuWidgetState state, string fallback)
+    internal static float BindStep(MenuActionWidget widget, MenuWidgetState state, string fallback, float minimumWidth = 0)
     {
       widget.Bind(state);
       widget.gameObject.SetActive(state != null);
-      if (state != null && string.IsNullOrEmpty(widget.BindingHint.text)) widget.BindingHint.text = fallback;
+      if (state == null) return 0;
+      var hint = widget.BindingHint;
+      if (string.IsNullOrEmpty(hint.text)) hint.text = fallback;
+      float width = Mathf.Max(minimumWidth, Mathf.Ceil(hint.preferredWidth) + 8);
+      ((RectTransform)widget.transform).SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
+      return width;
     }
 
     private static void Stretch(RectTransform rect, Vector2 min, Vector2 max, Vector2 offsetMin, Vector2 offsetMax)
