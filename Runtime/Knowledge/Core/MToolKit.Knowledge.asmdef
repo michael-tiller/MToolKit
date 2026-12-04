@@ -1,0 +1,9 @@
+{
+  "name": "MToolKit.Knowledge",
+  "rootNamespace": "MToolKit.Knowledge",
+  "references": [],
+  "overrideReferences": true,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "noEngineReferences": true
+}

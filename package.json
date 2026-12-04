@@ -1,15 +1,20 @@
 {
-  "name": "com.michael-tiller.mtoolkit",
-  "displayName": "MToolKit",
-  "version": "1.32.3",
-  "unity": "2021.3",
-  "author": "Michael Tiller",
-  "description": "Modular runtime framework for production Unity applications built on modern .NET practices.",
-  "samples": [
-    {
-      "displayName": "Hierarchical Action Menus",
-      "description": "One authored action hierarchy with list, radial, concentric, replacement and custom presentations.",
-      "path": "Samples~/HierarchicalActionMenus"
-    }
-  ]
+    "name":  "com.michael-tiller.mtoolkit",
+    "displayName":  "MToolKit",
+    "version":  "1.33.0",
+    "unity":  "2021.3",
+    "author":  "Michael Tiller",
+    "description":  "Modular runtime framework for production Unity applications built on modern .NET practices.",
+    "samples":  [
+                    {
+                        "displayName":  "Hierarchical Action Menus",
+                        "description":  "One authored action hierarchy with list, radial, concentric, replacement and custom presentations.",
+                        "path":  "Samples~/HierarchicalActionMenus"
+                    },
+                    {
+                        "displayName":  "Knowledge Browser",
+                        "description":  "A workshop encyclopedia, contextual links, and collectible discoveries.",
+                        "path":  "Samples~/Knowledge Browser"
+                    }
+                ]
 }
