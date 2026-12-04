@@ -33,6 +33,16 @@ namespace MToolKit.Knowledge.Unity.Presentation
     public float AvailableWidth => browser.ContentWidth;
     public string Locale => browser.Locale;
 
+    /// <summary>The zero-based page for this named browser region, retained in navigation history.</summary>
+    public int PageIndex
+    {
+      get => Token.IsCancellationRequested ? 0 : browser.GetRendererPage(Root);
+      set
+      {
+        if (!Token.IsCancellationRequested) browser.SetRendererPage(Root, value);
+      }
+    }
+
     public string Localize(string key, string fallback) => browser.Localize(key, fallback);
 
     public bool TryGetEntry(KnowledgeId id, out KnowledgeEntry entry) =>

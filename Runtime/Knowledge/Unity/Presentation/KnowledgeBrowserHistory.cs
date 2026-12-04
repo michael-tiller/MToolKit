@@ -59,6 +59,7 @@ namespace MToolKit.Knowledge.Unity.Presentation
   {
     private readonly Stack<Visit> back = new();
     private readonly Stack<Visit> forward = new();
+    private Dictionary<string, int> rendererPages;
 
     public KnowledgeRoute Route { get; private set; }
     public float Scroll { get; private set; } = 1;
@@ -66,6 +67,15 @@ namespace MToolKit.Knowledge.Unity.Presentation
     public int RelationshipPage { get; set; }
     public string Focus { get; private set; }
     public bool CanForward => forward.Count != 0;
+
+    public int GetRendererPage(string region) =>
+      rendererPages != null && rendererPages.TryGetValue(region, out int page) ? page : 0;
+
+    public void SetRendererPage(string region, int page)
+    {
+      if (page > 0) (rendererPages ??= new Dictionary<string, int>(StringComparer.Ordinal))[region] = page;
+      else rendererPages?.Remove(region);
+    }
 
     public void Reset(KnowledgeRoute route)
     {
@@ -94,7 +104,8 @@ namespace MToolKit.Knowledge.Unity.Presentation
       return true;
     }
 
-    private Visit Capture(float scroll, string focus) => new Visit(Route, scroll, ResultPage, RelationshipPage, focus);
+    private Visit Capture(float scroll, string focus) =>
+      new Visit(Route, scroll, ResultPage, RelationshipPage, focus, rendererPages);
 
     private void Set(Visit point)
     {
@@ -103,18 +114,20 @@ namespace MToolKit.Knowledge.Unity.Presentation
       ResultPage = point.ResultPage;
       RelationshipPage = point.RelationshipPage;
       Focus = point.Focus;
+      rendererPages = point.RendererPages;
     }
 
     private readonly struct Visit
     {
       public Visit(KnowledgeRoute route, float scroll = 1, int resultPage = 0, int relationshipPage = 0,
-        string focus = null)
+        string focus = null, Dictionary<string, int> rendererPages = null)
       {
         Route = route;
         Scroll = scroll;
         ResultPage = resultPage;
         RelationshipPage = relationshipPage;
         Focus = focus;
+        RendererPages = rendererPages;
       }
 
       public KnowledgeRoute Route { get; }
@@ -122,6 +135,7 @@ namespace MToolKit.Knowledge.Unity.Presentation
       public int ResultPage { get; }
       public int RelationshipPage { get; }
       public string Focus { get; }
+      public Dictionary<string, int> RendererPages { get; }
     }
   }
 }

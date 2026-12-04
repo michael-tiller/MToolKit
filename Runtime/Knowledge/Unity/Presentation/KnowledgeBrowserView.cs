@@ -652,6 +652,10 @@ namespace MToolKit.Knowledge.Unity.Presentation
       return selected == null ? null : FocusName(selected.transform);
     }
 
+    internal int GetRendererPage(Transform region) => history.GetRendererPage(FocusName(region));
+
+    internal void SetRendererPage(Transform region, int page) => history.SetRendererPage(FocusName(region), page);
+
     private string FocusName(Transform current)
     {
       string name = current.name;

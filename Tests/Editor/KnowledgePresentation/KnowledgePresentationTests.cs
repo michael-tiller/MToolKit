@@ -38,13 +38,16 @@ namespace MToolKit.Knowledge.Unity.Presentation.Tests
       var recipe = KnowledgeRoute.Entry(new KnowledgeId("recipes.smelt"));
       history.Reset(material);
       history.RelationshipPage = 2;
+      history.SetRendererPage("section:ingredients/ingredient:0", 2);
       history.Open(recipe, .37f, "ingredients/item-slot:materials.iron");
 
       Assert.That(history.RelationshipPage, Is.Zero);
+      Assert.That(history.GetRendererPage("section:ingredients/ingredient:0"), Is.Zero);
       Assert.That(history.TryBack(.63f, "recipe/outputs"), Is.True);
       Assert.That(history.Focus, Is.EqualTo("ingredients/item-slot:materials.iron"));
       Assert.That(history.Scroll, Is.EqualTo(.37f));
       Assert.That(history.RelationshipPage, Is.EqualTo(2));
+      Assert.That(history.GetRendererPage("section:ingredients/ingredient:0"), Is.EqualTo(2));
       Assert.That(history.TryForward(.4f), Is.True);
       Assert.That(history.Focus, Is.EqualTo("recipe/outputs"));
     }
