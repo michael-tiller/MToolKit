@@ -174,7 +174,7 @@ namespace MToolKit.Knowledge.Unity.Presentation.Tests
         Loader = new DeferredLoader();
         var builder = new ContainerBuilder();
         builder.RegisterInstance(Runtime);
-        if (useMediaOverride) builder.RegisterInstance(new KnowledgeMediaAssets(Loader));
+        if (useMediaOverride) builder.RegisterInstance(new KnowledgePresentationAssets(Loader));
         else builder.RegisterInstance<IRuntimeAssetService>(Loader);
         builder.RegisterInstance(new Dictionary<ECanvasType, Transform> { [ECanvasType.Overlay] = overlay.transform });
         builder.Register<INavigationService, NavigationService>(Lifetime.Singleton);

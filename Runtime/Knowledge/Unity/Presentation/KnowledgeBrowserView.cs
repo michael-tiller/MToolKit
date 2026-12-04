@@ -76,7 +76,7 @@ namespace MToolKit.Knowledge.Unity.Presentation
       IObjectResolver resolver, IEnumerable<IKnowledgeDynamicResolver> dynamicResolvers)
     {
       runtime = knowledge;
-      if (resolver.TryResolve(out KnowledgeMediaAssets media)) assets = media.Service;
+      if (resolver.TryResolve(out KnowledgePresentationAssets media)) assets = media.Service;
       else resolver.TryResolve(out assets);
       collections = availableCollections.OrderBy(collection => collection.Id).ToArray();
       renderers = new KnowledgeRendererRegistry(extensions, dynamicResolvers);

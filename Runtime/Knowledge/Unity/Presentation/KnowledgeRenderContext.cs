@@ -12,9 +12,9 @@ using Object = UnityEngine.Object;
 namespace MToolKit.Knowledge.Unity.Presentation
 {
   /// <summary>Optional override for the asset service used by browser media and presentation extensions.</summary>
-  public sealed class KnowledgeMediaAssets
+  public sealed class KnowledgePresentationAssets
   {
-    public KnowledgeMediaAssets(IRuntimeAssetService service) =>
+    public KnowledgePresentationAssets(IRuntimeAssetService service) =>
       Service = service ?? throw new ArgumentNullException(nameof(service));
 
     internal IRuntimeAssetService Service { get; }
