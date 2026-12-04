@@ -116,6 +116,7 @@ namespace MToolKit.Knowledge.Unity.Presentation
       if (theme != null) themeSubscription = theme.OnThemeUpdated.Subscribe(_ => QueueRefresh());
       if (gamepadIcons != null) InputSystem.onActionChange += OnInputActionChange;
       Render(history.Scroll, null, anchorSection: true);
+      entryPresentation?.PreparePanel(panel.rectTransform);
     }
 
     internal void Open(KnowledgeRoute route)

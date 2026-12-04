@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using UnityEngine;
 using UnityEngine.UI;
 
 namespace MToolKit.Knowledge.Unity.Presentation
@@ -18,6 +19,8 @@ namespace MToolKit.Knowledge.Unity.Presentation
   /// Relationship groups contain only readable targets on the current page.</summary>
   public interface IKnowledgeEntryPresentation
   {
+    /// <summary>Applies host UI policy to the laid-out panel once per browser attachment.</summary>
+    void PreparePanel(RectTransform panel);
     void RenderHeader(KnowledgeEntry entry, KnowledgeRenderContext context);
     void RenderUndiscovered(KnowledgeRenderContext context);
     bool TryRenderSection(KnowledgeEntry entry, KnowledgeSection section, KnowledgeRenderContext context);

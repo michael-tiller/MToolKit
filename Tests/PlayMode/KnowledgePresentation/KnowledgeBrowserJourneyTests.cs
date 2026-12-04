@@ -35,6 +35,9 @@ namespace MToolKit.Knowledge.Unity.Presentation.Tests
       await fixture.Runtime.InitializeAsync();
       await fixture.Navigation.OpenEntryAsync(CatalogProvider.Shears);
       var browser = fixture.Browser;
+      Assert.That(visuals.Panel, Is.Not.Null);
+      Assert.That(visuals.Panel.GetComponent<Image>(), Is.Not.Null);
+      Assert.That(visuals.Panel.parent, Is.SameAs(browser.transform));
       Assert.That(HasText(browser, "Incoming · produces · 1 undiscovered"), Is.True);
       Assert.That(HasText(browser, "Forge shears"), Is.False);
       Assert.That(visuals.RelationshipTargets.Contains(recipe), Is.False);
@@ -72,7 +75,9 @@ namespace MToolKit.Knowledge.Unity.Presentation.Tests
       public readonly List<KnowledgeId> Headers = new();
       public readonly List<KnowledgeId> PlaceholderContextIds = new();
       public readonly List<KnowledgeId> RelationshipTargets = new();
+      public RectTransform Panel { get; private set; }
 
+      public void PreparePanel(RectTransform panel) => Panel = panel;
       public void RenderHeader(KnowledgeEntry entry, KnowledgeRenderContext context) => Headers.Add(entry.Id);
       public void RenderUndiscovered(KnowledgeRenderContext context) => PlaceholderContextIds.Add(context.EntryId);
       public bool TryRenderSection(KnowledgeEntry entry, KnowledgeSection section, KnowledgeRenderContext context) => false;
