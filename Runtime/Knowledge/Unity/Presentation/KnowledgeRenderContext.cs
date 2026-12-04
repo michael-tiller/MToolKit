@@ -65,12 +65,23 @@ namespace MToolKit.Knowledge.Unity.Presentation
 
     public void Link(KnowledgeReference target)
     {
-      if (!TryGetEntry(target.EntryId, out var entry) ||
-          target.SectionId != null && !entry.Sections.Any(section => section.Id == target.SectionId))
-        return;
+      if (!TryGetReference(target, out var entry)) return;
 
-      Button($"reference:{entry.Id}:{target.SectionId}", entry.Title + "  ›", () => browser.OpenReference(target));
+      Button($"reference:{entry.Id}:{target.SectionId}", entry.Title + "  ›",
+        () => OpenReference(target));
     }
+
+    /// <summary>Opens a currently readable target through the browser's existing history.</summary>
+    public bool OpenReference(KnowledgeReference target)
+    {
+      if (Token.IsCancellationRequested || !TryGetReference(target, out _)) return false;
+      browser.OpenReference(target);
+      return true;
+    }
+
+    private bool TryGetReference(KnowledgeReference target, out KnowledgeEntry entry) =>
+      TryGetEntry(target.EntryId, out entry) &&
+      (target.SectionId == null || entry.Sections.Any(section => section.Id == target.SectionId));
 
     public Button Button(string key, string label, Action activate)
     {

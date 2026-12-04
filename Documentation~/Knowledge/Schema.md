@@ -55,6 +55,8 @@ Section IDs are explicit tokens unique within an entry and remain stable across 
 
 A `media` section takes a logical image key and may carry a caption. The `audio` and `video` kinds use logical media keys for playback. Their Markdown bodies are transcripts or descriptions available independently of playback, including when the key is omitted in schema 1 content. The kind determines the asset type, and keys can vary by locale. A resource key can have slash-separated segments. Each segment starts with an ASCII letter or digit and allows ASCII letters, digits, dots, underscores and hyphens.
 
+In the Unity browser's continuous reading mode, a visible `media` section with ID `cover` appears above the summary and supplies the representative image. Its stable section anchor remains available. Other media sections and Markdown inline images retain their authored positions. A gated cover follows normal section visibility.
+
 A `dynamic` section uses the resource position for a registered resolver key. Its optional body contains one `key=value` pair per nonempty line, with unique token keys. The resolver validates its allowed parameters. Use a `reference` section or the presentation's visibility-aware target lookup for links. No source directive executes arbitrary code.
 
 The `properties` kind uses one `label | value` row per property. An optional third cell supplies the unit. An optional fourth cell links to an entry or an entry and section such as `materials.iron#provenance`. A blank unit is permitted when the reference is the fourth cell. This applies to descriptive properties and read-only projections. Mechanical data stays with gameplay.

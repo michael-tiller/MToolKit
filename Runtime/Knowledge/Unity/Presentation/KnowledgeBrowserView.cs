@@ -62,7 +62,7 @@ namespace MToolKit.Knowledge.Unity.Presentation
     private GameObject origin;
     private string deviceLayout;
     private string query = string.Empty;
-    private int relationshipPage;
+    private IKnowledgeEntryPresentation entryPresentation;
     private bool refreshQueued;
     private bool accessCategoriesDirty;
     private bool attached;
@@ -80,6 +80,7 @@ namespace MToolKit.Knowledge.Unity.Presentation
       collections = availableCollections.OrderBy(collection => collection.Id).ToArray();
       renderers = new KnowledgeRendererRegistry(extensions, dynamicResolvers);
       resolver.TryResolve(out theme);
+      resolver.TryResolve(out entryPresentation);
     }
 
     /// <summary>Apply the host's available text scale. The default toolbar also offers size steps.</summary>
@@ -118,8 +119,7 @@ namespace MToolKit.Knowledge.Unity.Presentation
 
     internal void Open(KnowledgeRoute route)
     {
-      if (!history.Open(route, scroll.verticalNormalizedPosition)) return;
-      relationshipPage = 0;
+      if (!history.Open(route, scroll.verticalNormalizedPosition, CurrentFocusName())) return;
       Render(history.Scroll, null, anchorSection: true);
     }
 
@@ -258,10 +258,9 @@ namespace MToolKit.Knowledge.Unity.Presentation
 
     private async UniTask GoBackAsync()
     {
-      if (history.TryBack(scroll.verticalNormalizedPosition))
+      if (history.TryBack(scroll.verticalNormalizedPosition, CurrentFocusName()))
       {
-        relationshipPage = 0;
-        Render(history.Scroll, null);
+        Render(history.Scroll, history.Focus);
         return;
       }
 
@@ -271,9 +270,8 @@ namespace MToolKit.Knowledge.Unity.Presentation
 
     private void GoForward()
     {
-      if (!history.TryForward(scroll.verticalNormalizedPosition)) return;
-      relationshipPage = 0;
-      Render(history.Scroll, null);
+      if (!history.TryForward(scroll.verticalNormalizedPosition, CurrentFocusName())) return;
+      Render(history.Scroll, history.Focus);
     }
 
     private static async UniTask RestoreFocusAsync(GameObject selected)
@@ -315,7 +313,7 @@ namespace MToolKit.Knowledge.Unity.Presentation
 
       ApplyToolbarLayout();
       lastWidth = ((RectTransform)transform).rect.width;
-      var context = new KnowledgeRenderContext(this, content, presentation, route.Id);
+        var context = new KnowledgeRenderContext(this, content, presentation, default);
       if (!runtime.IsReady)
       {
         Title(Localize("knowledge.title", "Knowledge"));
@@ -439,6 +437,7 @@ namespace MToolKit.Knowledge.Unity.Presentation
         if (lookup.Availability == KnowledgeAvailability.Undiscovered)
         {
           Title(entry?.Title ?? Localize("knowledge.undiscovered-title", "Undiscovered"));
+          entryPresentation?.RenderUndiscovered(context);
           if (entry != null)
             context.Text(CategoryName(entry.Category), KnowledgeTextStyle.Secondary);
           context.Text(entry?.Summary ?? Localize("knowledge.undiscovered-entry", "Discover this entry to read it."));
@@ -450,6 +449,7 @@ namespace MToolKit.Knowledge.Unity.Presentation
         return;
       }
 
+      context = new KnowledgeRenderContext(this, context.Root, presentation, entry.Id);
       Title(entry.Title);
       bool informational = KnowledgeReading.IsInformational(route.ReadingMode);
       bool paginated = KnowledgeReading.IsPaginated(route.ReadingMode);
@@ -457,6 +457,13 @@ namespace MToolKit.Knowledge.Unity.Presentation
       if (paginated) history.ResultPage = page;
       if (informational)
         AddButton("reader:skip", Localize("knowledge.reader.skip", "Skip"), () => GoBackAsync().Forget(Debug.LogException));
+      var cover = informational || paginated ? null :
+        entry.Sections.FirstOrDefault(section => section.Id == "cover" && section.Kind == "media");
+      if (!informational && !paginated)
+      {
+        if (cover != null) RenderEntrySection(entry, cover, context);
+        else entryPresentation?.RenderHeader(entry, context);
+      }
       if (!paginated || page == 0)
       {
         context.Text(CategoryName(entry.Category), KnowledgeTextStyle.Secondary);
@@ -467,25 +474,7 @@ namespace MToolKit.Knowledge.Unity.Presentation
         context.Text(Localize("knowledge.section-unavailable", "This section is unavailable."));
       IEnumerable<KnowledgeSection> visible = paginated ? entry.Sections.Skip(page).Take(1) : entry.Sections;
       foreach (var section in visible)
-      {
-        var sectionScope = new KnowledgeRenderScope();
-        context.Own(sectionScope);
-        var sectionRoot = KnowledgeBrowserControls.Column(content, "section:" + section.Id, 0, 6);
-        sectionAnchors.Add(section.Id, sectionRoot);
-        var sectionContext = new KnowledgeRenderContext(this, sectionRoot, sectionScope, entry.Id);
-        if (renderers.TryGet(section.Kind, out var renderer))
-        {
-          try { renderer.Render(section, sectionContext); }
-          catch (Exception error)
-          {
-            sectionScope.Dispose();
-            sectionRoot.gameObject.SetActive(false);
-            context.Text(Localize("knowledge.section-unavailable", "This section is unavailable."), KnowledgeTextStyle.Secondary);
-            Debug.LogWarning($"Knowledge renderer for '{entry.Id}#{section.Id}' failed: {error.Message}");
-          }
-        }
-        else if (!string.IsNullOrWhiteSpace(section.Content)) sectionContext.Text(section.Content);
-      }
+        if (section != cover) RenderEntrySection(entry, section, context, !informational && !paginated);
 
       if (paginated) RenderReaderPaging(page, entry.Sections.Count);
       if (informational)
@@ -494,6 +483,30 @@ namespace MToolKit.Knowledge.Unity.Presentation
         AddButton("read:" + entry.Id, Localize("knowledge.mark-read", "Mark as read"),
           () => runtime.State.MarkRead(entry.Id));
       if (!informational && !paginated) RenderRelationships(entry.Id, context);
+    }
+
+    private void RenderEntrySection(KnowledgeEntry entry, KnowledgeSection section, KnowledgeRenderContext context,
+      bool allowPresentationOverride = false)
+    {
+      var sectionScope = new KnowledgeRenderScope();
+      context.Own(sectionScope);
+      var sectionRoot = KnowledgeBrowserControls.Column(content, "section:" + section.Id, 0, 6);
+      sectionAnchors.Add(section.Id, sectionRoot);
+      var sectionContext = new KnowledgeRenderContext(this, sectionRoot, sectionScope, entry.Id);
+      try
+      {
+        if (allowPresentationOverride && entryPresentation?.TryRenderSection(entry, section, sectionContext) == true)
+          return;
+        if (renderers.TryGet(section.Kind, out var renderer)) renderer.Render(section, sectionContext);
+        else if (!string.IsNullOrWhiteSpace(section.Content)) sectionContext.Text(section.Content);
+      }
+      catch (Exception error)
+      {
+        sectionScope.Dispose();
+        sectionRoot.gameObject.SetActive(false);
+        context.Text(Localize("knowledge.section-unavailable", "This section is unavailable."), KnowledgeTextStyle.Secondary);
+        Debug.LogWarning($"Knowledge renderer for '{entry.Id}#{section.Id}' failed: {error.Message}");
+      }
     }
 
     private void RenderReaderPaging(int page, int count)
@@ -524,11 +537,19 @@ namespace MToolKit.Knowledge.Unity.Presentation
       var undiscovered = catalog.GetUndiscoveredRelationships(id, state);
       if (related.Length == 0 && undiscovered.Count == 0) return;
       context.Text(Localize("knowledge.related", "Related entries"), KnowledgeTextStyle.Heading);
-      int offset = GetResultOffset(relationshipPage, related.Length);
+      int offset = GetResultOffset(history.RelationshipPage, related.Length);
       foreach (var group in related.Skip(offset).Take(ResultsPerPage).GroupBy(edge => (edge.Incoming, edge.Type)))
       {
         context.Text(RelationshipLabel(group.Key.Incoming, group.Key.Type), KnowledgeTextStyle.Secondary);
-        foreach (var edge in group) context.Link(new KnowledgeReference(edge.Other));
+        var groupContext = context.Column($"relationships:{group.Key.Incoming}:{group.Key.Type}");
+        if (entryPresentation != null)
+        {
+          var targets = group.Select(edge => TryGetVisibleEntry(edge.Other, out var entry) ? entry : null)
+            .Where(entry => entry != null).ToArray();
+          if (entryPresentation.TryRenderRelationships(group.Key.Type, group.Key.Incoming, targets, groupContext))
+            continue;
+        }
+        foreach (var edge in group) groupContext.Link(new KnowledgeReference(edge.Other));
       }
 
       foreach (var group in undiscovered)
@@ -537,7 +558,7 @@ namespace MToolKit.Knowledge.Unity.Presentation
 
       AddPager(related.Length, offset, page =>
       {
-        relationshipPage = page;
+        history.RelationshipPage = page;
         Refresh();
       }, "relationships");
     }
@@ -866,12 +887,12 @@ namespace MToolKit.Knowledge.Unity.Presentation
             ? (compactToolbar.gameObject.activeSelf ? indexButton : activeTop[0])
             : sequence[index - 1];
           links.selectOnDown = index + 1 < sequence.Length ? sequence[index + 1] : null;
-          var parent = control.transform.parent;
-          if (parent != null && parent.TryGetComponent<HorizontalLayoutGroup>(out _))
+          var row = FindBodyRow(control.transform);
+          if (row != null)
           {
-            if (index > 0 && sequence[index - 1].transform.parent == parent)
+            if (index > 0 && FindBodyRow(sequence[index - 1].transform) == row)
               links.selectOnLeft = sequence[index - 1];
-            if (index + 1 < sequence.Length && sequence[index + 1].transform.parent == parent)
+            if (index + 1 < sequence.Length && FindBodyRow(sequence[index + 1].transform) == row)
               links.selectOnRight = sequence[index + 1];
           }
         }
@@ -889,6 +910,14 @@ namespace MToolKit.Knowledge.Unity.Presentation
       restoringFocus = true;
       try { EventSystem.current.SetSelectedGameObject(initial.gameObject); }
       finally { restoringFocus = false; }
+    }
+
+    private Transform FindBodyRow(Transform control)
+    {
+      if (!control.IsChildOf(content)) return null;
+      for (var parent = control.parent; parent != null && parent != content; parent = parent.parent)
+        if (parent.TryGetComponent<HorizontalLayoutGroup>(out _)) return parent;
+      return null;
     }
 
     private void RevealIfOutOfView(RectTransform target)

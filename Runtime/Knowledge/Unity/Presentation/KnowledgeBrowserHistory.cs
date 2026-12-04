@@ -57,47 +57,71 @@ namespace MToolKit.Knowledge.Unity.Presentation
 
   internal sealed class KnowledgeBrowserHistory
   {
-    private readonly Stack<(KnowledgeRoute Route, float Scroll, int Page)> back = new();
-    private readonly Stack<(KnowledgeRoute Route, float Scroll, int Page)> forward = new();
+    private readonly Stack<Visit> back = new();
+    private readonly Stack<Visit> forward = new();
 
     public KnowledgeRoute Route { get; private set; }
     public float Scroll { get; private set; } = 1;
     public int ResultPage { get; set; }
+    public int RelationshipPage { get; set; }
+    public string Focus { get; private set; }
     public bool CanForward => forward.Count != 0;
 
     public void Reset(KnowledgeRoute route)
     {
       back.Clear();
       forward.Clear();
-      Set((route, 1, 0));
+      Set(new Visit(route));
     }
 
-    public bool Open(KnowledgeRoute route, float scroll)
+    public bool Open(KnowledgeRoute route, float scroll, string focus = null)
     {
       if (route.Equals(Route)) return false;
-      back.Push((Route, scroll, ResultPage));
+      back.Push(Capture(scroll, focus));
       forward.Clear();
-      Set((route, 1, 0));
+      Set(new Visit(route));
       return true;
     }
 
-    public bool TryBack(float scroll) => Move(back, forward, scroll);
-    public bool TryForward(float scroll) => Move(forward, back, scroll);
+    public bool TryBack(float scroll, string focus = null) => Move(back, forward, scroll, focus);
+    public bool TryForward(float scroll, string focus = null) => Move(forward, back, scroll, focus);
 
-    private bool Move(Stack<(KnowledgeRoute, float, int)> from,
-      Stack<(KnowledgeRoute, float, int)> to, float scroll)
+    private bool Move(Stack<Visit> from, Stack<Visit> to, float scroll, string focus)
     {
       if (!from.TryPop(out var point)) return false;
-      to.Push((Route, scroll, ResultPage));
+      to.Push(Capture(scroll, focus));
       Set(point);
       return true;
     }
 
-    private void Set((KnowledgeRoute Route, float Scroll, int Page) point)
+    private Visit Capture(float scroll, string focus) => new Visit(Route, scroll, ResultPage, RelationshipPage, focus);
+
+    private void Set(Visit point)
     {
       Route = point.Route;
       Scroll = point.Scroll;
-      ResultPage = point.Page;
+      ResultPage = point.ResultPage;
+      RelationshipPage = point.RelationshipPage;
+      Focus = point.Focus;
+    }
+
+    private readonly struct Visit
+    {
+      public Visit(KnowledgeRoute route, float scroll = 1, int resultPage = 0, int relationshipPage = 0,
+        string focus = null)
+      {
+        Route = route;
+        Scroll = scroll;
+        ResultPage = resultPage;
+        RelationshipPage = relationshipPage;
+        Focus = focus;
+      }
+
+      public KnowledgeRoute Route { get; }
+      public float Scroll { get; }
+      public int ResultPage { get; }
+      public int RelationshipPage { get; }
+      public string Focus { get; }
     }
   }
 }

@@ -14,6 +14,17 @@ namespace MToolKit.Knowledge.Unity.Presentation
     void Render(KnowledgeSection section, KnowledgeRenderContext context);
   }
 
+  /// <summary>Optional host presentation for the browser's published entries.
+  /// Relationship groups contain only readable targets on the current page.</summary>
+  public interface IKnowledgeEntryPresentation
+  {
+    void RenderHeader(KnowledgeEntry entry, KnowledgeRenderContext context);
+    void RenderUndiscovered(KnowledgeRenderContext context);
+    bool TryRenderSection(KnowledgeEntry entry, KnowledgeSection section, KnowledgeRenderContext context);
+    bool TryRenderRelationships(string type, bool incoming, IReadOnlyList<KnowledgeEntry> targets,
+      KnowledgeRenderContext context);
+  }
+
   internal sealed class KnowledgeRendererRegistry
   {
     private readonly Dictionary<string, IKnowledgeSectionRenderer> renderers = new(StringComparer.Ordinal)

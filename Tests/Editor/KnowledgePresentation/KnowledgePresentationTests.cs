@@ -31,6 +31,25 @@ namespace MToolKit.Knowledge.Unity.Presentation.Tests
     }
 
     [Test]
+    public void HistoryRestoresOriginatingVisualSlotAndItsRelationshipPage()
+    {
+      var history = new KnowledgeBrowserHistory();
+      var material = KnowledgeRoute.Entry(new KnowledgeId("materials.iron"));
+      var recipe = KnowledgeRoute.Entry(new KnowledgeId("recipes.smelt"));
+      history.Reset(material);
+      history.RelationshipPage = 2;
+      history.Open(recipe, .37f, "ingredients/item-slot:materials.iron");
+
+      Assert.That(history.RelationshipPage, Is.Zero);
+      Assert.That(history.TryBack(.63f, "recipe/outputs"), Is.True);
+      Assert.That(history.Focus, Is.EqualTo("ingredients/item-slot:materials.iron"));
+      Assert.That(history.Scroll, Is.EqualTo(.37f));
+      Assert.That(history.RelationshipPage, Is.EqualTo(2));
+      Assert.That(history.TryForward(.4f), Is.True);
+      Assert.That(history.Focus, Is.EqualTo("recipe/outputs"));
+    }
+
+    [Test]
     public void MarkdownParsesHeadingsParagraphsEmphasisListsAndImageKeys()
     {
       var blocks = KnowledgeMarkdown.Parse("# Forging\n\nA **strong** tool.\n\n- One\n2. Two\n\n![Hammer](workshop/hammer)\n");

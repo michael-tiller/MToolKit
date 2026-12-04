@@ -27,7 +27,8 @@ namespace MToolKit.Knowledge.Unity.Presentation.Tests
     [UnityTest]
     public IEnumerator AnOpenPlaceholderAndItsRelatedEntryRefreshAcrossUnlockAndRollback() => UniTask.ToCoroutine(async () =>
     {
-      using var fixture = new Fixture();
+      var visuals = new VisualProbe();
+      using var fixture = new Fixture(visuals: visuals);
       var recipe = new KnowledgeId("recipes.forge");
       var restriction = KnowledgeRestriction.Placeholder(recipe, "Undiscovered recipe", "manufacturing", "Research required.");
       fixture.Runtime.Access.Replace(new[] { restriction });
@@ -36,11 +37,14 @@ namespace MToolKit.Knowledge.Unity.Presentation.Tests
       var browser = fixture.Browser;
       Assert.That(HasText(browser, "Incoming · produces · 1 undiscovered"), Is.True);
       Assert.That(HasText(browser, "Forge shears"), Is.False);
+      Assert.That(visuals.RelationshipTargets, Does.Not.Contain(recipe));
       Assert.That(browser.GetComponentsInChildren<Button>().Any(button => button.name == "reference:recipes.forge:method"), Is.False);
 
       await fixture.Navigation.OpenEntryAsync(recipe, "method");
       Assert.That(HasText(browser, "Undiscovered recipe"), Is.True);
       Assert.That(HasText(browser, "Research required."), Is.True);
+      Assert.That(visuals.Headers, Does.Not.Contain(recipe));
+      Assert.That(visuals.PlaceholderContextIds, Is.EqualTo(new[] { default(KnowledgeId) }));
       Assert.That(HasText(browser, "Heat the metal before shaping."), Is.False);
       Assert.That(browser.GetComponentsInChildren<Button>().Any(button => button.name == "read:recipes.forge"), Is.False);
 
@@ -48,8 +52,10 @@ namespace MToolKit.Knowledge.Unity.Presentation.Tests
       await UniTask.NextFrame();
       Assert.That(HasText(browser, "Forge shears"), Is.True);
       Assert.That(HasText(browser, "Heat the metal before shaping."), Is.True);
+      Assert.That(visuals.Headers, Does.Contain(recipe));
       Cancel();
       Assert.That(Button(browser, "reference:recipes.forge:method"), Is.Not.Null);
+      Assert.That(visuals.RelationshipTargets, Does.Contain(recipe));
 
       fixture.Runtime.State.Discover(recipe);
       fixture.Runtime.Access.Replace(new[] { restriction });
@@ -59,6 +65,23 @@ namespace MToolKit.Knowledge.Unity.Presentation.Tests
       Cancel();
       await UniTask.NextFrame();
     });
+
+    private sealed class VisualProbe : IKnowledgeEntryPresentation
+    {
+      public readonly List<KnowledgeId> Headers = new();
+      public readonly List<KnowledgeId> PlaceholderContextIds = new();
+      public readonly List<KnowledgeId> RelationshipTargets = new();
+
+      public void RenderHeader(KnowledgeEntry entry, KnowledgeRenderContext context) => Headers.Add(entry.Id);
+      public void RenderUndiscovered(KnowledgeRenderContext context) => PlaceholderContextIds.Add(context.EntryId);
+      public bool TryRenderSection(KnowledgeEntry entry, KnowledgeSection section, KnowledgeRenderContext context) => false;
+      public bool TryRenderRelationships(string type, bool incoming, IReadOnlyList<KnowledgeEntry> targets,
+        KnowledgeRenderContext context)
+      {
+        RelationshipTargets.AddRange(targets.Select(target => target.Id));
+        return false;
+      }
+    }
 
     [UnityTest]
     public IEnumerator BrowserKeepsResultsBoundedAndReturnsFromNestedContext() => UniTask.ToCoroutine(async () =>
@@ -319,7 +342,8 @@ namespace MToolKit.Knowledge.Unity.Presentation.Tests
       private readonly IObjectResolver scope;
       private readonly EventSystem priorEvents;
 
-      public Fixture(int size = 10_000, bool nativeInput = false, bool richContent = false)
+      public Fixture(int size = 10_000, bool nativeInput = false, bool richContent = false,
+        IKnowledgeEntryPresentation visuals = null)
       {
         priorEvents = EventSystem.current;
         root = new GameObject("Knowledge PlayMode Fixture");
@@ -349,6 +373,7 @@ namespace MToolKit.Knowledge.Unity.Presentation.Tests
         Runtime = new KnowledgeRuntime(new[] { new CatalogProvider(size, richContent) }, Array.Empty<IKnowledgePackageSource>());
         var builder = new ContainerBuilder();
         builder.RegisterInstance(Runtime);
+        if (visuals != null) builder.RegisterInstance(visuals).As<IKnowledgeEntryPresentation>();
         builder.RegisterInstance(new Dictionary<ECanvasType, Transform> { [ECanvasType.Overlay] = overlay.transform });
         builder.Register<INavigationService, NavigationService>(Lifetime.Singleton);
         builder.Register<IKnowledgeNavigationService>(resolver =>
