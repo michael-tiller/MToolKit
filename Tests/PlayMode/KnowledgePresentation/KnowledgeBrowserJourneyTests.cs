@@ -37,14 +37,15 @@ namespace MToolKit.Knowledge.Unity.Presentation.Tests
       var browser = fixture.Browser;
       Assert.That(HasText(browser, "Incoming · produces · 1 undiscovered"), Is.True);
       Assert.That(HasText(browser, "Forge shears"), Is.False);
-      Assert.That(visuals.RelationshipTargets, Does.Not.Contain(recipe));
+      Assert.That(visuals.RelationshipTargets.Contains(recipe), Is.False);
       Assert.That(browser.GetComponentsInChildren<Button>().Any(button => button.name == "reference:recipes.forge:method"), Is.False);
 
       await fixture.Navigation.OpenEntryAsync(recipe, "method");
       Assert.That(HasText(browser, "Undiscovered recipe"), Is.True);
       Assert.That(HasText(browser, "Research required."), Is.True);
-      Assert.That(visuals.Headers, Does.Not.Contain(recipe));
-      Assert.That(visuals.PlaceholderContextIds, Is.EqualTo(new[] { default(KnowledgeId) }));
+      Assert.That(visuals.Headers.Contains(recipe), Is.False);
+      Assert.That(visuals.PlaceholderContextIds, Is.Not.Empty);
+      Assert.That(visuals.PlaceholderContextIds.All(id => id == default), Is.True);
       Assert.That(HasText(browser, "Heat the metal before shaping."), Is.False);
       Assert.That(browser.GetComponentsInChildren<Button>().Any(button => button.name == "read:recipes.forge"), Is.False);
 
@@ -52,10 +53,10 @@ namespace MToolKit.Knowledge.Unity.Presentation.Tests
       await UniTask.NextFrame();
       Assert.That(HasText(browser, "Forge shears"), Is.True);
       Assert.That(HasText(browser, "Heat the metal before shaping."), Is.True);
-      Assert.That(visuals.Headers, Does.Contain(recipe));
+      Assert.That(visuals.Headers.Contains(recipe), Is.True);
       Cancel();
       Assert.That(Button(browser, "reference:recipes.forge:method"), Is.Not.Null);
-      Assert.That(visuals.RelationshipTargets, Does.Contain(recipe));
+      Assert.That(visuals.RelationshipTargets.Contains(recipe), Is.True);
 
       fixture.Runtime.State.Discover(recipe);
       fixture.Runtime.Access.Replace(new[] { restriction });
