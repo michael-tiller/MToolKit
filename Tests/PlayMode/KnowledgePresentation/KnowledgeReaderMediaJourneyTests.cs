@@ -80,7 +80,7 @@ namespace MToolKit.Knowledge.Unity.Presentation.Tests
     public IEnumerator TranscriptIsVisibleDuringLoadAndLateClipIsReleasedOnDismissal() =>
       UniTask.ToCoroutine(async () =>
       {
-        using var fixture = new Fixture();
+        using var fixture = new Fixture(useMediaOverride: true);
         await fixture.Runtime.InitializeAsync();
         await fixture.Routes.OpenEntryAsync(Recording);
         Assert.That(fixture.HasText("The foundry keeper left a recording."), Is.True);
@@ -159,7 +159,7 @@ namespace MToolKit.Knowledge.Unity.Presentation.Tests
       private readonly IObjectResolver scope;
       private readonly INavigationService navigation;
 
-      public Fixture()
+      public Fixture(bool useMediaOverride = false)
       {
         EventSystem.current = root.AddComponent<EventSystem>();
         var overlay = new GameObject("Reader overlay", typeof(RectTransform), typeof(Canvas));
@@ -174,7 +174,8 @@ namespace MToolKit.Knowledge.Unity.Presentation.Tests
         Loader = new DeferredLoader();
         var builder = new ContainerBuilder();
         builder.RegisterInstance(Runtime);
-        builder.RegisterInstance<IRuntimeAssetService>(Loader);
+        if (useMediaOverride) builder.RegisterInstance(new KnowledgeMediaAssets(Loader));
+        else builder.RegisterInstance<IRuntimeAssetService>(Loader);
         builder.RegisterInstance(new Dictionary<ECanvasType, Transform> { [ECanvasType.Overlay] = overlay.transform });
         builder.Register<INavigationService, NavigationService>(Lifetime.Singleton);
         builder.Register(resolver => new KnowledgeNavigationService(resolver.Resolve<INavigationService>(), browser),

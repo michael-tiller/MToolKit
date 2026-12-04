@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using MToolKit.Runtime.AssetLoader.Interfaces;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -10,6 +11,15 @@ using Object = UnityEngine.Object;
 
 namespace MToolKit.Knowledge.Unity.Presentation
 {
+  /// <summary>Optional override for the asset service used by browser media and presentation extensions.</summary>
+  public sealed class KnowledgeMediaAssets
+  {
+    public KnowledgeMediaAssets(IRuntimeAssetService service) =>
+      Service = service ?? throw new ArgumentNullException(nameof(service));
+
+    internal IRuntimeAssetService Service { get; }
+  }
+
   /// <summary>Native controls and resource ownership for one rendition of an entry section.</summary>
   public sealed class KnowledgeRenderContext
   {
