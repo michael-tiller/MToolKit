@@ -1,0 +1,10 @@
+{
+  "name": "MToolKit.Knowledge.Presentation",
+  "rootNamespace": "MToolKit.Knowledge.Unity.Presentation",
+  "references": [
+    "MToolKit.Knowledge", "MToolKit.Knowledge.Unity", "MToolKit.Runtime", "MToolKit.Theme",
+    "UniTask", "VContainer", "UnityEngine.UI", "Unity.TextMeshPro", "Unity.InputSystem"
+  ],
+  "autoReferenced": false,
+  "defineConstraints": ["ENABLE_INPUT_SYSTEM"]
+}

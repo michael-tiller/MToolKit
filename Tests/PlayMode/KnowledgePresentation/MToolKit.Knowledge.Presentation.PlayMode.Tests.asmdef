@@ -1,0 +1,13 @@
+{
+  "name": "MToolKit.Knowledge.Presentation.PlayMode.Tests",
+  "rootNamespace": "MToolKit.Knowledge.Unity.Presentation.Tests",
+  "references": [
+    "MToolKit.Knowledge", "MToolKit.Knowledge.Unity", "MToolKit.Knowledge.Presentation",
+    "MToolKit.Runtime", "MessagePipe", "UnityEngine.TestRunner", "UnityEngine.UI",
+    "Unity.TextMeshPro", "UniTask", "VContainer"
+  ],
+  "overrideReferences": true,
+  "precompiledReferences": ["nunit.framework.dll"],
+  "autoReferenced": false,
+  "defineConstraints": ["ENABLE_INPUT_SYSTEM", "UNITY_INCLUDE_TESTS"]
+}

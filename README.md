@@ -57,6 +57,7 @@ The goal is long-lived, testable systems that can ship real games and non-game p
 | [VisualGraphs](Runtime/VisualGraphs/README.md) | xNode-based graph authoring → runtime DTO, event-driven workflows, quests/dialogue | Production (Quest/Dialogue), WIP (general workflows) |
 | [Slog](Runtime/Slog/README.md) | Serilog-based structured logging, environment-aware sinks | Production |
 | [Utilities](Runtime/Utilities/README.md) | Common helpers, collections, extension methods | Production |
+| [Knowledge](Runtime/Knowledge/README.md) | Portable Markdown, generated catalogs, relationships, discovery | Core foundation |
 | Accessibility | Global text size scaling, high-contrast themes, keyboard/controller navigation | In Progress |
 | Save Migrations | Versioned save formats, migration registry per domain | Planned |
 

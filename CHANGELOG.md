@@ -19,6 +19,8 @@ not a roadmap milestone.
 
 ### Added
 
+- Add the optional Knowledge module with portable Markdown and JSON catalogs, scoped ES3 discovery, a localized Unity browser, and the Workshop sample. (v1.7.0)
+
 - Add ordered, isolated GameRules, scoped state access, owned event teardown and canonical dialogue routing; preserve legacy interface implementers with default members. (v1.6.0)
 
 - Add value transforms, conditional math, typed Select, and entry-derived event graph subscriptions; apply scoped Vector3 transform operations. (v1.5.0)
