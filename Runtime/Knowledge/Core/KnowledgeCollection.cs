@@ -46,7 +46,7 @@ namespace MToolKit.Knowledge
                     if (state?.IsDiscovered(member) == true)
                         discovered++;
                 }
-                else if (showUndiscoveredCount && catalog.Contains(member))
+                else if (showUndiscoveredCount && catalog.CanCountUndiscovered(member, state))
                 {
                     undisclosed++;
                 }

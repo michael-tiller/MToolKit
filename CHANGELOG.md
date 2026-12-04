@@ -10,6 +10,8 @@ not a roadmap milestone.
 
 ## [Unreleased]
 
+- Add scope-owned Knowledge publication restrictions with safe browse placeholders, anonymous relationship groups, and incremental search updates. (v1.34.0)
+
 - Import the verified Knowledge v1.8.0 module alongside the existing input and navigation capabilities. (v1.33.0)
 
 ### Added

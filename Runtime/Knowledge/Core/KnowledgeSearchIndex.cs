@@ -6,14 +6,16 @@ namespace MToolKit.Knowledge
 {
     public readonly struct KnowledgeSearchResult
     {
-        internal KnowledgeSearchResult(IReadOnlyList<KnowledgeEntry> entries, int total)
+        internal KnowledgeSearchResult(IReadOnlyList<KnowledgeEntry> entries, int total, int undiscovered)
         {
             Entries = entries;
             Total = total;
+            Undiscovered = undiscovered;
         }
 
         public IReadOnlyList<KnowledgeEntry> Entries { get; }
         public int Total { get; }
+        public int Undiscovered { get; }
     }
 
     /// <summary>Indexes one catalog and discovery scope on their owning execution context.</summary>
@@ -23,6 +25,8 @@ namespace MToolKit.Knowledge
         private readonly KnowledgeState state;
         private readonly Func<string, string> categoryLabel;
         private readonly Dictionary<KnowledgeId, IndexedEntry> entries = new Dictionary<KnowledgeId, IndexedEntry>();
+        private ulong accessRevision;
+        private bool disposed;
 
         public KnowledgeSearchIndex(KnowledgeRegistry catalog, KnowledgeState state,
             Func<string, string> categoryLabel = null)
@@ -33,6 +37,15 @@ namespace MToolKit.Knowledge
             Rebuild();
             if (state != null)
                 state.Changed += OnChanged;
+            if (catalog.Access != null)
+                catalog.Access.Changed += OnAccessChanged;
+        }
+
+        public IReadOnlyList<string> GetCategories()
+        {
+            SynchronizeAccess();
+            return Array.AsReadOnly(entries.Values.Select(item => item.Category).Distinct(StringComparer.Ordinal)
+                .OrderBy(category => category, StringComparer.Ordinal).ToArray());
         }
 
         public KnowledgeSearchResult Search(string text, string category = null, int offset = 0, int limit = 50,
@@ -43,8 +56,10 @@ namespace MToolKit.Knowledge
             if (limit <= 0)
                 throw new ArgumentOutOfRangeException(nameof(limit));
 
+            SynchronizeAccess();
             var terms = Normalize(text).Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
             var matches = new List<(KnowledgeId Id, int Score)>();
+            int undiscovered = 0;
             foreach (var item in entries.Values)
             {
                 if (!item.IsInCategory(category) || (tag != null && !item.Tags.Contains(tag, StringComparer.Ordinal)))
@@ -52,7 +67,11 @@ namespace MToolKit.Knowledge
 
                 int score = item.Score(terms);
                 if (score >= 0)
+                {
                     matches.Add((item.Id, score));
+                    if (item.Undiscovered)
+                        undiscovered++;
+                }
             }
 
             matches.Sort((left, right) =>
@@ -60,19 +79,27 @@ namespace MToolKit.Knowledge
                 int relevance = right.Score.CompareTo(left.Score);
                 return relevance == 0 ? left.Id.CompareTo(right.Id) : relevance;
             });
-            var page = matches.Skip(offset).Take(limit).Select(match => catalog.Find(match.Id, state).Entry).ToArray();
-            return new KnowledgeSearchResult(Array.AsReadOnly(page), matches.Count);
+            var page = matches.Skip(offset).Take(limit)
+                .Select(match => catalog.FindForBrowse(match.Id, state).Entry).ToArray();
+            return new KnowledgeSearchResult(Array.AsReadOnly(page), matches.Count, undiscovered);
         }
 
         public void Dispose()
         {
+            if (disposed)
+                return;
+            disposed = true;
             if (state != null)
                 state.Changed -= OnChanged;
+            if (catalog.Access != null)
+                catalog.Access.Changed -= OnAccessChanged;
             entries.Clear();
         }
 
         private void OnChanged(KnowledgeChange change)
         {
+            if (disposed)
+                return;
             switch (change.Kind)
             {
                 case KnowledgeChangeKind.Restored:
@@ -80,36 +107,67 @@ namespace MToolKit.Knowledge
                     break;
                 case KnowledgeChangeKind.Discovered:
                 case KnowledgeChangeKind.Revealed:
-                    var entry = catalog.Find(change.EntryId, state).Entry;
-                    if (entry != null)
-                        Index(entry);
+                    Reindex(catalog.ResolveId(change.EntryId));
                     break;
             }
+        }
+
+        private void OnAccessChanged(IReadOnlyList<KnowledgeId> changed)
+        {
+            var revision = catalog.Access.Revision;
+            if (disposed || accessRevision == revision)
+                return;
+            if (accessRevision + 1 != revision)
+            {
+                Rebuild();
+                return;
+            }
+            foreach (var id in changed)
+                Reindex(id);
+            accessRevision = revision;
+        }
+
+        private void SynchronizeAccess()
+        {
+            // An earlier subscriber can query during publication of a restriction change.
+            if (!disposed && catalog.Access != null && accessRevision != catalog.Access.Revision)
+                Rebuild();
         }
 
         private void Rebuild()
         {
             entries.Clear();
-            foreach (var entry in catalog.List(state))
-                Index(entry);
+            foreach (var (id, lookup) in catalog.Browse(state))
+                Index(id, lookup);
+            accessRevision = catalog.Access?.Revision ?? 0;
         }
 
-        private void Index(KnowledgeEntry entry) =>
-            entries[entry.Id] = new IndexedEntry(entry, categoryLabel?.Invoke(entry.Category));
+        private void Reindex(KnowledgeId id)
+        {
+            var lookup = catalog.FindForBrowse(id, state);
+            if (lookup.Entry == null)
+                entries.Remove(id);
+            else
+                Index(id, lookup);
+        }
+
+        private void Index(KnowledgeId id, KnowledgeLookup lookup) =>
+            entries[id] = new IndexedEntry(id, lookup, categoryLabel?.Invoke(lookup.Entry.Category));
 
         private static string Normalize(string text) => (text ?? string.Empty).ToUpperInvariant();
 
         private sealed class IndexedEntry
         {
-            private readonly string category;
             private readonly string title;
             private readonly string metadata;
             private readonly string body;
 
-            public IndexedEntry(KnowledgeEntry entry, string label)
+            public IndexedEntry(KnowledgeId id, KnowledgeLookup lookup, string label)
             {
-                Id = entry.Id;
-                category = entry.Category;
+                var entry = lookup.Entry;
+                Id = id;
+                Category = entry.Category;
+                Undiscovered = lookup.Availability == KnowledgeAvailability.Undiscovered;
                 Tags = entry.Tags;
                 title = Normalize(entry.Title);
                 metadata = Normalize(string.Join(" ", entry.Summary, entry.Category, label,
@@ -119,11 +177,13 @@ namespace MToolKit.Knowledge
             }
 
             public KnowledgeId Id { get; }
+            public string Category { get; }
+            public bool Undiscovered { get; }
             public IReadOnlyList<string> Tags { get; }
 
-            public bool IsInCategory(string selected) => selected == null || category == selected
-                || (category.Length > selected.Length && category[selected.Length] == '/'
-                    && category.StartsWith(selected, StringComparison.Ordinal));
+            public bool IsInCategory(string selected) => selected == null || Category == selected
+                || (Category.Length > selected.Length && Category[selected.Length] == '/'
+                    && Category.StartsWith(selected, StringComparison.Ordinal));
 
             public int Score(string[] terms)
             {

@@ -25,6 +25,42 @@ namespace MToolKit.Knowledge.Unity.Presentation.Tests
   public sealed class KnowledgeBrowserJourneyTests
   {
     [UnityTest]
+    public IEnumerator AnOpenPlaceholderAndItsRelatedEntryRefreshAcrossUnlockAndRollback() => UniTask.ToCoroutine(async () =>
+    {
+      using var fixture = new Fixture();
+      var recipe = new KnowledgeId("recipes.forge");
+      var restriction = KnowledgeRestriction.Placeholder(recipe, "Undiscovered recipe", "manufacturing", "Research required.");
+      fixture.Runtime.Access.Replace(new[] { restriction });
+      await fixture.Runtime.InitializeAsync();
+      await fixture.Navigation.OpenEntryAsync(CatalogProvider.Shears);
+      var browser = fixture.Browser;
+      Assert.That(HasText(browser, "Incoming · produces · 1 undiscovered"), Is.True);
+      Assert.That(HasText(browser, "Forge shears"), Is.False);
+      Assert.That(browser.GetComponentsInChildren<Button>().Any(button => button.name == "reference:recipes.forge:method"), Is.False);
+
+      await fixture.Navigation.OpenEntryAsync(recipe, "method");
+      Assert.That(HasText(browser, "Undiscovered recipe"), Is.True);
+      Assert.That(HasText(browser, "Research required."), Is.True);
+      Assert.That(HasText(browser, "Heat the metal before shaping."), Is.False);
+      Assert.That(browser.GetComponentsInChildren<Button>().Any(button => button.name == "read:recipes.forge"), Is.False);
+
+      fixture.Runtime.Access.Replace(Array.Empty<KnowledgeRestriction>());
+      await UniTask.NextFrame();
+      Assert.That(HasText(browser, "Forge shears"), Is.True);
+      Assert.That(HasText(browser, "Heat the metal before shaping."), Is.True);
+      Cancel();
+      Assert.That(Button(browser, "reference:recipes.forge:method"), Is.Not.Null);
+
+      fixture.Runtime.State.Discover(recipe);
+      fixture.Runtime.Access.Replace(new[] { restriction });
+      await UniTask.NextFrame();
+      Assert.That(HasText(browser, "Incoming · produces · 1 undiscovered"), Is.True);
+      Assert.That(browser.GetComponentsInChildren<Button>().Any(button => button.name == "reference:recipes.forge:method"), Is.False);
+      Cancel();
+      await UniTask.NextFrame();
+    });
+
+    [UnityTest]
     public IEnumerator BrowserKeepsResultsBoundedAndReturnsFromNestedContext() => UniTask.ToCoroutine(async () =>
     {
       using var fixture = new Fixture();

@@ -23,6 +23,20 @@ namespace MToolKit.Knowledge
         public KnowledgeEntry Entry { get; }
     }
 
+    public readonly struct KnowledgeUndiscoveredRelationship
+    {
+        internal KnowledgeUndiscoveredRelationship(bool incoming, string type, int count)
+        {
+            Incoming = incoming;
+            Type = type;
+            Count = count;
+        }
+
+        public bool Incoming { get; }
+        public string Type { get; }
+        public int Count { get; }
+    }
+
     public sealed class KnowledgeCatalogException : Exception
     {
         public KnowledgeCatalogException(string message) : base(message)
@@ -45,9 +59,11 @@ namespace MToolKit.Knowledge
 
         private KnowledgeRegistry(
             Dictionary<KnowledgeId, KnowledgeEntry> entries,
-            IEnumerable<KnowledgeRelationship> relationships)
+            IEnumerable<KnowledgeRelationship> relationships,
+            KnowledgeAccess access)
         {
             this.entries = entries;
+            Access = access;
             sortedEntries = entries.Values.OrderBy(entry => entry.Id).ToArray();
             foreach (var entry in sortedEntries)
             {
@@ -73,7 +89,11 @@ namespace MToolKit.Knowledge
             }
         }
 
-        public static KnowledgeRegistry Build(IEnumerable<IKnowledgeProvider> providers)
+        internal KnowledgeAccess Access { get; }
+
+        public static KnowledgeRegistry Build(IEnumerable<IKnowledgeProvider> providers) => Build(providers, null);
+
+        public static KnowledgeRegistry Build(IEnumerable<IKnowledgeProvider> providers, KnowledgeAccess access)
         {
             if (providers == null)
                 throw new ArgumentNullException(nameof(providers));
@@ -124,14 +144,54 @@ namespace MToolKit.Knowledge
             }
 
             ValidateReferences(entries, contributions);
-            return new KnowledgeRegistry(entries, edges.Keys);
+            return new KnowledgeRegistry(entries, edges.Keys, access);
         }
 
-        public KnowledgeLookup Find(KnowledgeId id, KnowledgeState state = null)
+        public KnowledgeLookup Find(KnowledgeId id, KnowledgeState state = null) => Lookup(id, state, false);
+
+        /// <summary>May include an explicitly published preview for externally restricted content.</summary>
+        public KnowledgeLookup FindForBrowse(KnowledgeId id, KnowledgeState state = null) => Lookup(id, state, true);
+
+        public IReadOnlyList<KnowledgeEntry> ListForBrowse(KnowledgeState state = null) =>
+            Array.AsReadOnly(Browse(state).Select(result => result.Lookup.Entry).ToArray());
+
+        internal IEnumerable<(KnowledgeId Id, KnowledgeLookup Lookup)> Browse(KnowledgeState state)
         {
-            if (!entries.TryGetValue(id, out var entry))
+            foreach (var entry in sortedEntries)
+            {
+                var lookup = Lookup(entry, state, true);
+                if (lookup.Entry != null)
+                    yield return (entry.Id, lookup);
+            }
+        }
+
+        /// <summary>Counts connections to published previews without returning their endpoints.</summary>
+        public IReadOnlyList<KnowledgeUndiscoveredRelationship> GetUndiscoveredRelationships(
+            KnowledgeId id, KnowledgeState state = null)
+        {
+            id = ResolveId(id);
+            if (Access == null || !IsVisible(id, state))
+                return Array.Empty<KnowledgeUndiscoveredRelationship>();
+
+            var counts = CountUndiscovered(outgoing, id, state, false)
+                .Concat(CountUndiscovered(incoming, id, state, true)).ToArray();
+            return Array.AsReadOnly(counts);
+        }
+
+        private KnowledgeLookup Lookup(KnowledgeId id, KnowledgeState state, bool browse)
+        {
+            if (!entries.TryGetValue(ResolveId(id), out var entry))
                 return default;
-            if (IsVisible(entry, state))
+            return Lookup(entry, state, browse);
+        }
+
+        private KnowledgeLookup Lookup(KnowledgeEntry entry, KnowledgeState state, bool browse)
+        {
+            if (Access != null && Access.TryGet(entry.Id, out var restriction))
+                return restriction.Preview != null && AllowsPreview(entry, state)
+                    ? new KnowledgeLookup(KnowledgeAvailability.Undiscovered, browse ? restriction.Preview : null)
+                    : default;
+            if (IsDiscoverable(entry, state))
                 return new KnowledgeLookup(KnowledgeAvailability.Available, Project(entry, state));
             return entry.Visibility == KnowledgeVisibility.Placeholder
                 ? new KnowledgeLookup(KnowledgeAvailability.Undiscovered)
@@ -148,7 +208,13 @@ namespace MToolKit.Knowledge
             Array.AsReadOnly(sortedEntries.Where(entry => IsVisible(entry, state))
                 .Select(entry => Project(entry, state)).ToArray());
 
-        internal bool Contains(KnowledgeId id) => entries.ContainsKey(id);
+        internal KnowledgeId ResolveId(KnowledgeId id) =>
+            Access == null || entries.ContainsKey(id) ? id : Access.ResolveAlias(id);
+
+        internal bool CanCountUndiscovered(KnowledgeId id, KnowledgeState state) =>
+            entries.TryGetValue(ResolveId(id), out var entry)
+            && (Access == null || !Access.TryGet(entry.Id, out var restriction)
+                || restriction.Preview != null && AllowsPreview(entry, state));
 
         public IReadOnlyList<KnowledgeRelationship> GetOutgoing(
             KnowledgeId id, KnowledgeState state = null, string type = null) =>
@@ -231,9 +297,14 @@ namespace MToolKit.Knowledge
         private bool IsVisible(KnowledgeId id, KnowledgeState state) =>
             entries.TryGetValue(id, out var entry) && IsVisible(entry, state);
 
-        private static bool IsVisible(KnowledgeEntry entry, KnowledgeState state) =>
+        private bool IsVisible(KnowledgeEntry entry, KnowledgeState state) =>
+            (Access == null || !Access.TryGet(entry.Id, out _)) && IsDiscoverable(entry, state);
+
+        private static bool IsDiscoverable(KnowledgeEntry entry, KnowledgeState state) =>
             entry.Visibility == KnowledgeVisibility.Public || state?.IsDiscovered(entry.Id) == true;
 
+        private static bool AllowsPreview(KnowledgeEntry entry, KnowledgeState state) =>
+            entry.Visibility != KnowledgeVisibility.Hidden || state?.IsDiscovered(entry.Id) == true;
         private KnowledgeEntry Project(KnowledgeEntry entry, KnowledgeState state)
         {
             if (!entry.NeedsSectionProjection)
@@ -273,10 +344,28 @@ namespace MToolKit.Knowledge
             Dictionary<KnowledgeId, List<KnowledgeRelationship>> index, KnowledgeId id,
             KnowledgeState state, string type, Func<KnowledgeRelationship, KnowledgeId> otherEndpoint)
         {
+            id = ResolveId(id);
             if (!IsVisible(id, state) || !index.TryGetValue(id, out var edges))
                 return Array.Empty<KnowledgeRelationship>();
             return Array.AsReadOnly(edges.Where(edge =>
                 (type == null || type == edge.Type) && IsVisible(otherEndpoint(edge), state)).ToArray());
+        }
+
+        private IEnumerable<KnowledgeUndiscoveredRelationship> CountUndiscovered(
+            Dictionary<KnowledgeId, List<KnowledgeRelationship>> index, KnowledgeId id,
+            KnowledgeState state, bool incoming)
+        {
+            if (!index.TryGetValue(id, out var edges))
+                return Array.Empty<KnowledgeUndiscoveredRelationship>();
+            return edges.Where(edge =>
+                {
+                    var target = entries[incoming ? edge.Source : edge.Target];
+                    return Access.TryGet(target.Id, out var restriction)
+                        && restriction.Preview != null && AllowsPreview(target, state);
+                })
+                .GroupBy(edge => edge.Type, StringComparer.Ordinal)
+                .OrderBy(group => group.Key, StringComparer.Ordinal)
+                .Select(group => new KnowledgeUndiscoveredRelationship(incoming, group.Key, group.Count()));
         }
 
         private static void Index<TKey, TValue>(Dictionary<TKey, List<TValue>> index, TKey key, TValue value)

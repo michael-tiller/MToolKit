@@ -54,6 +54,7 @@ namespace MToolKit.Knowledge.Unity
 
         public KnowledgeRegistry Catalog { get; private set; }
         public KnowledgeState State { get; } = new KnowledgeState();
+        public KnowledgeAccess Access { get; } = new KnowledgeAccess();
         public string Locale { get; private set; }
         public bool IsReady => Catalog != null && !disposed;
 
@@ -117,7 +118,7 @@ namespace MToolKit.Knowledge.Unity
                 string locale = requestedLocale;
                 var selected = activePackages.Select((package, index) =>
                     package.Select(locale, fallbackLocale, "knowledge-package-" + index));
-                var registry = KnowledgeRegistry.Build(providers.Concat(selected));
+                var registry = KnowledgeRegistry.Build(providers.Concat(selected), Access);
                 linked.Token.ThrowIfCancellationRequested();
 
                 var effectiveChange = IsReady ? change : KnowledgeCatalogChange.Initialized;

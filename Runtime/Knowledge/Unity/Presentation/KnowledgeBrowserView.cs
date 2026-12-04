@@ -64,6 +64,7 @@ namespace MToolKit.Knowledge.Unity.Presentation
     private string query = string.Empty;
     private int relationshipPage;
     private bool refreshQueued;
+    private bool accessCategoriesDirty;
     private bool attached;
     private bool restoringFocus;
     private bool rendering;
@@ -107,6 +108,7 @@ namespace MToolKit.Knowledge.Unity.Presentation
       BuildLayout();
       UpdateCatalog();
       runtime.CatalogChanged += OnCatalogChanged;
+      runtime.Access.Changed += OnAccessChanged;
       runtime.Disposed += OnRuntimeDisposed;
       runtime.State.Changed += OnStateChanged;
       if (theme != null) themeSubscription = theme.OnThemeUpdated.Subscribe(_ => QueueRefresh());
@@ -147,6 +149,7 @@ namespace MToolKit.Knowledge.Unity.Presentation
       if (!attached) return;
       attached = false;
       runtime.CatalogChanged -= OnCatalogChanged;
+      runtime.Access.Changed -= OnAccessChanged;
       runtime.Disposed -= OnRuntimeDisposed;
       runtime.State.Changed -= OnStateChanged;
       themeSubscription?.Dispose();
@@ -160,6 +163,12 @@ namespace MToolKit.Knowledge.Unity.Presentation
     {
       ResetPresentation();
       UpdateCatalog();
+      QueueRefresh();
+    }
+
+    private void OnAccessChanged(IReadOnlyList<KnowledgeId> changed)
+    {
+      accessCategoriesDirty = true;
       QueueRefresh();
     }
 
@@ -180,7 +189,7 @@ namespace MToolKit.Knowledge.Unity.Presentation
         return;
       }
 
-      if (change.Kind == KnowledgeChangeKind.Restored) RefreshCategories();
+      if (change.Kind == KnowledgeChangeKind.Restored) accessCategoriesDirty = true;
       else if (change.Kind == KnowledgeChangeKind.Discovered && runtime.IsReady)
       {
         var entry = runtime.Catalog.Find(change.EntryId, runtime.State).Entry;
@@ -206,7 +215,19 @@ namespace MToolKit.Knowledge.Unity.Presentation
 
     private void Refresh()
     {
-      Render(scroll.verticalNormalizedPosition, CurrentFocusName());
+      string focus = CurrentFocusName();
+      if (accessCategoriesDirty)
+      {
+        accessCategoriesDirty = false;
+        RefreshCategories();
+        const string entryPrefix = "entry:";
+        if (focus != null && focus.StartsWith(entryPrefix, StringComparison.Ordinal))
+        {
+          var selected = runtime.Catalog.FindForBrowse(new KnowledgeId(focus.Substring(entryPrefix.Length)), runtime.State).Entry;
+          if (selected != null) focus = entryPrefix + selected.Id;
+        }
+      }
+      Render(scroll.verticalNormalizedPosition, focus);
     }
 
     private void UpdateCatalog()
@@ -221,8 +242,8 @@ namespace MToolKit.Knowledge.Unity.Presentation
     private void RefreshCategories()
     {
       categoryPaths.Clear();
-      if (!runtime.IsReady) return;
-      foreach (var entry in runtime.Catalog.List(runtime.State)) AddCategoryPath(entry.Category);
+      if (searchIndex == null) return;
+      foreach (var category in searchIndex.GetCategories()) AddCategoryPath(category);
     }
 
     private void AddCategoryPath(string path)
@@ -351,6 +372,10 @@ namespace MToolKit.Knowledge.Unity.Presentation
         results = searchIndex.Search(query, category, Math.Max(0, offset - leadingRows), ResultsPerPage);
       }
 
+      if (results.Undiscovered > 0)
+        context.Text($"{results.Total - results.Undiscovered} {Localize("knowledge.known", "known")} · " +
+          $"{results.Undiscovered} {Localize("knowledge.undiscovered", "undiscovered")}", KnowledgeTextStyle.Secondary);
+
       int remaining = ResultsPerPage;
       for (int i = offset; i < leadingRows && remaining > 0; i++, remaining--)
       {
@@ -407,14 +432,16 @@ namespace MToolKit.Knowledge.Unity.Presentation
 
     private void RenderEntry(KnowledgeRoute route, KnowledgeRenderContext context, bool anchorSection)
     {
-      var lookup = runtime.Catalog.Find(route.Id, runtime.State);
+      var lookup = runtime.Catalog.FindForBrowse(route.Id, runtime.State);
       var entry = lookup.Entry;
-      if (entry == null)
+      if (lookup.Availability != KnowledgeAvailability.Available)
       {
         if (lookup.Availability == KnowledgeAvailability.Undiscovered)
         {
-          Title(Localize("knowledge.undiscovered-title", "Undiscovered"));
-          context.Text(Localize("knowledge.undiscovered-entry", "Discover this entry to read it."));
+          Title(entry?.Title ?? Localize("knowledge.undiscovered-title", "Undiscovered"));
+          if (entry != null)
+            context.Text(CategoryName(entry.Category), KnowledgeTextStyle.Secondary);
+          context.Text(entry?.Summary ?? Localize("knowledge.undiscovered-entry", "Discover this entry to read it."));
         }
         else
         {
@@ -494,22 +521,32 @@ namespace MToolKit.Knowledge.Unity.Presentation
         .Concat(catalog.GetIncoming(id, state).Select(edge => (Incoming: true, edge.Type, Other: edge.Source)))
         .OrderBy(edge => edge.Incoming).ThenBy(edge => edge.Type, StringComparer.Ordinal)
         .ThenBy(edge => edge.Other).ToArray();
-      if (related.Length == 0) return;
+      var undiscovered = catalog.GetUndiscoveredRelationships(id, state);
+      if (related.Length == 0 && undiscovered.Count == 0) return;
       context.Text(Localize("knowledge.related", "Related entries"), KnowledgeTextStyle.Heading);
       int offset = GetResultOffset(relationshipPage, related.Length);
       foreach (var group in related.Skip(offset).Take(ResultsPerPage).GroupBy(edge => (edge.Incoming, edge.Type)))
       {
-        string direction = group.Key.Incoming ? "incoming" : "outgoing";
-        string defaultLabel = $"{Localize("knowledge." + direction, group.Key.Incoming ? "Incoming" : "Outgoing")} · {group.Key.Type.Replace('-', ' ')}";
-        context.Text(Localize($"knowledge.relationship.{direction}.{group.Key.Type}", defaultLabel), KnowledgeTextStyle.Secondary);
+        context.Text(RelationshipLabel(group.Key.Incoming, group.Key.Type), KnowledgeTextStyle.Secondary);
         foreach (var edge in group) context.Link(new KnowledgeReference(edge.Other));
       }
+
+      foreach (var group in undiscovered)
+        context.Text($"{RelationshipLabel(group.Incoming, group.Type)} · {group.Count} " +
+          Localize("knowledge.undiscovered", "undiscovered"), KnowledgeTextStyle.Secondary);
 
       AddPager(related.Length, offset, page =>
       {
         relationshipPage = page;
         Refresh();
       }, "relationships");
+    }
+
+    private string RelationshipLabel(bool incoming, string type)
+    {
+      string direction = incoming ? "incoming" : "outgoing";
+      string defaultLabel = $"{Localize("knowledge." + direction, incoming ? "Incoming" : "Outgoing")} · {type.Replace('-', ' ')}";
+      return Localize($"knowledge.relationship.{direction}.{type}", defaultLabel);
     }
 
     private void AddPager(int count, int offset, Action<int> changePage, string context)
@@ -557,8 +594,9 @@ namespace MToolKit.Knowledge.Unity.Presentation
 
     private void AddEntryLink(KnowledgeEntry entry)
     {
-      string indicator = runtime.State.IsRead(entry.Id) ? string.Empty :
-        $"  ·  {Localize("knowledge.unread", "Unread")}";
+      bool locked = runtime.Catalog.FindForBrowse(entry.Id, runtime.State).Availability == KnowledgeAvailability.Undiscovered;
+      string indicator = locked ? $"  ·  {Localize("knowledge.locked", "Locked")}" :
+        runtime.State.IsRead(entry.Id) ? string.Empty : $"  ·  {Localize("knowledge.unread", "Unread")}";
       AddButton("entry:" + entry.Id, entry.Title + indicator, () => Open(KnowledgeRoute.Entry(entry.Id)));
     }
 
