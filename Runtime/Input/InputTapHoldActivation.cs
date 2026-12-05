@@ -4,7 +4,7 @@ namespace MToolKit.Runtime.Input.Contexts
 {
   /// <summary>Authored semantic roles and timing for one shared tap/hold gesture.</summary>
   [CreateAssetMenu(menuName = "MToolKit/Input/Activation/Tap Hold")]
-  public sealed class InputTapHoldActivation : InputActivationDefinition
+  public sealed class InputTapHoldActivation : InputTimedHoldActivation
   {
     [SerializeField] private InputRoleDefinition tapRole;
     [SerializeField] private InputRoleDefinition holdRole;
@@ -13,9 +13,9 @@ namespace MToolKit.Runtime.Input.Contexts
     [SerializeField, Min(0f)] private float progressIntervalSeconds = 0.1f;
 
     public float TapLimitSeconds => tapLimitSeconds;
-    public float HoldSeconds => holdSeconds;
+    public override float HoldSeconds => holdSeconds;
     /// <summary>Progress notification cadence; zero disables intermediate notifications.</summary>
-    public float ProgressIntervalSeconds => progressIntervalSeconds;
+    public override float ProgressIntervalSeconds => progressIntervalSeconds;
 
     public bool TryGetRoles(out InputRoleId tap, out InputRoleId hold)
     {

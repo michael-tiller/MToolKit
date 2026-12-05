@@ -306,15 +306,16 @@ namespace MToolKit.Runtime.Input.Contexts
     internal InputContextContribution(InputContributionAuthority authority, InputContextId context,
       InputRoleId? role, InputCommand command, InputAction action,
       InputActivationDefinition activation, CancellationToken lifetime, InputCommandState state,
-      ResolvedActivationState activationState)
+      ResolvedActivationState activationState, InputGestureId? gesture = null)
     {
-      Authority = authority; Context = context; Role = role; CommandId = command.Id;
+      Authority = authority; Context = context; Role = role; CommandId = command.Id; Gesture = gesture;
       Target = command.Target; State = state; Action = action;
       Activation = activation; Lifetime = lifetime; ActivationState = activationState;
     }
     internal InputContributionAuthority Authority { get; }
     internal InputContextId Context { get; }
     internal InputRoleId? Role { get; }
+    internal InputGestureId? Gesture { get; }
     internal InputCommandId CommandId { get; }
     internal object Target { get; }
     internal InputCommandState State { get; }
@@ -506,7 +507,9 @@ namespace MToolKit.Runtime.Input.Contexts
           var candidate = new Candidate(lease, claim, modal);
           if (!CanInvoke(candidate, false)) continue;
           result.Add(new InputContextContribution(new InputContributionAuthority(this, candidate, ownershipVersion),
-            lease.Context, claim.Claim.Role, candidate.Command, claim.Action, claim.Claim.Activation ?? claim.Claim.ValueHandler?.Repeat, candidate.Token, candidate.State, claim.ActivationState));
+            lease.Context, claim.Claim.Role, candidate.Command, claim.Action,
+            claim.Claim.Activation ?? claim.Claim.ValueHandler?.Repeat, candidate.Token, candidate.State,
+            claim.ActivationState, claim.Claim.Gesture));
         }
         foreach (var command in lease.Spec.DirectCommands)
         {
@@ -527,7 +530,7 @@ namespace MToolKit.Runtime.Input.Contexts
       if (disposed || !ReferenceEquals(authority.Owner, this) || authority.Version != ownershipVersion ||
           !(authority.Candidate is Candidate candidate) || !CanInvoke(candidate, false))
         return UniTask.FromResult(InputInvocationResult.NotOwned);
-      if (RequiresDirectGesture(candidate, origin)) return UniTask.FromResult(InputInvocationResult.Unavailable);
+      if (RequiresGesture(candidate, origin)) return UniTask.FromResult(InputInvocationResult.Unavailable);
       return InvokeCandidateAsync(candidate, origin, cancellation, CancellationToken.None, false);
     }
 
@@ -590,10 +593,13 @@ namespace MToolKit.Runtime.Input.Contexts
       else if (ownerDispatcher != null && ownerDispatcher.IsAvailable) ownerDispatcher.TryPost(continuation);
     }
 
-    private static bool RequiresDirectGesture(Candidate candidate, InputCommandOrigin origin)
-      => (origin == InputCommandOrigin.Pointer || origin == InputCommandOrigin.Touch) &&
-         (candidate.Claim?.Claim.Activation is InputReleaseCommitActivation ||
-          candidate.Claim?.Claim.Activation is InputTapHoldActivation);
+    private static bool RequiresGesture(Candidate candidate, InputCommandOrigin origin)
+    {
+      var activation = candidate.Claim?.Claim.Activation;
+      if (activation is InputHoldActivation) return origin != InputCommandOrigin.Programmatic;
+      return (origin == InputCommandOrigin.Pointer || origin == InputCommandOrigin.Touch) &&
+        (activation is InputReleaseCommitActivation || activation is InputTapHoldActivation);
+    }
 
     internal CancellationToken DirectLifetime(object authority) => ((Candidate)authority).Token;
     internal void RetireDirect(object authority)
@@ -998,17 +1004,21 @@ namespace MToolKit.Runtime.Input.Contexts
           if (count != 1) throw new ArgumentException("A value gesture requires exactly one claim.");
           continue;
         }
-        if (activation is InputReleaseCommitActivation || activation is InputPressActivation)
+        if (activation is InputTimedHoldActivation timing &&
+            (!IsFinitePositive(timing.HoldSeconds) || float.IsNaN(timing.ProgressIntervalSeconds) ||
+             float.IsInfinity(timing.ProgressIntervalSeconds) || timing.ProgressIntervalSeconds < 0f))
+          throw new ArgumentException("Hold timing must use a positive duration and a non-negative progress interval.");
+        if (activation is InputReleaseCommitActivation || activation is InputPressActivation ||
+            activation is InputHoldActivation)
         {
           int count = 0;
           foreach (var item in claims)
             if (item.Claim.Gesture.Equals(claim.Claim.Gesture)) count++;
-          if (count != 1) throw new ArgumentException("A press or release gesture requires exactly one claim.");
+          if (count != 1) throw new ArgumentException("A single-command gesture requires exactly one claim.");
           continue;
         }
         if (!(activation is InputTapHoldActivation tapHold) || !tapHold.TryGetRoles(out var tap, out var hold) ||
-            !IsFinitePositive(tapHold.TapLimitSeconds) || !IsFinitePositive(tapHold.HoldSeconds) ||
-            float.IsNaN(tapHold.ProgressIntervalSeconds) || float.IsInfinity(tapHold.ProgressIntervalSeconds) || tapHold.ProgressIntervalSeconds < 0f)
+            !IsFinitePositive(tapHold.TapLimitSeconds))
           throw new ArgumentException("The authored activation policy is unsupported or invalid.");
         int matches = 0;
         bool hasTap = false, hasHold = false;
@@ -1285,7 +1295,7 @@ namespace MToolKit.Runtime.Input.Contexts
       if (selected == null && direct == null) return UniTask.FromResult(InputInvocationResult.NotOwned);
       var candidate = selected != null ? new Candidate(lease, selected, ActiveModal()) : new Candidate(lease, direct, ActiveModal());
       if (!CanInvoke(candidate, false)) return UniTask.FromResult(InputInvocationResult.NotOwned);
-      if (RequiresDirectGesture(candidate, origin)) return UniTask.FromResult(InputInvocationResult.Unavailable);
+      if (RequiresGesture(candidate, origin)) return UniTask.FromResult(InputInvocationResult.Unavailable);
       return InvokeCandidateAsync(candidate, origin, cancellation, CancellationToken.None, false);
     }
 
@@ -1339,9 +1349,9 @@ namespace MToolKit.Runtime.Input.Contexts
         BeginReleaseActivation(gesture, first, context.time);
         return;
       }
-      if (first.Claim.Claim.Activation is InputTapHoldActivation tapHold)
+      if (first.Claim.Claim.Activation is InputTimedHoldActivation hold)
       {
-        BeginTapHoldActivation(gesture, first, tapHold, context.time);
+        BeginTimedHoldActivation(gesture, first, hold, context.time);
         return;
       }
       if (first.Claim.Claim.Activation is InputPressActivation)
@@ -1961,7 +1971,7 @@ namespace MToolKit.Runtime.Input.Contexts
             gesture.Transfer.Release.Generation == generation &&
             (!gesture.Transfer.Release.State.Visible || !gesture.Transfer.Release.State.Enabled))
           FinishTransferredGesture(gesture, true);
-        var candidate = gesture.IsTapHold ? gesture.HoldCandidate : gesture.ReleaseCandidate;
+        var candidate = gesture.HasTimedHold ? gesture.HoldCandidate : gesture.ReleaseCandidate;
         if (!gesture.ActivationPending || candidate == null || !ReferenceEquals(candidate.Lease, owner) ||
             candidate.Generation != generation || (candidate.State.Visible && candidate.State.Enabled)) continue;
         CancelActivation(gesture);
@@ -1982,21 +1992,25 @@ namespace MToolKit.Runtime.Input.Contexts
         PublishGestureState(gesture, new ResolvedActivationState(InputActivationPhase.Pressed, time, 0));
     }
 
-    private void BeginTapHoldActivation(Gesture gesture, Candidate first, InputTapHoldActivation policy, double time)
+    private void BeginTimedHoldActivation(Gesture gesture, Candidate first, InputTimedHoldActivation policy, double time)
     {
-      if (!policy.TryGetRoles(out var tapRole, out var holdRole)) return;
-      foreach (var candidate in gesture.Candidates)
+      if (policy is InputTapHoldActivation paired)
       {
-        if (!ReferenceEquals(candidate.Lease, first.Lease) ||
-            !candidate.Claim.Claim.Gesture.Equals(first.Claim.Claim.Gesture) ||
-            !ReferenceEquals(candidate.Claim.Action, first.Claim.Action) ||
-            !ReferenceEquals(candidate.Claim.Claim.Activation, policy)) continue;
-        if (candidate.Claim.Claim.Role.Equals(tapRole)) gesture.TapCandidate = candidate;
-        if (candidate.Claim.Claim.Role.Equals(holdRole)) gesture.HoldCandidate = candidate;
+        if (!paired.TryGetRoles(out var tapRole, out var holdRole)) return;
+        foreach (var candidate in gesture.Candidates)
+        {
+          if (!ReferenceEquals(candidate.Lease, first.Lease) ||
+              !candidate.Claim.Claim.Gesture.Equals(first.Claim.Claim.Gesture) ||
+              !ReferenceEquals(candidate.Claim.Action, first.Claim.Action) ||
+              !ReferenceEquals(candidate.Claim.Claim.Activation, policy)) continue;
+          if (candidate.Claim.Claim.Role.Equals(tapRole)) gesture.TapCandidate = candidate;
+          if (candidate.Claim.Claim.Role.Equals(holdRole)) gesture.HoldCandidate = candidate;
+        }
+        if (gesture.TapCandidate == null || gesture.HoldCandidate == null) return;
+        gesture.TapLimitSeconds = paired.TapLimitSeconds;
       }
-      if (gesture.TapCandidate == null || gesture.HoldCandidate == null) return;
-      gesture.IsTapHold = true;
-      gesture.TapLimitSeconds = policy.TapLimitSeconds;
+      else gesture.HoldCandidate = first;
+      gesture.HasTimedHold = true;
       gesture.HoldSeconds = policy.HoldSeconds;
       gesture.ProgressIntervalSeconds = policy.ProgressIntervalSeconds;
       gesture.PressedAt = time;
@@ -2067,7 +2081,7 @@ namespace MToolKit.Runtime.Input.Contexts
     {
       if (!gesture.ActivationPending) return;
       Candidate selected = gesture.ReleaseCandidate;
-      if (gesture.IsTapHold)
+      if (gesture.HasTimedHold)
       {
         selected = null;
         if (!gesture.HoldCompleted)
@@ -2083,12 +2097,12 @@ namespace MToolKit.Runtime.Input.Contexts
         }
       }
       StopActivation(gesture);
-      if (gesture.IsTapHold && gesture.HoldCompleted && ReferenceEquals(selected, gesture.HoldCandidate))
+      if (gesture.HasTimedHold && gesture.HoldCompleted && ReferenceEquals(selected, gesture.HoldCandidate))
         PublishGestureState(gesture, new ResolvedActivationState(InputActivationPhase.Completed,
           gesture.PressedAt, gesture.PressedAt + gesture.HoldSeconds, 1f));
       else
         PublishGestureState(gesture, new ResolvedActivationState(InputActivationPhase.Released,
-          gesture.PressedAt, gesture.IsTapHold ? gesture.PressedAt + gesture.HoldSeconds : 0));
+          gesture.PressedAt, gesture.HasTimedHold ? gesture.PressedAt + gesture.HoldSeconds : 0));
       if (selected == null || !IsCurrentGesture(gesture) || gesture.Token.IsCancellationRequested || !CanInvoke(selected, true)) return;
       gesture.Executing = true;
       ObserveActivatedInvocation(gesture, selected).Forget();
@@ -2144,7 +2158,7 @@ namespace MToolKit.Runtime.Input.Contexts
       StopActivation(gesture);
       gesture.Cancel();
       PublishGestureState(gesture, new ResolvedActivationState(InputActivationPhase.Cancelled,
-        gesture.PressedAt, gesture.IsTapHold ? gesture.PressedAt + gesture.HoldSeconds : 0, null, reason));
+        gesture.PressedAt, gesture.HasTimedHold ? gesture.PressedAt + gesture.HoldSeconds : 0, null, reason));
     }
 
     private void CancelPressActivation(Gesture gesture, InputActivationCancellationReason reason)
@@ -2215,21 +2229,30 @@ namespace MToolKit.Runtime.Input.Contexts
 
     private void OnActivationActionChange(object changed, InputActionChange change)
     {
-      if (disposed || (change != InputActionChange.ActionDisabled && change != InputActionChange.ActionMapDisabled)) return;
+      bool rebound = change == InputActionChange.BoundControlsChanged;
+      if (disposed || (!rebound && change != InputActionChange.ActionDisabled &&
+          change != InputActionChange.ActionMapDisabled)) return;
       var cancelled = new List<Gesture>();
       foreach (var gesture in gestures.Values)
       {
         if (gesture.Transfer == null && !gesture.ActivationPending &&
             (gesture.PressCandidate == null || gesture.PhysicalReleased ||
              (gesture.PressCancelled && gesture.SuppressingModal == null))) continue;
-        var action = gesture.ReleaseCandidate?.Claim.Action ?? gesture.TapCandidate?.Claim.Action ?? gesture.PressCandidate?.Claim.Action;
-        if ((change == InputActionChange.ActionDisabled && ReferenceEquals(changed, action)) ||
-            (change == InputActionChange.ActionMapDisabled && ReferenceEquals(changed, action?.actionMap)))
+        var action = gesture.ReleaseCandidate?.Claim.Action ?? gesture.TapCandidate?.Claim.Action ??
+          gesture.HoldCandidate?.Claim.Action ?? gesture.PressCandidate?.Claim.Action;
+        if (action == null) continue;
+        bool matchesAction = ReferenceEquals(changed, action);
+        bool matchesMap = ReferenceEquals(changed, action.actionMap);
+        if ((change == InputActionChange.ActionDisabled && matchesAction) ||
+            (change == InputActionChange.ActionMapDisabled && matchesMap) ||
+            (rebound && gesture.HoldCandidate?.Claim.Claim.Activation is InputHoldActivation &&
+             (matchesAction || matchesMap || ReferenceEquals(changed, action.actionMap?.asset))))
           cancelled.Add(gesture);
       }
       foreach (var gesture in cancelled)
       {
-        var reason = gesture.Control.device.added ? InputActivationCancellationReason.ActionDisabled : InputActivationCancellationReason.DeviceLost;
+        var reason = !gesture.Control.device.added ? InputActivationCancellationReason.DeviceLost
+          : rebound ? InputActivationCancellationReason.BindingChanged : InputActivationCancellationReason.ActionDisabled;
         if (gesture.PressCandidate != null)
         {
           var modal = !gesture.PressCancelled && gesture.Executing && reason == InputActivationCancellationReason.ActionDisabled &&
@@ -2243,6 +2266,7 @@ namespace MToolKit.Runtime.Input.Contexts
         CancelPressActivation(gesture, reason);
         FinishTransferredGesture(gesture, true);
       }
+      if (rebound) return;
       foreach (var pending in new List<KeyValuePair<InputAction, ValueGesture>>(pendingValueInterruptions))
       {
         if ((change == InputActionChange.ActionDisabled && ReferenceEquals(changed, pending.Key)) ||
@@ -2397,9 +2421,9 @@ namespace MToolKit.Runtime.Input.Contexts
               return;
             }
           }
-          else if (candidate.Claim.Claim.Activation is InputTapHoldActivation tapHold)
+          else if (candidate.Claim.Claim.Activation is InputTimedHoldActivation hold)
           {
-            if (!gesture.PhysicalReleased) BeginTapHoldActivation(gesture, candidate, tapHold, gesture.PressedAt);
+            if (!gesture.PhysicalReleased) BeginTimedHoldActivation(gesture, candidate, hold, gesture.PressedAt);
             return;
           }
           var result = await InvokeCandidateAsync(candidate, gesture.Origin,
@@ -2618,7 +2642,7 @@ namespace MToolKit.Runtime.Input.Contexts
       public GestureTransfer Transfer { get; set; }
       public bool Executing { get; set; }
       public bool ActivationPending { get; set; }
-      public bool IsTapHold { get; set; }
+      public bool HasTimedHold { get; set; }
       public bool HoldCompleted { get; set; }
       public bool NativeTimerArmed { get; set; }
       public bool NativeProgressTimerArmed { get; set; }
@@ -2737,7 +2761,7 @@ namespace MToolKit.Runtime.Input.Contexts
         Action = action;
         Controls = controls;
         Conflicts = conflicts;
-        if (claim.Activation is InputTapHoldActivation || claim.Activation is InputReleaseCommitActivation ||
+        if (claim.Activation is InputTimedHoldActivation || claim.Activation is InputReleaseCommitActivation ||
             claim.Activation is InputPressActivation || claim.ValueHandler?.Repeat != null)
           ActivationState = new ResolvedActivationState(InputActivationPhase.Idle, 0, 0);
       }

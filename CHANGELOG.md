@@ -12,6 +12,8 @@ not a roadmap milestone.
 
 ### Added
 
+- Add hold-to-confirm activations, animated glyph progress, and a reusable command strip that displays the active tap or hold command. (v1.33.0)
+
 - Add inline List option foldouts, rebindable cycle controls, and optional Pie center information with submenu Back and paging. The sample gallery isolates its input and restores the host's focus when disabled. (v1.32.0)
 
 - Add configurable hold-to-confirm at the root and direct Back controls for replacement menus. Use shared, rebindable menu prompts with clickable gallery controls. Default keycaps use white fill and black ink, with larger symbol artwork and adjustable mouse and controller atlas scales. (v1.31.0)

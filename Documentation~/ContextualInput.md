@@ -69,9 +69,40 @@ The command callback returns `UniTask<InputInvocationResult>`. Contribute focuse
 
 For a validated direct invocation, call `TryInvokeAsync(handle, InputCommandOrigin.Pointer)` or `.Touch` on the resolved action set. Use `InputContextSpec(..., directCommands: ...)` for commands that have no physical action, such as a touch-only button. Their resolved commands have no role or binding. Calls with Pointer or Touch origin on `InputReleaseCommitActivation` or `InputTapHoldActivation` return `Unavailable` until the caller uses the gesture API. The authoritative callback validates domain state at invocation time.
 
+## Command strips
+
+Add `InputCommandStrip` to your footer's TextMeshPro UI text. Style and position that text as you would any other footer. Set the separator and disabled opacity on the strip. You can use right alignment and disable wrapping for a bottom-right command line.
+
+```csharp
+var commands = new ResolvedInputActionSet(coordinator, owner, prompts, style: InputPromptStyle.Glyph);
+commandStrip.Configure(commands);
+```
+
+The strip uses the command owner's localized labels, current device glyphs, and availability. It keeps the contribution order, skips hidden commands, and dims disabled ones. A paired tap and hold shares one slot. The slot shows the hold command during progress and after completion until release, then returns to the tap command.
+
+The view disposes the resolved action set with its input lease. Use the existing command and gesture APIs for activation from your screen controls.
+
 ## Gestures, native UI and gameplay
 
 `InputPressActivation`, `InputReleaseCommitActivation`, `InputTapHoldActivation`, `InputRepeatActivation` and `InputContinuousValueActivation` are authored types. `InputValueClaim.Create<TTarget,TValue>` handles processed values; pass `InputRepeatActivation` explicitly for repeat. For physical actions, tap/hold uses two semantic roles sharing one gesture and action; a completed hold suppresses its competing tap. Press, release, hold progress, repeat and cancellation are reported through the resolved state where supported. Action disable, context retirement, focus/device loss and cancellation must not be treated as a successful release-to-commit. Input System monitors, timers and scoped callbacks drive these behaviors; virtual-device tests are not physical acceptance.
+
+### Hold a shortcut to confirm
+
+Use the supplied **HoldToConfirm** asset or create one under **MToolKit → Input → Activation → Hold to Confirm**. Assign it to a single command's activation in its input context profile. The default duration is half a second. The gesture invokes once at the deadline and can be retried after release. Early release, owner retirement, and focus or device loss clear an unfinished hold. Keep the action's keyboard and controller bindings in the project's Input System asset so rebinds use the same gesture.
+
+For a mouse- or touch-operable shortcut, put an `InputDirectGestureAdapter` on the interactive control and configure it with the same input owner and command ID. Route the control through that adapter so a regular click cannot commit a hold-required command. Trusted scripted calls can use the explicit programmatic origin.
+
+Add `InputHoldGlyphProgress` on a sibling RectTransform behind the existing TMP binding glyph. Size the track to leave room around the glyph. Assign an optional localized **Hold** label and set the progress graphic's color, track color, and thickness. Use **Automatic** for circular gamepad face buttons and rectangular keycaps. Choose **Circle** or **Rectangle** for a custom glyph set.
+
+```csharp
+var commands = new ResolvedInputActionSet(coordinator, owner, prompts, style: InputPromptStyle.Glyph);
+holdProgress.Configure(commands, restoreDefaultsCommand);
+directGesture.Configure(directGestureSource, owner, restoreDefaultsCommand);
+```
+
+Dispose the resolved action set with the input owner. The progress track uses its current binding and reported activation state, including the hold command of a paired tap/hold gesture. This lets the same widget follow a rebound glyph without owning input or running a separate timer.
+
+### Transfer a held opening gesture
 
 For a hold-open interaction, call `InputGestureTransferCoordinator.TryTransfer(openingOwner, gesture, destinationOwner, releaseCommand, cancellationCommand)` during the opening command. The opening button must still be held, both leases active, and the destination command available. The destination may suppress the opening gameplay action as part of acquiring modal ownership. An independent cancellation, including cancellation delivered before the action-disable notification, prevents transfer. Replacements retire the old destination generation, and a successful transfer never replays the press. Handle a false result without committing a release.
 

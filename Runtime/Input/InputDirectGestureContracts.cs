@@ -110,7 +110,7 @@ namespace MToolKit.Runtime.Input.Contexts
         scheduler = owner.DirectScheduler;
         button = contact.ResolveButton(out touch);
         started = Now;
-        deadline = activation is InputTapHoldActivation tapHold ? started + tapHold.HoldSeconds : 0;
+        deadline = activation is InputTimedHoldActivation timedHold ? started + timedHold.HoldSeconds : 0;
       }
 
       private double Now => scheduler?.Now ?? InputState.currentTime;
@@ -122,12 +122,12 @@ namespace MToolKit.Runtime.Input.Contexts
         changed = owner.NativeFocusClaimsChanged.Subscribe(_ => Reconcile());
         lifetime = owner.DirectLifetime(authority).Register(() => Cancel(InputActivationCancellationReason.OwnerRetired));
         if (closed) { lifetime.Dispose(); return false; }
-        Publish(InputActivationPhase.Pressed, holdAuthority != null ? 0f : (float?)null);
+        Publish(InputActivationPhase.Pressed, activation is InputTimedHoldActivation ? 0f : (float?)null);
         Reconcile();
         if (closed) return false;
         if (activation is InputPressActivation)
           InvokeAsync(authority, default).Forget();
-        else if (activation is InputTapHoldActivation tapHold)
+        else if (activation is InputTimedHoldActivation timedHold)
         {
           if (scheduler == null)
           {
@@ -140,7 +140,7 @@ namespace MToolKit.Runtime.Input.Contexts
             monitoring = true;
           }
           Schedule(deadline, false);
-          ScheduleProgress(tapHold, started);
+          ScheduleProgress(timedHold, started);
         }
         return !closed;
       }
@@ -157,7 +157,7 @@ namespace MToolKit.Runtime.Input.Contexts
         else InputState.AddChangeMonitorTimeout(button, this, at, 0, progress ? 1 : 0);
       }
 
-      private void ScheduleProgress(InputTapHoldActivation policy, double time)
+      private void ScheduleProgress(InputTimedHoldActivation policy, double time)
       {
         double at = time + policy.ProgressIntervalSeconds;
         if (!closed && !releasedAt.HasValue && !invoked && policy.ProgressIntervalSeconds > 0 && at < deadline)
@@ -176,8 +176,8 @@ namespace MToolKit.Runtime.Input.Contexts
       private void OnProgress()
       {
         progressTimer = null;
-        if (!CanAdvanceHold() || !owner.DirectIsCurrent(holdAuthority) ||
-            Now >= deadline || !(activation is InputTapHoldActivation policy)) return;
+        if (!CanAdvanceHold() || !owner.DirectIsCurrent(holdAuthority ?? authority) ||
+            Now >= deadline || !(activation is InputTimedHoldActivation policy)) return;
         Publish(InputActivationPhase.Holding, (float)Math.Max(0, (Now - started) / policy.HoldSeconds));
         ScheduleProgress(policy, Now);
       }
@@ -185,9 +185,10 @@ namespace MToolKit.Runtime.Input.Contexts
       private void OnHold()
       {
         holdTimer = null;
-        if (!CanAdvanceHold() || !owner.DirectIsCurrent(holdAuthority)) return;
+        var command = holdAuthority ?? authority;
+        if (!CanAdvanceHold() || !owner.DirectIsCurrent(command)) return;
         StopTimers();
-        InvokeAsync(holdAuthority, default).Forget();
+        InvokeAsync(command, default).Forget();
       }
 
       // A state release stops the timer immediately. A click is still required to commit a tap.
@@ -196,6 +197,10 @@ namespace MToolKit.Runtime.Input.Contexts
         if (closed || releasedAt.HasValue) return;
         releasedAt = Math.Max(started, time);
         StopTimers();
+        // A qualified release can arrive in the same input update as the deadline.
+        if (!invoked && activation is InputHoldActivation && releasedAt.Value >= deadline &&
+            owner.DirectIsCurrent(authority))
+          InvokeAsync(authority, default).Forget();
       }
 
       void IInputStateChangeMonitor.NotifyControlStateChanged(InputControl control, double time,
@@ -248,7 +253,7 @@ namespace MToolKit.Runtime.Input.Contexts
           if (!inFlight) Retire();
           return InputInvocationResult.Cancelled;
         }
-        if (!owner.DirectIsCurrent(authority) ||
+        if (activation is InputHoldActivation || !owner.DirectIsCurrent(authority) ||
             (activation is InputTapHoldActivation policy && releasedAt.Value - started > policy.TapLimitSeconds))
         {
           Publish(InputActivationPhase.Released);

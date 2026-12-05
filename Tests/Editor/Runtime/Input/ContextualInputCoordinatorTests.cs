@@ -1825,7 +1825,7 @@ namespace MToolKit.Tests.Editor.Runtime.Input
         serialized.ApplyModifiedPropertiesWithoutUndo();
         return role;
       }
-      private T Own<T>(T obj) where T : Object { owned.Add(obj); return obj; }
+      public T Own<T>(T obj) where T : Object { owned.Add(obj); return obj; }
       public void Dispose()
       {
         for (int i = owned.Count - 1; i >= 0; i--)

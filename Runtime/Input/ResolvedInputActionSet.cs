@@ -47,7 +47,7 @@ namespace MToolKit.Runtime.Input.Contexts
   public enum InputActivationCancellationReason
   {
     OwnerRetired, ContextReplaced, ActionDisabled, DeviceLost, FocusLost, CaptureInterrupted,
-    SceneDestroyed, ExplicitCancel, Unknown
+    SceneDestroyed, ExplicitCancel, Unknown, BindingChanged
   }
 
   public readonly struct ResolvedActivationState
@@ -67,7 +67,7 @@ namespace MToolKit.Runtime.Input.Contexts
     internal ResolvedInputCommand(InputCommandHandle handle, InputContextContribution contribution,
       ResolvedCommandBinding binding, string prompt, string label, string disabledExplanation)
     {
-      Handle = handle; Context = contribution.Context; Role = contribution.Role;
+      Handle = handle; Context = contribution.Context; Role = contribution.Role; Gesture = contribution.Gesture;
       Command = contribution.CommandId; Target = contribution.Target;
       HasBinding = contribution.Action != null; Binding = binding;
       LocalizedLabel = label; Prompt = prompt;
@@ -78,6 +78,8 @@ namespace MToolKit.Runtime.Input.Contexts
     public InputCommandHandle Handle { get; }
     public InputContextId Context { get; }
     public InputRoleId? Role { get; }
+    /// <summary>The authored gesture shared by commands such as a tap and its alternate hold.</summary>
+    public InputGestureId? Gesture { get; }
     public InputCommandId Command { get; }
     public object Target { get; }
     /// <summary>False for a direct-only command with no assigned physical input.</summary>
@@ -89,6 +91,14 @@ namespace MToolKit.Runtime.Input.Contexts
     public bool Enabled { get; }
     public string DisabledExplanation { get; }
     public InputActivationDefinition Activation { get; }
+    /// <summary>The required hold time for this command, including the hold half of paired gestures.</summary>
+    public float? RequiredHoldSeconds => Activation switch
+    {
+      InputHoldActivation hold => hold.HoldSeconds,
+      InputTapHoldActivation paired when Role.HasValue && paired.TryGetRoles(out _, out var holdRole) &&
+        Role.Value.Equals(holdRole) => paired.HoldSeconds,
+      _ => null
+    };
     public ResolvedActivationState ActivationState { get; }
     public CancellationToken Lifetime { get; }
   }
