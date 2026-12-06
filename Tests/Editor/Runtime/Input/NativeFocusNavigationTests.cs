@@ -28,6 +28,66 @@ namespace MToolKit.Tests.Editor.Runtime.Input
       yield return ExerciseInPlayMode().ToCoroutine();
     }
 
+    [UnityTest]
+    public IEnumerator ViewWithAuthoredCanvasGroupCanOpenAndClose()
+    {
+      var prepare = typeof(InputDirectGestureNativeTests).GetMethod("PrepareEmptyPlayMode", BindingFlags.NonPublic | BindingFlags.Static);
+      Assert.That(prepare, Is.Not.Null);
+      prepare.Invoke(null, null);
+      yield return new EnterPlayMode();
+      yield return ExerciseAuthoredGroup().ToCoroutine();
+    }
+
+    private static async UniTask ExerciseAuthoredGroup()
+    {
+      var main = new GameObject("language canvas");
+      var overlay = new GameObject("overlay canvas");
+      var language = new GameObject("language view").AddComponent<NativeFocusNavigationProbeView>();
+      var covering = new GameObject("covering view").AddComponent<NativeFocusNavigationProbeView>();
+      language.gameObject.SetActive(false);
+      covering.gameObject.SetActive(false);
+      var group = language.gameObject.AddComponent<CanvasGroup>();
+      group.alpha = .75f;
+      group.interactable = false;
+      var canvases = new Dictionary<ECanvasType, Transform>
+      {
+        [ECanvasType.Main] = main.transform,
+        [ECanvasType.Overlay] = overlay.transform
+      };
+      var builder = new ContainerBuilder();
+      builder.Register<INavigationService>(resolver => new NavigationService(resolver, canvases), Lifetime.Singleton);
+      using var container = builder.Build();
+      try
+      {
+        var service = container.Resolve<INavigationService>();
+        var view = await service.PushAsync(ECanvasType.Main, language);
+        var gate = view.GetComponent<CanvasGroup>();
+        Assert.That(view.GetComponents<CanvasGroup>(), Has.Length.EqualTo(1));
+        Assert.That(gate.alpha, Is.EqualTo(.75f));
+        Assert.That(gate.interactable, Is.False);
+        Assert.That(gate.blocksRaycasts, Is.True);
+        Assert.That(view.CanReceiveScreenInput, Is.True);
+
+        await service.PushAsync(ECanvasType.Overlay, covering);
+        Assert.That(view.CanReceiveScreenInput, Is.False);
+        Assert.That(gate.blocksRaycasts, Is.False);
+
+        await service.PopAsync(ECanvasType.Overlay);
+        Assert.That(view.CanReceiveScreenInput, Is.True);
+        Assert.That(gate.interactable, Is.False);
+        Assert.That(gate.blocksRaycasts, Is.True);
+        await service.PopAsync(ECanvasType.Main);
+        Assert.That(service.TryPeek(ECanvasType.Main, out _), Is.False);
+      }
+      finally
+      {
+        Object.Destroy(language.gameObject);
+        Object.Destroy(covering.gameObject);
+        Object.Destroy(main);
+        Object.Destroy(overlay);
+      }
+    }
+
     private static async UniTask ExerciseInPlayMode()
     {
       var canvas = new GameObject("focus install canvas");

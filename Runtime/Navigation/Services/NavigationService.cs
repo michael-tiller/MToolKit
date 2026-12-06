@@ -386,6 +386,10 @@ namespace MToolKit.Runtime.Navigation.Services
   {
     private NavigationService owner;
     private CanvasGroup inputGate;
+    private bool suppressingInput;
+    private bool restoreEnabled;
+    private bool restoreInteractable;
+    private bool restoreBlocksRaycasts;
     private bool retired;
     private bool focused;
     private View view;
@@ -396,14 +400,29 @@ namespace MToolKit.Runtime.Navigation.Services
     {
       owner = service;
       view = GetComponent<View>();
-      inputGate = gameObject.AddComponent<CanvasGroup>();
+      if (!TryGetComponent(out inputGate)) inputGate = gameObject.AddComponent<CanvasGroup>();
       SetFocused(false);
     }
 
     internal void SetFocused(bool value)
     {
-      inputGate.interactable = value;
-      inputGate.blocksRaycasts = value;
+      if (!value && !suppressingInput)
+      {
+        restoreEnabled = inputGate.enabled;
+        restoreInteractable = inputGate.interactable;
+        restoreBlocksRaycasts = inputGate.blocksRaycasts;
+        suppressingInput = true;
+        inputGate.interactable = false;
+        inputGate.blocksRaycasts = false;
+        inputGate.enabled = true;
+      }
+      else if (value && suppressingInput)
+      {
+        suppressingInput = false;
+        inputGate.enabled = restoreEnabled;
+        inputGate.interactable = restoreInteractable;
+        inputGate.blocksRaycasts = restoreBlocksRaycasts;
+      }
       if (focused == value) return;
       focused = value;
       view.NotifyScreenInputChanged(value);

@@ -74,6 +74,8 @@ not a roadmap milestone.
 
 ### Fixed
 
+- Reuse authored CanvasGroups for screen input gating and release audio slider bindings when their views are hidden. (v1.33.5)
+
 - Keep the native Submit glyph visible across keyboard and mouse activity, including rebound shortcuts. (v1.33.4)
 
 - Match native hold progress to the displayed binding glyph and retain the Cancel prompt during native input handoffs. (v1.33.3)
