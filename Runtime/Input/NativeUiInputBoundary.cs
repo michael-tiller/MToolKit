@@ -82,6 +82,17 @@ namespace MToolKit.Runtime.Input
     private bool finished;
     private bool refreshQueued;
 
+    /// <summary>The endpoint's Cancel action, including while native dispatch is temporarily gated.</summary>
+    public InputAction CancelAction
+    {
+      get
+      {
+        if (module == null || finished) return null;
+        var reference = module.cancel != null ? module.cancel : detachedCancel;
+        return reference != null ? reference.action : null;
+      }
+    }
+
     public NativeUiInputBoundary(EventSystem events, InputSystemUIInputModule module, IInputActionSource source)
       : this(events, module, source ?? throw new ArgumentNullException(nameof(source)), true) { }
 

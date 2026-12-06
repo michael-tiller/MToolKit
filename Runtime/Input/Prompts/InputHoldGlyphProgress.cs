@@ -19,6 +19,7 @@ namespace MToolKit.Runtime.Input.Prompts
   public sealed class InputHoldGlyphProgress : MaskableGraphic
   {
     private const int CircleSegments = 64;
+    private static readonly InputBindingResolver nativeBindings = new();
 
     [SerializeField] private InputHoldGlyphShape shape;
     [SerializeField, Min(0.5f)] private float thickness = 3f;
@@ -47,10 +48,26 @@ namespace MToolKit.Runtime.Input.Prompts
       if (isActiveAndEnabled) Attach();
     }
 
-    /// <summary>Show progress from a live action's authored HoldInteraction without invoking the action.</summary>
-    public void ConfigureNative(InputAction action, InputHoldGlyphShape presentationShape = InputHoldGlyphShape.HorizontalBar)
+    /// <summary>Use the perimeter for the same effective binding displayed by a native prompt.</summary>
+    public void ConfigureNative(InputAction action, InputPromptContext context)
     {
-      if (commands == null && ReferenceEquals(nativeAction, action) && nativeShape == presentationShape) return;
+      var resolved = nativeBindings.Resolve(action, context);
+      ConfigureNative(action, resolved.Controls.Count == 1
+        ? ShapeFor(resolved.Controls[0]) : InputHoldGlyphShape.Rectangle);
+    }
+
+    /// <summary>Show progress from a live action's authored HoldInteraction without invoking the action.</summary>
+    public void ConfigureNative(InputAction action, InputHoldGlyphShape presentationShape = InputHoldGlyphShape.Rectangle)
+    {
+      if (commands == null && ReferenceEquals(nativeAction, action))
+      {
+        if (nativeShape != presentationShape)
+        {
+          nativeShape = presentationShape;
+          if (action != null && isActiveAndEnabled) Display(true, nativeShape, Progress);
+        }
+        return;
+      }
       Detach();
       commands = null;
       nativeAction = action;
@@ -155,9 +172,10 @@ namespace MToolKit.Runtime.Input.Prompts
     }
 
     private static InputHoldGlyphShape ShapeFor(ResolvedCommandBinding binding)
+      => binding.Parts?.Count == 1 ? ShapeFor(binding.Parts[0].Control) : InputHoldGlyphShape.Rectangle;
+
+    private static InputHoldGlyphShape ShapeFor(InputPromptControl control)
     {
-      if (binding.Parts?.Count != 1) return InputHoldGlyphShape.Rectangle;
-      var control = binding.Parts[0].Control;
       var layout = control.DeviceLayout;
       var path = control.ControlPath;
       if (string.IsNullOrEmpty(layout) || string.IsNullOrEmpty(path) ||

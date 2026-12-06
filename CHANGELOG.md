@@ -74,6 +74,8 @@ not a roadmap milestone.
 
 ### Fixed
 
+- Match native hold progress to the displayed binding glyph and retain the Cancel prompt during native input handoffs. (v1.33.3)
+
 - Scope commands to the foreground navigation view, wait for held controls to release during view handoffs, and display progress from native hold bindings in command footers. (v1.33.2)
 
 - Synchronize a settings slider's percentage with its initial thumb position, including when the loaded value already matches the prefab. (v1.33.1)
