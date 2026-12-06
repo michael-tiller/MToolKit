@@ -74,6 +74,8 @@ not a roadmap milestone.
 
 ### Fixed
 
+- Scope commands to the foreground navigation view, wait for held controls to release during view handoffs, and display progress from native hold bindings in command footers. (v1.33.2)
+
 - Synchronize a settings slider's percentage with its initial thumb position, including when the loaded value already matches the prefab. (v1.33.1)
 
 - Let VContainer use the application input-service constructor while the gallery retains its own scoped input service. (v1.32.3)

@@ -27,6 +27,15 @@ namespace MToolKit.Runtime.Navigation.Views
     [Inject]
     protected INavigationService navigationService { get; set; }
 
+    /// <summary>Whether this view may execute its screen commands.</summary>
+    public bool CanReceiveScreenInput => gameObject.activeInHierarchy &&
+      (navigationService is not IScreenInputScope scope || scope.CanReceiveScreenInput(this));
+
+    /// <summary>Notifies screen commands when their routed view is covered or revealed.</summary>
+    public event Action<bool> ScreenInputChanged;
+
+    internal void NotifyScreenInputChanged(bool focused) => ScreenInputChanged?.Invoke(focused);
+
     public virtual void Show()
     {
       log.ForGameObject(gameObject).ForMethod().Verbose("Show() called on {0}, setting active to true", GetType().Name);

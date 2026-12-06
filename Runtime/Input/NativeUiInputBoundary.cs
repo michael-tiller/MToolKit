@@ -83,32 +83,45 @@ namespace MToolKit.Runtime.Input
     private bool refreshQueued;
 
     public NativeUiInputBoundary(EventSystem events, InputSystemUIInputModule module, IInputActionSource source)
+      : this(events, module, source ?? throw new ArgumentNullException(nameof(source)), true) { }
+
+    // Some hosts provide their own native endpoint and binding asset.
+    internal static NativeUiInputBoundary ForExistingBindings(EventSystem events, InputSystemUIInputModule module)
+      => new(events, module, null, false);
+
+    private NativeUiInputBoundary(EventSystem events, InputSystemUIInputModule module, IInputActionSource source,
+      bool registerOwner)
     {
       this.events = events != null ? events : throw new ArgumentNullException(nameof(events));
       this.module = module != null ? module : throw new ArgumentNullException(nameof(module));
-      if (source == null) throw new ArgumentNullException(nameof(source));
       if (module.gameObject != events.gameObject)
         throw new ArgumentException("The input module must belong to the supplied EventSystem.", nameof(module));
-      if (owners.ContainsKey(events))
+      if (registerOwner && owners.ContainsKey(events))
         throw new InvalidOperationException("The EventSystem already has an input boundary.");
-      owners.Add(events, this);
+      if (registerOwner) owners.Add(events, this);
       try
       {
         // Do not assign module.actionsAsset: Unity rewrites every reference by name.
-        Bind(() => module.move, value => module.move = value, source);
-        Bind(() => module.submit, value => module.submit = value, source);
-        Bind(() => module.cancel, value => module.cancel = value, source);
-        Bind(() => module.point, value => module.point = value, source);
-        Bind(() => module.leftClick, value => module.leftClick = value, source);
-        Bind(() => module.rightClick, value => module.rightClick = value, source);
-        Bind(() => module.middleClick, value => module.middleClick = value, source);
-        Bind(() => module.scrollWheel, value => module.scrollWheel = value, source);
-        Bind(() => module.trackedDevicePosition, value => module.trackedDevicePosition = value, source);
-        Bind(() => module.trackedDeviceOrientation, value => module.trackedDeviceOrientation = value, source);
+        if (source != null)
+        {
+          Bind(() => module.move, value => module.move = value, source);
+          Bind(() => module.submit, value => module.submit = value, source);
+          Bind(() => module.cancel, value => module.cancel = value, source);
+          Bind(() => module.point, value => module.point = value, source);
+          Bind(() => module.leftClick, value => module.leftClick = value, source);
+          Bind(() => module.rightClick, value => module.rightClick = value, source);
+          Bind(() => module.middleClick, value => module.middleClick = value, source);
+          Bind(() => module.scrollWheel, value => module.scrollWheel = value, source);
+          Bind(() => module.trackedDevicePosition, value => module.trackedDevicePosition = value, source);
+          Bind(() => module.trackedDeviceOrientation, value => module.trackedDeviceOrientation = value, source);
+        }
         transition = events.gameObject.AddComponent<NativeUiBoundaryTransition>();
         transition.Owner = this;
-        OwnershipCreated?.Invoke(events, this);
-        NotifyCreated();
+        if (registerOwner)
+        {
+          OwnershipCreated?.Invoke(events, this);
+          NotifyCreated();
+        }
       }
       catch
       {
@@ -538,7 +551,9 @@ namespace MToolKit.Runtime.Input
       StopMonitoring();
       if (events != null && fencing && restoreNavigation) events.sendNavigationEvents = desiredNavigation;
       // A destroyed Unity object compares equal to null but still owns a dictionary entry.
-      if (!ReferenceEquals(events, null)) owners.Remove(events);
+      if (!ReferenceEquals(events, null) && owners.TryGetValue(events, out var registered) &&
+          ReferenceEquals(registered, this))
+        owners.Remove(events);
       for (int i = swaps.Count - 1; i >= 0; i--)
       {
         var swap = swaps[i];

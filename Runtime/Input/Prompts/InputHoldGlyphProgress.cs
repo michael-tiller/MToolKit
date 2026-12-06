@@ -5,11 +5,12 @@ using R3;
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Interactions;
 using UnityEngine.UI;
 
 namespace MToolKit.Runtime.Input.Prompts
 {
-  public enum InputHoldGlyphShape { Automatic, Circle, Rectangle }
+  public enum InputHoldGlyphShape { Automatic, Circle, Rectangle, HorizontalBar }
 
   /// <summary>A progress track behind a binding glyph for the currently resolved hold command.</summary>
   [AddComponentMenu("MToolKit/Input/Hold Glyph Progress")]
@@ -28,6 +29,9 @@ namespace MToolKit.Runtime.Input.Prompts
     private IResolvedInputActionSet commands;
     private InputCommandId command;
     private IDisposable subscription;
+    private InputAction nativeAction;
+    private InputHoldGlyphShape nativeShape;
+    private bool trackingNative;
     private bool showTrack;
     private InputHoldGlyphShape automaticShape = InputHoldGlyphShape.Rectangle;
 
@@ -36,10 +40,21 @@ namespace MToolKit.Runtime.Input.Prompts
 
     public void Configure(IResolvedInputActionSet actions, InputCommandId commandId)
     {
-      subscription?.Dispose();
-      subscription = null;
+      Detach();
+      nativeAction = null;
       commands = actions;
       command = commandId;
+      if (isActiveAndEnabled) Attach();
+    }
+
+    /// <summary>Show progress from a live action's authored HoldInteraction without invoking the action.</summary>
+    public void ConfigureNative(InputAction action, InputHoldGlyphShape presentationShape = InputHoldGlyphShape.HorizontalBar)
+    {
+      if (commands == null && ReferenceEquals(nativeAction, action) && nativeShape == presentationShape) return;
+      Detach();
+      commands = null;
+      nativeAction = action;
+      nativeShape = presentationShape;
       if (isActiveAndEnabled) Attach();
     }
 
@@ -52,14 +67,20 @@ namespace MToolKit.Runtime.Input.Prompts
 
     protected override void OnDisable()
     {
-      subscription?.Dispose();
-      subscription = null;
+      Detach();
       Display(false, InputHoldGlyphShape.Rectangle, 0f);
       base.OnDisable();
     }
 
     private void Attach()
     {
+      if (nativeAction != null)
+      {
+        nativeAction.started += OnNativeStarted;
+        nativeAction.canceled += OnNativeCanceled;
+        Display(true, nativeShape, 0f);
+        return;
+      }
       if (commands == null)
       {
         Display(false, InputHoldGlyphShape.Rectangle, 0f);
@@ -67,6 +88,46 @@ namespace MToolKit.Runtime.Input.Prompts
       }
       subscription = commands.Changed.Subscribe(Refresh);
       Refresh(commands.Current);
+    }
+
+    private void Detach()
+    {
+      subscription?.Dispose();
+      subscription = null;
+      if (nativeAction != null)
+      {
+        nativeAction.started -= OnNativeStarted;
+        nativeAction.canceled -= OnNativeCanceled;
+      }
+      StopNativeTracking();
+    }
+
+    private void OnNativeStarted(InputAction.CallbackContext context)
+    {
+      if (trackingNative || context.interaction is not HoldInteraction) return;
+      trackingNative = true;
+      InputSystem.onAfterUpdate += RefreshNativeProgress;
+      RefreshNativeProgress();
+    }
+
+    private void OnNativeCanceled(InputAction.CallbackContext context)
+    {
+      if (!trackingNative) return;
+      StopNativeTracking();
+      Display(true, nativeShape, 0f);
+    }
+
+    private void StopNativeTracking()
+    {
+      if (!trackingNative) return;
+      trackingNative = false;
+      InputSystem.onAfterUpdate -= RefreshNativeProgress;
+    }
+
+    private void RefreshNativeProgress()
+    {
+      if (trackingNative && nativeAction != null)
+        Display(true, nativeShape, Mathf.Clamp01(nativeAction.GetTimeoutCompletionPercentage()));
     }
 
     private void Refresh(IReadOnlyList<ResolvedInputCommand> resolved)
@@ -119,6 +180,12 @@ namespace MToolKit.Runtime.Input.Prompts
       mesh.Clear();
       if (!showTrack) return;
       var rect = rectTransform.rect;
+      if (ResolvedShape == InputHoldGlyphShape.HorizontalBar)
+      {
+        AddBar(mesh, rect, 1f, trackColor);
+        AddBar(mesh, rect, Progress, color);
+        return;
+      }
       float radius = Mathf.Min(rect.width, rect.height) * 0.5f;
       if (radius <= 0f) return;
       float stroke = Mathf.Clamp(thickness, 0f, radius);
@@ -132,6 +199,14 @@ namespace MToolKit.Runtime.Input.Prompts
         AddRectangle(mesh, rect, stroke, 1f, trackColor);
         AddRectangle(mesh, rect, stroke, Progress, color);
       }
+    }
+
+    private static void AddBar(VertexHelper mesh, Rect rect, float fraction, Color32 tint)
+    {
+      if (fraction <= 0f || tint.a == 0 || rect.width <= 0f || rect.height <= 0f) return;
+      float end = Mathf.Lerp(rect.xMin, rect.xMax, fraction);
+      AddQuad(mesh, rect.min, new Vector2(rect.xMin, rect.yMax),
+        new Vector2(end, rect.yMax), new Vector2(end, rect.yMin), tint);
     }
 
     private static void AddCircle(VertexHelper mesh, Vector2 center, float radius, float stroke, float fraction, Color32 tint)

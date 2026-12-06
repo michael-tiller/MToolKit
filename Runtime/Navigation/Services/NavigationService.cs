@@ -4,12 +4,17 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using MToolKit.Runtime.Input;
 using MToolKit.Runtime.Input.Contexts;
+using MToolKit.Runtime.Input.Prompts;
 using MToolKit.Runtime.Navigation.Enums;
 using MToolKit.Runtime.Navigation.Interfaces;
 using MToolKit.Runtime.Navigation.Views;
 using Serilog;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
+using UnityEngine.UI;
 using VContainer;
 using VContainer.Unity;
 using Object = UnityEngine.Object;
@@ -19,13 +24,18 @@ using Logger = Serilog.Core.Logger;
 
 namespace MToolKit.Runtime.Navigation.Services
 {
-  public class NavigationService : INavigationService
+  public class NavigationService : INavigationService, IScreenInputScope, IDisposable
   {
     private static readonly Lazy<ILogger> logLazy = new(() => Log.Logger.ForContext<NavigationService>().ForFeature("Navigation.Services"));
     private static ILogger log => logLazy.Value ?? Logger.None;
     private readonly IObjectResolver container;
     private readonly Dictionary<ECanvasType, Stack<IView>> stacks;
     private readonly Dictionary<ECanvasType, Transform> canvases;
+    private NavigationScreenInput currentInput;
+    private IDisposable gameplaySuppression;
+    private NativeUiInputBoundary fallbackBoundary;
+    private InputSystemUIInputModule fallbackModule;
+    private bool disposed;
 
     public NavigationService(IObjectResolver container, Dictionary<ECanvasType, Transform> canvases)
     {
@@ -40,6 +50,7 @@ namespace MToolKit.Runtime.Navigation.Services
     public async UniTask<T> PushAsync<T>(ECanvasType canvasType, T prefab, CancellationToken token = default)
       where T : View
     {
+      using var inputTransition = BeginInputTransition();
       // A pushed view can only render if its canvas GameObject is active. Some canvases
       // (e.g. the Overlay canvas) sit dormant during gameplay and must wake when a modal
       // is pushed onto them. Activation only — never deactivate here (other canvas types
@@ -97,6 +108,7 @@ namespace MToolKit.Runtime.Navigation.Services
           stacks[canvasType].Push(hiddenView);
         }
 
+        RefreshScreenInput();
         return foundView;
       }
 
@@ -147,7 +159,11 @@ namespace MToolKit.Runtime.Navigation.Services
         }
         stack.Push(newView);
         placed = true;
+        if (newView is not InterstitialAlertView)
+          newView.gameObject.AddComponent<NavigationScreenInput>().Bind(this);
+        RefreshScreenInput();
         newView.Show();
+        RefreshScreenInput();
         await UniTask.Yield(token);
         return newView;
       }
@@ -166,6 +182,7 @@ namespace MToolKit.Runtime.Navigation.Services
 
     internal void RetireFailedModal(ECanvasType canvasType, View modal)
     {
+      using var inputTransition = BeginInputTransition();
       var stack = stacks[canvasType];
       var views = stack.ToArray();
       int index = Array.FindIndex(views, view => ReferenceEquals(view, modal));
@@ -188,6 +205,7 @@ namespace MToolKit.Runtime.Navigation.Services
       if (index == 0 && views.Length > 1 && stack.Count > 0 &&
           ReferenceEquals(stack.Peek(), views[1]) && views[1] is View next && next != null)
         next.Show();
+      RefreshScreenInput();
     }
 
     public async UniTask PopAsync(ECanvasType canvasType, CancellationToken token = default)
@@ -200,6 +218,7 @@ namespace MToolKit.Runtime.Navigation.Services
         return;
       }
 
+      using var inputTransition = BeginInputTransition();
       log.ForMethod().Verbose("Stack count before pop: {0}", stacks[canvasType].Count);
 
       IView currentView = stacks[canvasType].Peek();
@@ -222,6 +241,7 @@ namespace MToolKit.Runtime.Navigation.Services
         log.ForMethod().Verbose("No next view to show - stack {0} is empty", canvasType);
       }
 
+      RefreshScreenInput();
       await UniTask.Yield();
     }
 
@@ -253,9 +273,150 @@ namespace MToolKit.Runtime.Navigation.Services
       if (view == null || view.gameObject == null) return;
 
       if (view.SelfDestruct)
+      {
+        if (view.TryGetComponent(out NavigationScreenInput input)) input.Retire();
         Object.Destroy(view.gameObject);
+      }
       else
         view.gameObject.SetActive(false);
     }
+
+    public bool CanReceiveScreenInput(View view)
+      => view.TryGetComponent(out NavigationScreenInput input) ? ReferenceEquals(input, currentInput) : currentInput == null;
+
+    private IDisposable BeginInputTransition()
+    {
+      var events = EventSystem.current;
+      if (disposed || currentInput == null || events == null ||
+          events.currentInputModule is not InputSystemUIInputModule module) return null;
+      if (NativeUiInputBoundary.TryGet(events, out var boundary))
+        return boundary.AcquireNavigationOwnership();
+      if (fallbackBoundary == null || fallbackModule != module)
+      {
+        fallbackBoundary?.Dispose();
+        fallbackModule = module;
+        fallbackBoundary = NativeUiInputBoundary.ForExistingBindings(events, module);
+      }
+      return fallbackBoundary.AcquireNavigationOwnership();
+    }
+
+    internal void RefreshScreenInput()
+    {
+      if (disposed) return;
+      var previousInput = currentInput;
+      var next = FindScreenInput();
+      if (ReferenceEquals(previousInput, next)) return;
+
+      using var inputTransition = BeginInputTransition();
+      var events = EventSystem.current;
+      var selected = events != null ? events.currentSelectedGameObject : null;
+      bool previousHadSelection = previousInput != null && selected != null &&
+                                   selected.transform.IsChildOf(previousInput.transform);
+      if (previousHadSelection) previousInput.Selection = selected;
+      currentInput = next;
+      if (previousInput != null) previousInput.SetFocused(false);
+      if (next != null)
+      {
+        next.SetFocused(true);
+        if (gameplaySuppression == null && container.TryResolve<IInputActionSource>(out var source) &&
+            source is IInputOwnershipSource owned)
+          gameplaySuppression = owned.Ownership.AcquireModal();
+      }
+      else
+      {
+        gameplaySuppression?.Dispose();
+        gameplaySuppression = null;
+      }
+
+      if (events == null || events.alreadySelecting) return;
+      var currentSelection = events.currentSelectedGameObject;
+      bool hasNextSelection = currentSelection != null && next != null &&
+                              currentSelection.transform.IsChildOf(next.transform);
+      if (hasNextSelection && currentSelection == selected) return;
+      var restore = next != null ? next.Selection : null;
+      if (restore != null && restore.activeInHierarchy &&
+          restore.TryGetComponent<Selectable>(out var button) && button.IsInteractable())
+        events.SetSelectedGameObject(restore);
+      else if (!hasNextSelection && currentSelection != null && (previousHadSelection || next != null))
+        events.SetSelectedGameObject(null);
+    }
+
+    private NavigationScreenInput FindScreenInput()
+    {
+      NavigationScreenInput next = null;
+      int highestLayer = int.MinValue;
+      int highestOrder = int.MinValue;
+      foreach (var pair in stacks)
+      {
+        foreach (var item in pair.Value)
+        {
+          if (item is not View view || view == null || !view.isActiveAndEnabled ||
+              !view.TryGetComponent(out NavigationScreenInput input) || !input.Eligible) continue;
+          var canvas = canvases.TryGetValue(pair.Key, out var root) && root != null
+            ? root.GetComponentInParent<Canvas>() : null;
+          int layer = canvas != null ? SortingLayer.GetLayerValueFromID(canvas.sortingLayerID) : 0;
+          int order = canvas != null ? canvas.sortingOrder : (int)pair.Key;
+          if (layer > highestLayer || (layer == highestLayer && order >= highestOrder))
+          {
+            next = input;
+            highestLayer = layer;
+            highestOrder = order;
+          }
+          break;
+        }
+      }
+      return next;
+    }
+
+    public void Dispose()
+    {
+      if (disposed) return;
+      disposed = true;
+      gameplaySuppression?.Dispose();
+      gameplaySuppression = null;
+      fallbackBoundary?.Dispose();
+      fallbackBoundary = null;
+      fallbackModule = null;
+      currentInput = null;
+    }
+  }
+
+  // A separate lifetime also sees canvas activation and deactivation from Unity and other owners.
+  internal sealed class NavigationScreenInput : MonoBehaviour
+  {
+    private NavigationService owner;
+    private CanvasGroup inputGate;
+    private bool retired;
+    private bool focused;
+    private View view;
+    internal GameObject Selection { get; set; }
+    internal bool Eligible => !retired && isActiveAndEnabled;
+
+    internal void Bind(NavigationService service)
+    {
+      owner = service;
+      view = GetComponent<View>();
+      inputGate = gameObject.AddComponent<CanvasGroup>();
+      SetFocused(false);
+    }
+
+    internal void SetFocused(bool value)
+    {
+      inputGate.interactable = value;
+      inputGate.blocksRaycasts = value;
+      if (focused == value) return;
+      focused = value;
+      view.NotifyScreenInputChanged(value);
+    }
+
+    internal void Retire()
+    {
+      retired = true;
+      SetFocused(false);
+      owner.RefreshScreenInput();
+    }
+
+    private void OnEnable() => owner?.RefreshScreenInput();
+    private void OnDisable() => owner?.RefreshScreenInput();
   }
 }
