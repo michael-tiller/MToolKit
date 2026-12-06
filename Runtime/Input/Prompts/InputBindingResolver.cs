@@ -125,7 +125,7 @@ namespace MToolKit.Runtime.Input.Prompts
       if (string.IsNullOrEmpty(binding.effectivePath) || !GroupMatches(binding.groups, group)) return false;
       if (!MaskMatches(action.bindingMask, binding) || !MaskMatches(action.actionMap?.bindingMask, binding)
         || !MaskMatches(action.actionMap?.asset?.bindingMask, binding)) return false;
-      if (context.Device != null && !PathMatchesDevice(binding.effectivePath, context.Device)) return false;
+      if (context.Device != null && !PathMatchesDevice(action, binding.effectivePath, context.Device)) return false;
       var devices = action.actionMap?.devices;
       if (devices.HasValue)
       {
@@ -146,19 +146,22 @@ namespace MToolKit.Runtime.Input.Prompts
       return false;
     }
 
-    private static bool PathMatchesDevice(string path, InputDevice device)
+    private static bool PathMatchesDevice(InputAction action, string path, InputDevice device)
     {
       if (InputControlPath.TryFindControl(device, path) != null) return true;
       // A keyboard/mouse scheme can contain chords involving both paired device types.
       // A different keyboard (or mouse) layout is not that companion device.
       string layout = InputControlPath.TryGetDeviceLayout(path);
       return InputGlyphCatalog.IsLayout(device.layout, "Keyboard") && InputGlyphCatalog.IsLayout(layout, "Mouse")
-        || InputGlyphCatalog.IsLayout(device.layout, "Mouse") && InputGlyphCatalog.IsLayout(layout, "Keyboard");
+        || InputGlyphCatalog.IsLayout(device.layout, "Mouse") && InputGlyphCatalog.IsLayout(layout, "Keyboard")
+        || FindWildcardDesktopCompanion(action, path, device) != null;
     }
 
     private static InputDevice FindDevice(InputAction action, string path, InputDevice preferred)
     {
       if (preferred != null && InputControlPath.TryFindControl(preferred, path) != null) return preferred;
+      var companion = FindWildcardDesktopCompanion(action, path, preferred);
+      if (companion != null) return companion;
       var devices = action.actionMap?.devices;
       if (devices.HasValue)
         foreach (var device in devices.Value)
@@ -167,6 +170,21 @@ namespace MToolKit.Runtime.Input.Prompts
       // layout names and concrete gamepad layouts, without inferring an active global pad.
       foreach (var control in action.controls)
         if (control.device.added && InputControlPath.Matches(path, control)) return control.device;
+      return null;
+    }
+
+    private static InputDevice FindWildcardDesktopCompanion(InputAction action, string path, InputDevice device)
+    {
+      // Native UI actions can use layout-independent paths such as */{Submit}.
+      if (device == null || !IsKeyboardOrMouse(device.layout) || !path.StartsWith("*/", StringComparison.Ordinal))
+        return null;
+      foreach (var control in action.controls)
+      {
+        var companion = control.device;
+        if (companion != device && companion.added && IsKeyboardOrMouse(companion.layout)
+          && InputControlPath.Matches(path, control))
+          return companion;
+      }
       return null;
     }
 
