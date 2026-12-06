@@ -74,6 +74,8 @@ not a roadmap milestone.
 
 ### Fixed
 
+- Synchronize a settings slider's percentage with its initial thumb position, including when the loaded value already matches the prefab. (v1.33.1)
+
 - Let VContainer use the application input-service constructor while the gallery retains its own scoped input service. (v1.32.3)
 
 - Size menu option controls to fit their bound glyphs and keep glyph text clear of TMP ellipsis handling. (v1.32.2)
