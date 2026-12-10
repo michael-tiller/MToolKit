@@ -8,6 +8,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.Controls;
 using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.InputSystem.UI;
+using UnityEngine.UI;
 
 namespace MToolKit.Runtime.Input.Contexts
 {
@@ -345,6 +346,8 @@ namespace MToolKit.Runtime.Input.Contexts
     private IInputDirectGestureSource source;
     private IInputContextLease owner;
     private InputCommandId command;
+    private Selectable buttonTarget;
+    private Func<InputControl, bool> handledByShortcut;
     private IInputDirectGesture gesture;
     private InputDirectContact contact;
     private ButtonControl button;
@@ -356,15 +359,35 @@ namespace MToolKit.Runtime.Input.Contexts
       this.source = source ?? throw new ArgumentNullException(nameof(source));
       this.owner = owner ?? throw new ArgumentNullException(nameof(owner));
       this.command = command;
+      buttonTarget = null;
+      handledByShortcut = null;
+    }
+    internal void ConfigureButton(IInputDirectGestureSource source, IInputContextLease owner,
+      InputCommandId command, Selectable target, Func<InputControl, bool> handledByShortcut)
+    {
+      Configure(source, owner, command);
+      buttonTarget = target;
+      this.handledByShortcut = handledByShortcut;
+    }
+    internal void ClearBinding()
+    {
+      Cancel(InputActivationCancellationReason.ContextReplaced);
+      source = null;
+      owner = null;
+      buttonTarget = null;
+      handledByShortcut = null;
     }
     public void OnPointerDown(PointerEventData eventData)
     {
+      if (buttonTarget != null && (eventData.button != PointerEventData.InputButton.Left ||
+          !buttonTarget.IsActive() || !buttonTarget.IsInteractable())) return;
       Cancel(InputActivationCancellationReason.ContextReplaced);
       if (!(eventData is ExtendedPointerEventData extended) || source == null || owner == null || extended.device == null) return;
       contact = new InputDirectContact(EventSystem.current, extended.device, extended.pointerId, extended.touchId, extended.button);
       var origin = extended.device is Touchscreen ? InputCommandOrigin.Touch : InputCommandOrigin.Pointer;
       button = contact.ResolveButton(out touch);
-      if (button == null || !button.isPressed || !source.TryBegin(owner, command, origin, contact, out gesture))
+      if (button == null || !button.isPressed || handledByShortcut?.Invoke(button) == true ||
+          !source.TryBegin(owner, command, origin, contact, out gesture))
       { gesture = null; button = null; touch = null; return; }
       actualRelease = false; nativeUp = false; nativeConfirmed = false;
       if (gesture is IInputDirectGestureLifetime lifetime) lifetime.Closed += OnGestureClosed;

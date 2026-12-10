@@ -12,6 +12,8 @@ not a roadmap milestone.
 
 ### Added
 
+- Add GlyphInputAction buttons and GlyphInputActionStrip footers for live glyphs, scoped commands, and glyph-shaped hold feedback. (v1.34.0)
+
 - Add hold-to-confirm activations, animated glyph progress, and a reusable command strip that displays the active tap or hold command. (v1.33.0)
 
 - Add inline List option foldouts, rebindable cycle controls, and optional Pie center information with submenu Back and paging. The sample gallery isolates its input and restores the host's focus when disabled. (v1.32.0)

@@ -71,6 +71,8 @@ For a validated direct invocation, call `TryInvokeAsync(handle, InputCommandOrig
 
 ## Command strips
 
+Use `GlyphInputActionStrip` for interactive footers with buttons, device glyphs, and gesture progress. [Input Actions](InputActions.md)
+
 Add `InputCommandStrip` to your footer's TextMeshPro UI text. Style and position that text as you would any other footer. Set the separator and disabled opacity on the strip. You can use right alignment and disable wrapping for a bottom-right command line.
 
 ```csharp
