@@ -8,6 +8,7 @@ using MToolKit.ContextMenus.Input;
 using MToolKit.ContextMenus.Presentation;
 using MToolKit.ContextMenus.Widgets;
 using MToolKit.Runtime.Input.Contexts;
+using MToolKit.Runtime.Input.Prompts;
 using MToolKit.Runtime.UI.Scaling;
 using MToolKit.Theme;
 using MToolKit.Theme.Spacing;
@@ -243,7 +244,7 @@ namespace MToolKit.ContextMenus.Samples.Editor
       if (existing != null)
       {
         foreach (string required in new[] { "UI/Point", "UI/Click", "UI/Navigate", "UI/AnyKey", "Shared/Pause",
-          "Shared/OpenContext", "Shared/HoldWheel", "Shared/Theme", "Shared/ScaleUp", "Shared/ScaleDown", "Shared/NextStyle",
+          "Shared/OpenContext", "Shared/HoldWheel", "Shared/Theme", "Shared/ScaleUp", "Shared/ScaleDown", "Shared/ResetScale", "Shared/NextStyle",
           "Player/Fire", "Player/Move", "Menu/Navigate", "Menu/RadialNavigate", "Menu/WheelNavigate", "Menu/Submit", "Menu/Back",
           "Menu/Secondary", "Menu/PreviousVariant", "Menu/PreviousWeapon", "Menu/NextWeapon", "Menu/NextWheel" })
           if (existing.FindAction(required) == null)
@@ -282,6 +283,7 @@ namespace MToolKit.ContextMenus.Samples.Editor
         Button(shared, "HoldWheel", "<Keyboard>/tab", "<Gamepad>/leftShoulder");
         Button(shared, "Theme", "<Keyboard>/f8");
         Button(shared, "ScaleUp", "<Keyboard>/equals"); Button(shared, "ScaleDown", "<Keyboard>/minus");
+        Button(shared, "ResetScale", "<Keyboard>/f9", "<Gamepad>/buttonWest");
         Button(shared, "NextStyle", "<Keyboard>/f2", "<Gamepad>/rightStickPress");
         var menu = asset.AddActionMap("Menu");
         Directions(menu.AddAction("Navigate", InputActionType.Value, expectedControlLayout: "Vector2"),
@@ -844,10 +846,9 @@ namespace MToolKit.ContextMenus.Samples.Editor
           UnityEventTools.AddStringPersistentListener(button.onClick, controller.OpenStyle, styles[i]);
         }
         var callbacks = new UnityAction[] { controller.ToggleCommands, controller.ToggleSecondary, controller.InvalidateTarget,
-          controller.RestoreTarget, controller.ToggleTheme, controller.NextStyle, controller.DecreaseScale,
-          controller.IncreaseScale, controller.OpenAtEdge };
+          controller.RestoreTarget, controller.ToggleTheme, controller.NextStyle, controller.OpenAtEdge };
         string[] names = { "Toggle commands", "Toggle secondary", "Invalidate target", "Restore target", "Theme",
-          "Next style", "UI scale -", "UI scale +", "Open at edge" };
+          "Next style", "Open at edge" };
         for (int i = 0; i < callbacks.Length; i++)
         {
           var button = Control(controls, font, names[i], new Vector2(120, -180 - i * 48), new Vector2(200, 40));
@@ -856,6 +857,7 @@ namespace MToolKit.ContextMenus.Samples.Editor
           UnityEventTools.AddPersistentListener(button.onClick, callbacks[i]);
         }
         ConfigureCommandHud(controller, controls, font);
+        ConfigureScaleActions(controller, controls, font);
         EnsureNoUnrelatedDirtyAssets(Path.GetDirectoryName(path)?.Replace('\\', '/'));
         if (!EditorSceneManager.SaveScene(scene, path)) throw new InvalidOperationException("Unity could not save the action-menu gallery scene.");
       }
@@ -930,6 +932,45 @@ namespace MToolKit.ContextMenus.Samples.Editor
       hud.Rows = rows; controller.CommandHud = hud;
       return hud;
     }
+    public static void ConfigureScaleActions(MenuGalleryController controller, Transform controls, TMP_FontAsset font)
+    {
+      var frame = Rect("UI scale actions", controls);
+      frame.anchorMin = frame.anchorMax = frame.pivot = Vector2.zero;
+      frame.anchoredPosition = new Vector2(24, 24);
+      frame.sizeDelta = new Vector2(0, 48);
+      var strip = frame.gameObject.AddComponent<GlyphInputActionStrip>();
+      var layout = frame.GetComponent<HorizontalLayoutGroup>();
+      layout.spacing = 12;
+      layout.childAlignment = TextAnchor.MiddleLeft;
+      layout.childControlWidth = layout.childControlHeight = true;
+      layout.childForceExpandWidth = layout.childForceExpandHeight = false;
+      var fit = frame.gameObject.AddComponent<ContentSizeFitter>();
+      fit.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+      var actions = new List<GlyphInputAction>();
+      foreach (string caption in new[] { "UI scale -", "UI scale +", "Reset scale" })
+      {
+        var button = Control(frame, font, caption, Vector2.zero, new Vector2(120, 48));
+        button.targetGraphic.color = Color.clear;
+        var label = button.GetComponentInChildren<TMP_Text>();
+        button.targetGraphic = label;
+        button.navigation = new Navigation { mode = Navigation.Mode.None };
+        var control = button.gameObject.AddComponent<GlyphInputAction>();
+        var dimensions = button.GetComponent<LayoutElement>();
+        dimensions.minWidth = dimensions.preferredWidth = 120;
+        dimensions.minHeight = dimensions.preferredHeight = 48;
+        label.fontSize = 18;
+        label.textWrappingMode = TextWrappingModes.NoWrap;
+        label.overflowMode = TextOverflowModes.Overflow;
+        actions.Add(control);
+      }
+      strip.SetActions(actions);
+      controller.ScaleActions = strip;
+      controller.ResetScaleActivation = AssetDatabase.LoadAssetAtPath<InputHoldActivation>(
+        "Packages/com.michael-tiller.mtoolkit/Runtime/Input/Profiles/HoldToConfirm.asset")
+        ?? throw new InvalidOperationException("The HoldToConfirm activation asset is missing.");
+    }
+
     private static Button Control(Transform parent, TMP_FontAsset font, string label, Vector2 position, Vector2 size)
     {
       var rect = Rect(label, parent); AnchorTop(rect, position, size);

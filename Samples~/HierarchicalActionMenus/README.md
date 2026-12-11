@@ -28,7 +28,9 @@ Touch and hold the open area to open the current style, or tap a style button. L
 
 The state is a plain `MenuGalleryState` stored in `MenuContext.Target`. Reusable ScriptableObjects contain definitions only. Preferences includes a noninteractive header, toggle, exclusive choices, and an asynchronous inventory provider. Taking the last inventory item removes that choice on refresh. The disabled recipe displays a structured availability reason. Equipment has independently enabled variant actions, whose refresh updates the center without dismissing the menu.
 
-The side controls change command/secondary availability, invalidate/restore the target, switch light/dark MTK themes, adjust MTK UI scale, and open at a screen edge. Invalidating the target retires the session. Restore the target before opening another menu. At constrained viewport sizes the radial profiles use the configured list fallback; text and targets are not silently shrunk. The scene uses a 1600 x 1000 CanvasScaler reference; that viewport accommodates the authored two-ring composition. `CanvasScaler` and `UserUiScaleCanvas` own resolution and preference scaling.
+The side controls change command and secondary availability, invalidate or restore the target, switch MTK themes, and open at a screen edge. Invalidating the target retires the session. Restore the target before opening another menu. At constrained viewport sizes the radial profiles use the configured list fallback. The scene uses a 1600 x 1000 CanvasScaler reference to accommodate the two-ring layout. `CanvasScaler` and `UserUiScaleCanvas` own resolution and preference scaling.
+
+The bottom-left scale controls demonstrate `GlyphInputActionStrip` and `GlyphInputAction`. Click or tap the action text or its glyph to decrease or increase scale immediately. Close the menu to use **Reset scale**. Hold its hit area, F9, or the controller West button for half a second to return to 100%. The keyboard outline follows the keycap, and the controller outline follows the circular face-button glyph. The hint follows the effective binding when you rebind it. The radial menu owns West for paging while it is open.
 
 | Operation | Keyboard/mouse default | Controller default |
 | --- | --- | --- |
@@ -42,7 +44,9 @@ The side controls change command/secondary availability, invalidate/restore the 
 | Next wheel tab | R | North face button (Y / Triangle) |
 | Next / previous page | Page Down / Page Up | West face button / left stick press |
 | Next style | F2 | Right stick press |
-| Theme / larger / smaller UI | F8 / = / - | Left buttons |
+| Theme | F8 | Theme button |
+| Larger / smaller UI | = / - | |
+| Reset scale, with menu closed | Hold F9 | Hold West face button (X / Square) |
 
 The gallery uses rebindable Input System actions. The MTK prompt service resolves glyphs for the effective binding and can show a binding name when artwork is unavailable. In the sample, Enter is shared by `Player/Fire` and menu Confirm, and `Player/Move` uses the left stick and WASD. The status counters show whether gameplay input is suspended during the menu and restored after dismissal.
 

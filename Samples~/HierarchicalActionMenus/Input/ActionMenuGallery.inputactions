@@ -453,6 +453,15 @@
                     "initialStateCheck": false
                 },
                 {
+                    "name": "ResetScale",
+                    "type": "Button",
+                    "id": "297aa1d3-0a4a-52b5-9cdf-f8a98ccc527d",
+                    "expectedControlType": "Button",
+                    "processors": "",
+                    "interactions": "",
+                    "initialStateCheck": false
+                },
+                {
                     "name": "NextStyle",
                     "type": "Button",
                     "id": "6b4f721d-2f84-4e93-98f1-2a292f1131e9",
@@ -559,6 +568,28 @@
                     "processors": "",
                     "groups": "",
                     "action": "ScaleDown",
+                    "isComposite": false,
+                    "isPartOfComposite": false
+                },
+                {
+                    "name": "",
+                    "id": "26655541-90ee-5726-b826-6302c08870a7",
+                    "path": "<Keyboard>/f9",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "",
+                    "action": "ResetScale",
+                    "isComposite": false,
+                    "isPartOfComposite": false
+                },
+                {
+                    "name": "",
+                    "id": "23ef1de5-c2a2-571b-9f02-09365120ac73",
+                    "path": "<Gamepad>/buttonWest",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "",
+                    "action": "ResetScale",
                     "isComposite": false,
                     "isPartOfComposite": false
                 },

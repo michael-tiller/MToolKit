@@ -21,6 +21,31 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
     private static readonly string[] Paths = { "Shared/HoldWheel", "Menu/Submit", "Menu/Back" };
 
     [Test]
+    public void Supplied_gallery_authors_a_plain_glyph_action_strip_for_scale()
+    {
+      var scene = EditorSceneManager.OpenPreviewScene(SuppliedScene());
+      try
+      {
+        var controller = scene.GetRootGameObjects()
+          .SelectMany(root => root.GetComponentsInChildren<MenuGalleryController>(true)).Single();
+        var strip = controller.GetComponentInChildren<GlyphInputActionStrip>(true);
+        Assert.That(strip, Is.Not.Null, "The gallery should demonstrate the shared action strip.");
+        Assert.That(strip.Actions.Select(control => control.name),
+          Is.EqualTo(new[] { "UI scale -", "UI scale +", "Reset scale" }));
+        Assert.That(strip.GetComponent<HorizontalLayoutGroup>(), Is.Not.Null);
+        foreach (var action in strip.Actions)
+        {
+          Assert.That(action.Button, Is.Not.Null, action.name);
+          Assert.That(action.GetComponent<Image>().color.a, Is.Zero, action.name);
+          Assert.That(action.Button.targetGraphic, Is.TypeOf<TextMeshProUGUI>(), action.name);
+          Assert.That(PrefabUtility.IsPartOfPrefabInstance(action.gameObject), Is.False, action.name);
+          Assert.That(action.Button.onClick.GetPersistentEventCount(), Is.Zero, action.name);
+        }
+      }
+      finally { EditorSceneManager.ClosePreviewScene(scene); }
+    }
+
+    [Test]
     public void Supplied_gallery_separates_left_demo_buttons_from_right_menu_hints()
     {
       string path = SuppliedScene();

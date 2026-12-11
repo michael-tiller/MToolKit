@@ -1258,6 +1258,123 @@ namespace MToolKit.ContextMenus.Samples.Tests
     }
 
     [UnityTest]
+    public IEnumerator Scale_actions_show_live_glyphs_and_hold_to_reset()
+    {
+      gallery.Host.Close();
+      keyboard = InputSystem.AddDevice<Keyboard>();
+      mouse = InputSystem.AddDevice<Mouse>();
+      gallery.RuntimeActions.devices = new InputDevice[] { keyboard, gamepad, mouse };
+      var strip = gallery.ScaleActions;
+      Assert.That(strip, Is.Not.Null);
+      var increase = strip.Actions[1];
+      var reset = strip.Actions[2];
+      var text = reset.GetComponentInChildren<TMP_Text>();
+      var prompts = (InputPromptService)gallery.PromptService;
+      prompts.SetContext(new InputPromptContext(keyboard));
+      yield return WaitForPresentationLayout();
+
+      Vector2 Point(GlyphInputAction action)
+      {
+        var rect = (RectTransform)action.transform;
+        return RectTransformUtility.WorldToScreenPoint(null, rect.TransformPoint(rect.rect.center));
+      }
+
+      bool At(float scale) => Mathf.Approximately(gallery.ScaleCanvas.RequestedUserScale, scale);
+      Vector2 increasePoint = Point(increase);
+      AssertTopRaycastIsInside(increasePoint, (RectTransform)increase.transform);
+      yield return MouseClick(increasePoint);
+      Assert.That(At(1.25f), Is.True, "An instant action must change scale exactly once per click.");
+      gallery.RuntimeActions.devices = new InputDevice[] { keyboard, gamepad, mouse };
+
+      var resetAction = gallery.RuntimeActions.FindAction("Shared/ResetScale", true);
+      Assert.That(text.text, Does.Contain("Reset scale").And.Contain("f9"));
+      resetAction.ApplyBindingOverride(0, "<Keyboard>/f10");
+      yield return WaitFor(() => text.text.Contains("f10"), "The reset glyph did not follow the live rebind.");
+      var progress = reset.GetComponentInChildren<InputHoldGlyphProgress>(true);
+      Assert.That(progress, Is.Not.Null);
+      Assert.That(progress.ResolvedShape, Is.EqualTo(InputHoldGlyphShape.Rectangle));
+
+      InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.F10));
+      yield return WaitFor(() => progress.Progress > 0 && progress.Progress < 1,
+        "A keyboard hold did not draw progress around the rebound keycap.");
+      InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+      yield return WaitFor(() => progress.Progress == 0, "An early release did not clear hold progress.");
+      Assert.That(At(1.25f), Is.True, "An early keyboard release must leave scale unchanged.");
+
+      var resetPoint = Point(reset);
+      AssertTopRaycastIsInside(resetPoint, (RectTransform)reset.transform);
+      InputSystem.QueueStateEvent(mouse, new MouseState { position = resetPoint, buttons = 1 });
+      yield return WaitFor(() => At(1f), "Holding the reset hit area with the mouse did not reset scale.");
+      gallery.IncreaseScale();
+      yield return new WaitForSecondsRealtime(gallery.ResetScaleActivation.HoldSeconds);
+      Assert.That(At(1.25f), Is.True, "Continuing to hold the pointer must not invoke Reset a second time.");
+      InputSystem.QueueStateEvent(mouse, new MouseState { position = resetPoint });
+      yield return null;
+
+      InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.F10));
+      yield return WaitFor(() => progress.Progress >= .3f && progress.Progress < 1,
+        "The rebound keyboard control did not start a second hold.");
+      CaptureScaleAction("keyboard-hold");
+      yield return WaitFor(() => At(1f), "A full hold on the rebound keyboard control did not reset scale.");
+      InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+      yield return null;
+      gallery.IncreaseScale();
+
+      prompts.SetContext(new InputPromptContext(gamepad));
+      yield return WaitFor(() => progress.ResolvedShape == InputHoldGlyphShape.Circle,
+        "A controller face button should display a circular outline.");
+      yield return Hold(GamepadButton.West, true);
+      yield return WaitFor(() => progress.Progress >= .3f && progress.Progress < 1,
+        "The controller hold did not draw progress.");
+      CaptureScaleAction("controller-hold");
+      yield return WaitFor(() => At(1f), "A full controller hold did not reset scale.");
+      yield return Hold(GamepadButton.West, false);
+      Assert.That(gallery.MenuService.IsOpen, Is.False);
+    }
+
+    private void CaptureScaleAction(string name)
+    {
+      var folder = Environment.GetEnvironmentVariable("MTK_GALLERY_GLYPH_CAPTURE");
+      if (string.IsNullOrEmpty(folder)) return;
+      // A batch Play Mode run has no Game view back buffer for ScreenCapture.
+      var canvas = gallery.Canvas;
+      var previousMode = canvas.renderMode;
+      var previousCamera = canvas.worldCamera;
+      float previousDistance = canvas.planeDistance;
+      var previousTarget = RenderTexture.active;
+      var camera = new GameObject("Gallery capture camera").AddComponent<Camera>();
+      camera.enabled = false;
+      camera.clearFlags = CameraClearFlags.SolidColor;
+      camera.backgroundColor = new Color(.055f, .045f, .036f);
+      var target = RenderTexture.GetTemporary(1920, 1080, 24);
+      var pixels = new Texture2D(target.width, target.height, TextureFormat.RGB24, false);
+      try
+      {
+        camera.targetTexture = target;
+        canvas.renderMode = RenderMode.ScreenSpaceCamera;
+        canvas.worldCamera = camera;
+        canvas.planeDistance = 1;
+        Canvas.ForceUpdateCanvases();
+        camera.Render();
+        RenderTexture.active = target;
+        pixels.ReadPixels(new Rect(0, 0, target.width, target.height), 0, 0);
+        pixels.Apply();
+        System.IO.File.WriteAllBytes(System.IO.Path.Combine(folder, name + ".png"), pixels.EncodeToPNG());
+      }
+      finally
+      {
+        canvas.renderMode = previousMode;
+        canvas.worldCamera = previousCamera;
+        canvas.planeDistance = previousDistance;
+        RenderTexture.active = previousTarget;
+        camera.targetTexture = null;
+        RenderTexture.ReleaseTemporary(target);
+        Object.Destroy(camera.gameObject);
+        Object.Destroy(pixels);
+      }
+    }
+
+    [UnityTest]
     public IEnumerator Saved_sidebar_buttons_switch_the_theme_and_style()
     {
       yield return Open(MenuGalleryController.WheelContextMenu);

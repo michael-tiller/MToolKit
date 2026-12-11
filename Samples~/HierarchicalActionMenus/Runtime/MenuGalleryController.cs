@@ -30,6 +30,7 @@ namespace MToolKit.ContextMenus.Samples
     public static readonly InputRoleId ScaleUp = new InputRoleId(new Guid("8e2a5594-90a2-4464-a82b-55f8a59eb45e"));
     public static readonly InputRoleId ScaleDown = new InputRoleId(new Guid("3dba6108-2d1e-4b8c-98cc-b3b54ddfb0d7"));
     public static readonly InputRoleId NextStyle = new InputRoleId(new Guid("6dcd5609-1b9c-4dd7-908a-8b9cdd36da1c"));
+    public static readonly InputRoleId ResetScale = new InputRoleId(new Guid("172a4518-c291-4b58-bcb6-3dd2c077048a"));
   }
   /// <summary>Standalone, event-driven gallery for one shared action hierarchy and interchangeable presentations.</summary>
   public sealed class MenuGalleryController : MonoBehaviour
@@ -49,6 +50,8 @@ namespace MToolKit.ContextMenus.Samples
     [field: SerializeField] public TMP_Text Status { get; set; }
     [field: SerializeField] public TMP_Text Hints { get; set; }
     [field: SerializeField] public MenuGalleryCommandHud CommandHud { get; set; }
+    [field: SerializeField] public GlyphInputActionStrip ScaleActions { get; set; }
+    [field: SerializeField] public InputHoldActivation ResetScaleActivation { get; set; }
     [field: SerializeField] public UserUiScaleCanvas ScaleCanvas { get; set; }
     [field: SerializeField] public MenuGalleryTheme StandaloneTheme { get; set; }
     [field: SerializeField] public bool OwnStandaloneTheme { get; set; }
@@ -63,6 +66,8 @@ namespace MToolKit.ContextMenus.Samples
     private NativeUiInputBoundary nativeBoundary;
     private NativeTextFocusViewInstaller focusInstaller;
     private IInputContextLease openingLease;
+    private IInputContextLease resetScaleLease;
+    private ResolvedInputActionSet resetScaleCommands;
     private IInputContextLease applicationInputLease;
     private IContextualInputCoordinator injectedCoordinator;
     private EventSystem previousEventSystem;
@@ -137,6 +142,7 @@ namespace MToolKit.ContextMenus.Samples
       if (ScaleCanvas != null) ScaleCanvas.Configure(scale);
       if (Hints != null) { Hints.text = string.Empty; Hints.gameObject.SetActive(false); }
       BindHud();
+      BindScaleActions();
       initialized = true;
       RefreshStatus();
     }
@@ -301,9 +307,54 @@ namespace MToolKit.ContextMenus.Samples
     {
       if (!(exception is OperationCanceledException)) Debug.LogException(exception);
     }
+    private void BindScaleActions()
+    {
+      if (ScaleActions == null) return;
+      if (ScaleActions.Actions.Count != 3 || ResetScaleActivation == null)
+        throw new InvalidOperationException("The gallery scale strip needs Decrease, Increase, and an authored Reset hold.");
+
+      var decrease = ScaleActions.Actions[0];
+      var increase = ScaleActions.Actions[1];
+      decrease.BindNative(prompts, scaleDownAction, "UI scale -");
+      increase.BindNative(prompts, scaleUpAction, "UI scale +");
+      decrease.Button.onClick.AddListener(DecreaseScale);
+      increase.Button.onClick.AddListener(IncreaseScale);
+
+      // Menu paging retains its gamepad shortcut while the menu has modal focus.
+      var role = MenuGalleryInputRoles.ResetScale;
+      var id = new InputCommandId(role.Value);
+      var reset = InputCommand.Create(id, this, new InputCommandState(true, true, "Reset scale"),
+        (gallery, _, __) =>
+        {
+          gallery.scale.Value = 1f;
+          gallery.RefreshStatus();
+          return UniTask.FromResult(InputInvocationResult.Invoked);
+        });
+      var claim = new InputContextClaim(role, Required("Shared/ResetScale"), reset,
+        new InputGestureId(role.Value), ResetScaleActivation);
+      resetScaleLease = coordinator.Register(new InputContextSpec(this, new InputContextId(role.Value),
+        priority: 0, modal: false, focused: false, claims: new[] { claim }));
+      resetScaleCommands = new ResolvedInputActionSet(coordinator, resetScaleLease, prompts, style: InputPromptStyle.Glyph);
+      ScaleActions.Actions[2].Bind(resetScaleCommands, id, new InputDirectGestureRouter(coordinator), resetScaleLease);
+    }
+
+    private void UnbindScaleActions()
+    {
+      if (ScaleActions != null && ScaleActions.Actions.Count == 3)
+      {
+        ScaleActions.Actions[0].Button.onClick.RemoveListener(DecreaseScale);
+        ScaleActions.Actions[1].Button.onClick.RemoveListener(IncreaseScale);
+        foreach (var action in ScaleActions.Actions) action.Clear();
+      }
+      resetScaleCommands?.Dispose();
+      resetScaleCommands = null;
+      resetScaleLease?.Dispose();
+      resetScaleLease = null;
+    }
+
     private void OnEnable()
     {
-      if (initialized) { ActivateInput(); BindHud(); }
+      if (initialized) { ActivateInput(); BindHud(); BindScaleActions(); }
     }
     private void OnDisable()
     {
@@ -352,6 +403,7 @@ namespace MToolKit.ContextMenus.Samples
 
     private void DeactivateInput()
     {
+      UnbindScaleActions();
       openingLease?.Dispose();
       openingLease = null;
       if (InputModule != null)
