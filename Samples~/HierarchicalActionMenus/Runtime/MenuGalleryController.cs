@@ -207,8 +207,13 @@ namespace MToolKit.ContextMenus.Samples
     {
       // Let Input System finish dispatching this click before taking ownership of a shared control.
       await UniTask.Yield(PlayerLoopTiming.Update);
-      if (this != null && isActiveAndEnabled && !service.IsOpen)
-        await OpenAsync(selectedStyle, position, openingDevice: device);
+      if (this == null || !isActiveAndEnabled || service.IsOpen) return;
+      if (device is Touchscreen && ScaleActions != null)
+        foreach (var action in ScaleActions.Actions)
+          if (action.isActiveAndEnabled && action.Button.IsInteractable() &&
+              RectTransformUtility.RectangleContainsScreenPoint((RectTransform)action.transform, position, Canvas.worldCamera))
+            return;
+      await OpenAsync(selectedStyle, position, openingDevice: device);
     }
 
     private void OnGameplayFire(InputAction.CallbackContext _) => state.RecordGameplayFire();

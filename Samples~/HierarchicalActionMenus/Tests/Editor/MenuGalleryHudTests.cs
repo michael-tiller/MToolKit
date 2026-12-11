@@ -33,6 +33,10 @@ namespace MToolKit.ContextMenus.Samples.Tests.Editor
         Assert.That(strip.Actions.Select(control => control.name),
           Is.EqualTo(new[] { "UI scale -", "UI scale +", "Reset scale" }));
         Assert.That(strip.GetComponent<HorizontalLayoutGroup>(), Is.Not.Null);
+        var reset = controller.InputActions.FindAction("Shared/ResetScale", true);
+        Assert.That(reset.bindings.Select(binding => binding.path),
+          Is.EqualTo(new[] { "<Keyboard>/space", "<Gamepad>/buttonWest" }));
+        Assert.That(controller.ResetScaleActivation.HoldSeconds, Is.EqualTo(.5f));
         foreach (var action in strip.Actions)
         {
           Assert.That(action.Button, Is.Not.Null, action.name);

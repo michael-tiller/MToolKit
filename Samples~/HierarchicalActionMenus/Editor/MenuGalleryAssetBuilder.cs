@@ -283,7 +283,7 @@ namespace MToolKit.ContextMenus.Samples.Editor
         Button(shared, "HoldWheel", "<Keyboard>/tab", "<Gamepad>/leftShoulder");
         Button(shared, "Theme", "<Keyboard>/f8");
         Button(shared, "ScaleUp", "<Keyboard>/equals"); Button(shared, "ScaleDown", "<Keyboard>/minus");
-        Button(shared, "ResetScale", "<Keyboard>/f9", "<Gamepad>/buttonWest");
+        Button(shared, "ResetScale", "<Keyboard>/space", "<Gamepad>/buttonWest");
         Button(shared, "NextStyle", "<Keyboard>/f2", "<Gamepad>/rightStickPress");
         var menu = asset.AddActionMap("Menu");
         Directions(menu.AddAction("Navigate", InputActionType.Value, expectedControlLayout: "Vector2"),

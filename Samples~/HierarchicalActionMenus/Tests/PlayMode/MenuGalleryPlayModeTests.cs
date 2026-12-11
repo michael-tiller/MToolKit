@@ -1287,14 +1287,18 @@ namespace MToolKit.ContextMenus.Samples.Tests
       gallery.RuntimeActions.devices = new InputDevice[] { keyboard, gamepad, mouse };
 
       var resetAction = gallery.RuntimeActions.FindAction("Shared/ResetScale", true);
-      Assert.That(text.text, Does.Contain("Reset scale").And.Contain("f9"));
-      resetAction.ApplyBindingOverride(0, "<Keyboard>/f10");
-      yield return WaitFor(() => text.text.Contains("f10"), "The reset glyph did not follow the live rebind.");
+      string initialPrompt = text.text;
+      Assert.That(initialPrompt, Does.Contain("Reset scale").And.Contain("<sprite"));
+      resetAction.ApplyBindingOverride(0, "<Keyboard>/g");
+      yield return WaitFor(() => text.text != initialPrompt &&
+        text.text.Contains(prompts.Resolve(resetAction, InputPromptStyle.Glyph)),
+        "The reset glyph did not follow the live rebind.");
+      Assert.That(text.text, Does.Contain("<sprite"), "The rebound key should use a TMP glyph.");
       var progress = reset.GetComponentInChildren<InputHoldGlyphProgress>(true);
       Assert.That(progress, Is.Not.Null);
       Assert.That(progress.ResolvedShape, Is.EqualTo(InputHoldGlyphShape.Rectangle));
 
-      InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.F10));
+      InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.G));
       yield return WaitFor(() => progress.Progress > 0 && progress.Progress < 1,
         "A keyboard hold did not draw progress around the rebound keycap.");
       InputSystem.QueueStateEvent(keyboard, new KeyboardState());
@@ -1311,7 +1315,7 @@ namespace MToolKit.ContextMenus.Samples.Tests
       InputSystem.QueueStateEvent(mouse, new MouseState { position = resetPoint });
       yield return null;
 
-      InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.F10));
+      InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.G));
       yield return WaitFor(() => progress.Progress >= .3f && progress.Progress < 1,
         "The rebound keyboard control did not start a second hold.");
       CaptureScaleAction("keyboard-hold");
@@ -1372,6 +1376,28 @@ namespace MToolKit.ContextMenus.Samples.Tests
         Object.Destroy(camera.gameObject);
         Object.Destroy(pixels);
       }
+    }
+
+    [UnityTest]
+    public IEnumerator Touch_hold_on_reset_stays_with_the_scale_strip()
+    {
+      gallery.Host.Close();
+      hudTouchscreen = InputSystem.AddDevice<Touchscreen>();
+      gallery.RuntimeActions.devices = new InputDevice[] { gamepad, hudTouchscreen };
+      gallery.IncreaseScale();
+      yield return WaitForPresentationLayout();
+      var reset = (RectTransform)gallery.ScaleActions.Actions[2].transform;
+      Vector2 point = RectTransformUtility.WorldToScreenPoint(null, reset.TransformPoint(reset.rect.center));
+      AssertTopRaycastIsInside(point, reset);
+      InputSystem.QueueStateEvent(hudTouchscreen, new TouchState
+      { touchId = 1, position = point, phase = UnityEngine.InputSystem.TouchPhase.Began });
+      yield return WaitFor(() => gallery.MenuService.IsOpen || Mathf.Approximately(gallery.ScaleCanvas.RequestedUserScale, 1f),
+        "Holding Reset on a touchscreen did not apply the default scale.");
+      Assert.That(gallery.MenuService.IsOpen, Is.False, "A hold on a scale control belongs to the strip.");
+      InputSystem.QueueStateEvent(hudTouchscreen, new TouchState
+      { touchId = 1, position = point, phase = UnityEngine.InputSystem.TouchPhase.Ended });
+      yield return null;
+      Assert.That(gallery.ScaleCanvas.RequestedUserScale, Is.EqualTo(1f));
     }
 
     [UnityTest]
