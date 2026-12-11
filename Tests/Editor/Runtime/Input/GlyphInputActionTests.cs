@@ -81,6 +81,73 @@ namespace MToolKit.Tests.Editor.Runtime.Input
     }
 
     [Test]
+    public void NativeGlyphInputActionShowsAlternateOutsidePrimaryHold()
+    {
+      RequireNoDirectPolicyInputOwner();
+      using var fixture = new Fixture();
+      using var submit = new InputAction("Submit", InputActionType.Button, "<Keyboard>/enter");
+      using var cancel = new InputAction("Cancel", InputActionType.Button, "<Keyboard>/escape");
+      using var third = new InputAction("Third", InputActionType.Button, "<Keyboard>/z");
+      submit.Enable();
+      cancel.Enable();
+      third.Enable();
+      using var prompts = new InputPromptService();
+      prompts.SetContext(new InputPromptContext(fixture.TestKeyboard));
+      const InputPromptStyle style = InputPromptStyle.GlyphAndName;
+      const string caption = "No";
+      var root = new GameObject("Native glyph action with alternate");
+      Action unregister = null;
+      try
+      {
+        var events = AddDirectPolicyEventSystem(root, out unregister);
+        var view = CreateGlyphActionView(root.transform, caption, out var label);
+        void AssertPrompt(string expected, string reason = null)
+        {
+          Assert.That(label.text, Does.StartWith(caption + " "));
+          Assert.That(label.text.Substring(caption.Length).TrimStart(), Is.EqualTo(expected), reason);
+        }
+        view.BindNative(prompts, submit, caption, style: style, showHold: true, alternateAction: cancel);
+
+        var primary = prompts.Resolve(submit, style);
+        var alternate = prompts.Resolve(cancel, style);
+        var thirdGlyph = prompts.Resolve(third, style);
+        Assert.That(primary, Is.Not.Empty.And.Not.EqualTo(alternate));
+        Assert.That(alternate, Is.Not.Empty);
+        Assert.That(thirdGlyph, Is.Not.Empty.And.Not.EqualTo(primary).And.Not.EqualTo(alternate));
+        var heldGlyph = $"<link=\"InputActionGlyph\">{primary}</link>";
+        AssertPrompt($"{heldGlyph} {alternate}");
+
+        events.SetSelectedGameObject(view.Button.gameObject);
+        view.BindNative(prompts, submit, caption, style: style, showHold: true, alternateAction: cancel, thirdAction: third);
+        Assert.That(events.currentSelectedGameObject, Is.SameAs(view.Button.gameObject));
+        AssertPrompt($"{heldGlyph} {alternate} {thirdGlyph}");
+
+        cancel.ApplyBindingOverride(0, "<Keyboard>/tab");
+        InputSystem.Update();
+        var rebound = prompts.Resolve(cancel, style);
+        Assert.That(rebound, Is.Not.EqualTo(alternate));
+        AssertPrompt($"{heldGlyph} {rebound} {thirdGlyph}");
+
+        third.ApplyBindingOverride(0, "<Keyboard>/tab");
+        InputSystem.Update();
+        AssertPrompt($"{heldGlyph} {rebound}", "The last two glyphs can resolve to the same key.");
+
+        cancel.ApplyBindingOverride(0, "<Keyboard>/enter");
+        third.ApplyBindingOverride(0, "<Keyboard>/enter");
+        InputSystem.Update();
+        AssertPrompt(heldGlyph, "One physical binding is displayed once.");
+
+        view.Clear();
+        Assert.That(events.currentSelectedGameObject, Is.Null, "An explicit clear still retires the button.");
+      }
+      finally
+      {
+        unregister?.Invoke();
+        Object.DestroyImmediate(root);
+      }
+    }
+
+    [Test]
     public void GlyphInputActionStripUsesAuthoredOrderAndUpdatesItsButtons()
     {
       using var fixture = new Fixture();

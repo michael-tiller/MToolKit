@@ -27,6 +27,8 @@ namespace MToolKit.Runtime.Input.Prompts
     private TMP_Text promptTarget;
     private IInputPromptService prompts;
     private InputAction nativeAction;
+    private InputAction nativeAlternateAction;
+    private InputAction nativeThirdAction;
     private string nativeCaption, nativeCaptionKey;
     private InputPromptStyle nativeStyle;
     private bool nativeHold;
@@ -45,14 +47,18 @@ namespace MToolKit.Runtime.Input.Prompts
 
     public Button Button => button != null ? button : button = GetComponent<Button>();
 
-    /// <summary>Displays a binding whose input and Button click remain owned by the screen.</summary>
+    /// <summary>Displays bindings whose input and Button click remain owned by the screen.</summary>
+    /// <remarks>Multiple shortcuts can share a button. Hold progress follows the primary action.</remarks>
     public void BindNative(IInputPromptService promptService, InputAction action, string caption,
-      string captionKey = null, InputPromptStyle style = InputPromptStyle.Glyph, bool showHold = false)
+      string captionKey = null, InputPromptStyle style = InputPromptStyle.Glyph, bool showHold = false,
+      InputAction alternateAction = null, InputAction thirdAction = null)
     {
       if (promptService == null) throw new ArgumentNullException(nameof(promptService));
-      Clear();
+      ResetBinding();
       prompts = promptService;
       nativeAction = action;
+      nativeAlternateAction = alternateAction;
+      nativeThirdAction = thirdAction;
       nativeCaption = caption;
       nativeCaptionKey = captionKey;
       nativeStyle = style;
@@ -94,15 +100,22 @@ namespace MToolKit.Runtime.Input.Prompts
 
     public void Clear()
     {
+      ResetBinding();
+      SetAvailability(false, false);
+    }
+
+    private void ResetBinding()
+    {
       Detach();
       commands = null;
       gestures = null;
       owner = null;
       prompts = null;
       nativeAction = null;
+      nativeAlternateAction = null;
+      nativeThirdAction = null;
       primaryShortcut = null;
       holdShortcut = null;
-      SetAvailability(false, false);
       lastCaption = null;
       lastGlyph = null;
       SetText(string.Empty, string.Empty);
@@ -157,11 +170,16 @@ namespace MToolKit.Runtime.Input.Prompts
     private string RenderNative()
     {
       var caption = prompts.Localize(nativeCaptionKey, nativeCaption ?? string.Empty);
-      var glyph = prompts.Resolve(nativeAction, nativeStyle,
-        prompts.Context.WithUnboundBehavior(InputPromptUnboundBehavior.Hide));
+      var context = prompts.Context.WithUnboundBehavior(InputPromptUnboundBehavior.Hide);
+      var glyph = prompts.Resolve(nativeAction, nativeStyle, context);
+      var alternate = nativeAlternateAction != null
+        ? prompts.Resolve(nativeAlternateAction, nativeStyle, context) : null;
+      var third = nativeThirdAction != null
+        ? prompts.Resolve(nativeThirdAction, nativeStyle, context) : null;
       ShowHold(nativeHold && !string.IsNullOrEmpty(glyph));
       layoutDirty |= tracksHold;
-      return FormatText(caption, glyph);
+      return FormatText(caption, glyph, alternate == glyph ? null : alternate,
+        third == glyph || third == alternate ? null : third);
     }
 
     private void RefreshCommand(IReadOnlyList<ResolvedInputCommand> current)
@@ -230,11 +248,15 @@ namespace MToolKit.Runtime.Input.Prompts
       }
     }
 
-    private string FormatText(string caption, string glyph)
+    private string FormatText(string caption, string glyph, string alternate = null, string third = null)
     {
       var name = InputPromptRichText.Escape(caption ?? string.Empty);
       var prompt = string.IsNullOrEmpty(glyph) ? string.Empty :
         tracksHold ? $"<link=\"{BindingLink}\">{glyph}</link>" : glyph;
+      if (!string.IsNullOrEmpty(alternate))
+        prompt = prompt.Length == 0 ? alternate : $"{prompt} {alternate}";
+      if (!string.IsNullOrEmpty(third))
+        prompt = prompt.Length == 0 ? third : $"{prompt} {third}";
       if (glyphTarget != null && glyphTarget != captionTarget)
       {
         if (captionTarget != null && captionTarget.text != name) captionTarget.text = name;

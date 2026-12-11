@@ -481,8 +481,9 @@ namespace MToolKit.Runtime.Navigation
     /// <summary>
     ///   Handles quit requests by displaying a confirmation modal.
     /// </summary>
+    /// <param name="request">The quit request and its optional modal setup.</param>
     /// <param name="token">Cancellation token for asynchronous tasks.</param>
-    private async UniTask HandleQuitRequest(CancellationToken token)
+    private async UniTask HandleQuitRequest(QuitRequestMessage request, CancellationToken token)
     {
       void OnConfirm()
       {
@@ -519,7 +520,8 @@ namespace MToolKit.Runtime.Navigation
         OnConfirm,
         EModalButtonType.Primary,
         LocalizationHelper.GetLocalizedString("No"),
-        OnCancel
+        OnCancel,
+        postInit: request.PostInit
         );
     }
 
@@ -568,7 +570,7 @@ namespace MToolKit.Runtime.Navigation
       disposables = new CompositeDisposable
       {
         // Add all subscriptions to disposables
-        GlobalAsyncMessageBroker.GetSubscriber<QuitRequestMessage>()?.Subscribe(_ => HandleQuitRequest(token).Forget()),
+        GlobalAsyncMessageBroker.GetSubscriber<QuitRequestMessage>()?.Subscribe(request => HandleQuitRequest(request, token).Forget()),
         GlobalAsyncMessageBroker.GetSubscriber<NavigationRequestMessage>()?.Subscribe(msg => OnNavigationRequest(msg, token)),
         GlobalAsyncMessageBroker.GetSubscriber<ReturnToNavMenuRequestMessage>()?.Subscribe(_ => OnReturnToNavMenuRequest(token)),
         GlobalAsyncMessageBroker.GetSubscriber<BackRequestMessage>()?.Subscribe(msg => OnBackRequest(msg, token)),
