@@ -180,6 +180,122 @@ namespace MToolKit.Tests.Editor.Runtime.Input
 
 
     [UnityTest]
+    public IEnumerator ProcessedStickNeutralRearmsAfterSingleEscapeRelease()
+    {
+      PrepareFocusPlayMode();
+      yield return new EnterPlayMode();
+      yield return ExerciseProcessedStickRearm().ToCoroutine();
+    }
+
+    private static async UniTask ExerciseProcessedStickRearm()
+    {
+      using var fixture = new FocusEndpoint(useProcessedStickComposite: true);
+      var idle = new GamepadState
+      {
+        leftStick = new Vector2(.0033f, -.0051f),
+        rightStick = new Vector2(-.196f, .049f)
+      };
+      var otherIdle = new GamepadState { leftStick = new Vector2(-.24f, 0f) };
+      Vector2 lastMove = Vector2.one;
+      fixture.Move.performed += context => lastMove = context.ReadValue<Vector2>();
+
+      // Static drift precedes boundary attachment. No subsequent stick change is
+      // required to determine neutrality. Same-direction devices do not add together.
+      InputSystem.QueueStateEvent(fixture.Gamepad, idle);
+      InputSystem.QueueStateEvent(fixture.SecondGamepad, otherIdle);
+      InputSystem.Update();
+      Assert.That(fixture.Gamepad.rightStick.left.EvaluateMagnitude(), Is.GreaterThan(.0001f));
+      Assert.That(lastMove, Is.EqualTo(Vector2.zero), "The authored composite filters the measured drift.");
+      using var boundary = fixture.CreateBoundary();
+      var settings = fixture.CreatePrefab<NativeFocusLifecycleProbeView>("Settings");
+      fixture.AddButton(settings.transform, "Autosave interval");
+      var parent = await fixture.Navigation.PushAsync(ECanvasType.Popup, settings);
+      await fixture.AfterDispatch();
+      fixture.Events.SetSelectedGameObject(parent.transform.Find("Autosave interval").gameObject);
+
+      var rightBinding = fixture.Move.GetBindingIndexForControl(fixture.Keyboard.rightArrowKey);
+      fixture.Move.ApplyBindingOverride(rightBinding, "<Keyboard>/d");
+      await fixture.Press(fixture.Keyboard, new KeyboardState(Key.D));
+
+      using var contextCancel = boundary.AcquireNavigationOwnership(NativeUiNavigationOperations.Cancel);
+      Assert.That(fixture.Module.cancel, Is.Null);
+      InputSystem.QueueStateEvent(fixture.Keyboard, new KeyboardState(Key.Escape));
+      InputSystem.Update();
+      var popup = fixture.CreatePrefab<ModalView>("Unsaved changes");
+      fixture.AddButton(popup.transform, "No");
+      await fixture.Navigation.PushAsync(ECanvasType.Popup, popup);
+      contextCancel.Dispose();
+      await fixture.AfterDispatch();
+      Assert.That(fixture.Events.sendNavigationEvents, Is.False, "Held Escape stays fenced during the owner change.");
+
+      InputSystem.QueueStateEvent(fixture.Keyboard, new KeyboardState());
+      InputSystem.Update();
+      await fixture.AfterDispatch();
+      await fixture.AfterDispatch();
+      Assert.That(fixture.Module.cancel, Is.Not.Null);
+      Assert.That(fixture.Events.sendNavigationEvents, Is.True,
+        "One Escape release must rearm without a further stick or keyboard event.");
+
+      var intended = new Vector2(.45f, .25f);
+      InputSystem.QueueStateEvent(fixture.SecondGamepad, new GamepadState());
+      InputSystem.QueueStateEvent(fixture.Gamepad, new GamepadState { rightStick = intended });
+      InputSystem.Update();
+      Assert.That(lastMove.magnitude, Is.GreaterThan(.25f));
+      var stick = fixture.Gamepad.rightStick;
+      var direction = new Vector2(stick.right.ReadValue() - stick.left.ReadValue(),
+        stick.up.ReadValue() - stick.down.ReadValue());
+      Assert.That(Vector2.Angle(lastMove, direction), Is.LessThan(2f));
+      using (boundary.AcquireNavigationOwnership()) { }
+      await fixture.AfterDispatch();
+      Assert.That(fixture.Events.sendNavigationEvents, Is.False, "A real stick direction remains fenced.");
+
+      InputSystem.QueueStateEvent(fixture.Gamepad, idle);
+      InputSystem.Update();
+      await fixture.AfterDispatch();
+      await fixture.AfterDispatch();
+      Assert.That(fixture.Events.sendNavigationEvents, Is.True, "A processed stick release rearms on its own.");
+
+      InputSystem.QueueStateEvent(fixture.Gamepad, new GamepadState { rightStick = Vector2.right * .7f });
+      InputSystem.QueueStateEvent(fixture.SecondGamepad, new GamepadState { leftStick = Vector2.left * .7f });
+      InputSystem.Update();
+      Assert.That(lastMove, Is.EqualTo(Vector2.zero), "Opposing sticks cancel in the native composite.");
+      using (boundary.AcquireNavigationOwnership()) { }
+      await fixture.AfterDispatch();
+      Assert.That(fixture.Events.sendNavigationEvents, Is.False, "Opposing physical sticks still count as held.");
+      InputSystem.QueueStateEvent(fixture.Gamepad, idle);
+      InputSystem.QueueStateEvent(fixture.SecondGamepad, otherIdle);
+      InputSystem.Update();
+      await fixture.AfterDispatch();
+      await fixture.AfterDispatch();
+      Assert.That(fixture.Events.sendNavigationEvents, Is.True);
+
+      var dpad = idle;
+      InputSystem.QueueStateEvent(fixture.Gamepad, dpad.WithButton(GamepadButton.DpadUp));
+      InputSystem.Update();
+      using (boundary.AcquireNavigationOwnership()) { }
+      await fixture.AfterDispatch();
+      Assert.That(fixture.Events.sendNavigationEvents, Is.False, "D-pad movement still requires release.");
+      InputSystem.QueueStateEvent(fixture.Gamepad, idle);
+      InputSystem.Update();
+      await fixture.AfterDispatch();
+      await fixture.AfterDispatch();
+      Assert.That(fixture.Events.sendNavigationEvents, Is.True);
+
+      InputSystem.QueueStateEvent(fixture.Keyboard, new KeyboardState(Key.UpArrow, Key.DownArrow));
+      InputSystem.Update();
+      Assert.That(lastMove, Is.EqualTo(Vector2.zero));
+      using (boundary.AcquireNavigationOwnership()) { }
+      await fixture.AfterDispatch();
+      Assert.That(fixture.Events.sendNavigationEvents, Is.False, "Opposite physical keys still count as held.");
+
+      InputSystem.QueueStateEvent(fixture.Keyboard, new KeyboardState());
+      InputSystem.Update();
+      await fixture.AfterDispatch();
+      await fixture.AfterDispatch();
+      Assert.That(fixture.Events.sendNavigationEvents, Is.True);
+    }
+
+    [UnityTest]
     public IEnumerator HeldCancelCanOpenPopupAndRearmOnReleaseWithoutAnotherInput()
     {
       PrepareFocusPlayMode();
@@ -319,13 +435,14 @@ namespace MToolKit.Tests.Editor.Runtime.Input
 
       public Keyboard Keyboard { get; }
       public Gamepad Gamepad { get; }
+      public Gamepad SecondGamepad { get; }
       private Mouse Mouse { get; }
       public EventSystem Events { get; }
       public InputSystemUIInputModule Module { get; }
       public INavigationService Navigation { get; }
       public InputAction Move { get; }
 
-      public FocusEndpoint()
+      public FocusEndpoint(bool useProcessedStickComposite = false)
       {
         var settings = InputSystem.settings;
         updateMode = settings.updateMode;
@@ -342,6 +459,7 @@ namespace MToolKit.Tests.Editor.Runtime.Input
 
         Keyboard = InputSystem.AddDevice<Keyboard>();
         Gamepad = InputSystem.AddDevice<Gamepad>();
+        if (useProcessedStickComposite) SecondGamepad = InputSystem.AddDevice<Gamepad>();
         Mouse = InputSystem.AddDevice<Mouse>();
         canvas = new GameObject("Focus canvas", typeof(RectTransform), typeof(Canvas), typeof(GraphicRaycaster));
         canvas.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
@@ -354,7 +472,16 @@ namespace MToolKit.Tests.Editor.Runtime.Input
         move.AddCompositeBinding("2DVector")
           .With("Up", "<Keyboard>/upArrow").With("Down", "<Keyboard>/downArrow")
           .With("Left", "<Keyboard>/leftArrow").With("Right", "<Keyboard>/rightArrow");
-        move.AddBinding("<Gamepad>/leftStick");
+        if (useProcessedStickComposite)
+        {
+          move.AddCompositeBinding("2DVector(mode=2)", processors: "stickDeadzone(min=0.22)")
+            .With("Up", "<Gamepad>/leftStick/up").With("Up", "<Gamepad>/rightStick/up")
+            .With("Down", "<Gamepad>/leftStick/down").With("Down", "<Gamepad>/rightStick/down")
+            .With("Left", "<Gamepad>/leftStick/left").With("Left", "<Gamepad>/rightStick/left")
+            .With("Right", "<Gamepad>/leftStick/right").With("Right", "<Gamepad>/rightStick/right");
+          move.AddBinding("<Gamepad>/dpad");
+        }
+        else move.AddBinding("<Gamepad>/leftStick");
         map.AddAction("Cancel", InputActionType.Button, "<Keyboard>/escape");
         var submit = map.AddAction("Submit", InputActionType.Button, "<Keyboard>/enter");
         submit.AddBinding("<Gamepad>/buttonSouth");
@@ -365,7 +492,9 @@ namespace MToolKit.Tests.Editor.Runtime.Input
         inputSource = InputService.CreateScoped();
         inputSource.Initialize(bindings);
         nativeMap = inputSource.RuntimeActions.FindActionMap("UI", true);
-        nativeMap.devices = new InputDevice[] { Keyboard, Gamepad, Mouse };
+        nativeMap.devices = SecondGamepad != null
+          ? new InputDevice[] { Keyboard, Gamepad, SecondGamepad, Mouse }
+          : new InputDevice[] { Keyboard, Gamepad, Mouse };
         nativeMap.Enable();
         Move = nativeMap.FindAction("Navigate", true);
         var module = Module = endpoint.AddComponent<InputSystemUIInputModule>();
@@ -461,6 +590,7 @@ namespace MToolKit.Tests.Editor.Runtime.Input
         nativeMap.Disable();
         inputSource.Dispose();
         InputSystem.RemoveDevice(Mouse);
+        if (SecondGamepad != null) InputSystem.RemoveDevice(SecondGamepad);
         InputSystem.RemoveDevice(Gamepad);
         InputSystem.RemoveDevice(Keyboard);
         Object.Destroy(endpoint);

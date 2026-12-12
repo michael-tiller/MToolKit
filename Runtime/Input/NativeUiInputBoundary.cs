@@ -6,8 +6,12 @@ using Serilog;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Composites;
+using UnityEngine.InputSystem.Controls;
 using UnityEngine.InputSystem.LowLevel;
+using UnityEngine.InputSystem.Processors;
 using UnityEngine.InputSystem.UI;
+using UnityEngine.InputSystem.Utilities;
 using Object = UnityEngine.Object;
 
 namespace MToolKit.Runtime.Input
@@ -83,6 +87,7 @@ namespace MToolKit.Runtime.Input
     private bool disposed;
     private bool finished;
     private bool refreshQueued;
+    private Dictionary<InputControl, StickMoveGroup> stickMoveGroups = new();
 
     /// <summary>The endpoint's Cancel action, including while native dispatch is temporarily gated.</summary>
     public InputAction CancelAction
@@ -361,13 +366,19 @@ namespace MToolKit.Runtime.Input
     private void RefreshControls()
     {
       var next = new List<InputControl>();
+      var nonMove = new List<InputControl>();
+      InputActionReference move = null;
       if (module != null)
       {
-        AddControls(next, module.move);
-        AddControls(next, module.submit);
-        AddControls(next, module.cancel);
-        if (cancelFencing) AddControls(next, detachedCancel);
+        move = module.move;
+        AddControls(next, move);
+        AddControls(nonMove, module.submit);
+        AddControls(nonMove, module.cancel);
+        if (cancelFencing) AddControls(nonMove, detachedCancel);
+        foreach (var control in nonMove)
+          if (!next.Contains(control)) next.Add(control);
       }
+      var nextStickGroups = ResolveStickMoveGroups(move, nonMove);
       var nextMonitors = new Dictionary<InputControl, long>(next.Count);
       try
       {
@@ -394,6 +405,7 @@ namespace MToolKit.Runtime.Input
         if (pair.Key.device.added && !nextMonitors.ContainsKey(pair.Key))
           InputState.RemoveChangeMonitor(pair.Key, this, pair.Value);
       monitors = nextMonitors;
+      stickMoveGroups = nextStickGroups;
     }
 
     private static void AddControls(List<InputControl> result, InputActionReference reference)
@@ -410,8 +422,124 @@ namespace MToolKit.Runtime.Input
     private bool IsNeutral()
     {
       foreach (var control in monitors.Keys)
-        if (control.device.added && control.EvaluateMagnitude() > 0.0001f) return false;
+        if (control.device.added && control.EvaluateMagnitude() > 0.0001f &&
+          (!stickMoveGroups.TryGetValue(control, out var group) || !group.IsNeutral())) return false;
       return true;
+    }
+
+    // Recognize an explicitly dead-zoned native analog composite. Other bindings still
+    // require physical release, including keyboard, D-pad, Submit, and Cancel.
+    private static Dictionary<InputControl, StickMoveGroup> ResolveStickMoveGroups(
+      InputActionReference reference, List<InputControl> nonMove)
+    {
+      var result = new Dictionary<InputControl, StickMoveGroup>();
+      var move = reference != null ? reference.action : null;
+      if (move?.type != InputActionType.PassThrough || !string.IsNullOrEmpty(move.processors) ||
+        !string.IsNullOrEmpty(move.interactions))
+        return result;
+
+      var bindings = move.bindings;
+      for (var root = 0; root < bindings.Count; root++)
+      {
+        if (!TryGetStickDeadzone(move, root, out var processor)) continue;
+        var parts = new List<(AxisControl Control, bool Horizontal)>();
+        if (!CollectStickMoveParts(move, root, parts)) continue;
+        var group = new StickMoveGroup(processor, parts);
+        foreach (var part in parts)
+          if (!nonMove.Contains(part.Control)) result.Add(part.Control, group);
+      }
+      return result;
+    }
+
+    private static bool TryGetStickDeadzone(InputAction move, int root, out StickDeadzoneProcessor processor)
+    {
+      processor = null;
+      var binding = move.bindings[root];
+      if (!binding.isComposite || string.IsNullOrEmpty(binding.effectivePath) ||
+        string.IsNullOrEmpty(binding.effectiveProcessors) || !string.IsNullOrEmpty(binding.effectiveInteractions))
+        return false;
+
+      string name = NameAndParameters.Parse(binding.effectivePath).name;
+      if (InputSystem.TryGetBindingComposite(name) != typeof(Vector2Composite) ||
+        move.GetParameterValue(name + ":mode", root)?.ToInt32() != (int)Vector2Composite.Mode.Analog)
+        return false;
+
+      using var processors = NameAndParameters.ParseMultiple(binding.effectiveProcessors).GetEnumerator();
+      if (!processors.MoveNext()) return false;
+      string radial = processors.Current.name;
+      if (InputSystem.TryGetProcessor(radial) != typeof(StickDeadzoneProcessor) || processors.MoveNext()) return false;
+      var minimum = move.GetParameterValue(radial + ":min", root);
+      var maximum = move.GetParameterValue(radial + ":max", root);
+      if (!minimum.HasValue || !maximum.HasValue) return false;
+      processor = new StickDeadzoneProcessor { min = minimum.Value.ToSingle(), max = maximum.Value.ToSingle() };
+      return true;
+    }
+
+    private static bool CollectStickMoveParts(InputAction move, int root,
+      List<(AxisControl Control, bool Horizontal)> parts)
+    {
+      var bindings = move.bindings;
+      var controls = move.controls;
+      for (var index = root + 1; index < bindings.Count && bindings[index].isPartOfComposite; index++)
+      {
+        var part = bindings[index];
+        if (string.IsNullOrEmpty(part.effectivePath)) continue;
+        if (!string.IsNullOrEmpty(part.effectiveProcessors) || !string.IsNullOrEmpty(part.effectiveInteractions)) return false;
+        bool horizontal = string.Equals(part.name, "left", StringComparison.OrdinalIgnoreCase) ||
+          string.Equals(part.name, "right", StringComparison.OrdinalIgnoreCase);
+        if (!horizontal && !string.Equals(part.name, "up", StringComparison.OrdinalIgnoreCase) &&
+          !string.Equals(part.name, "down", StringComparison.OrdinalIgnoreCase))
+          return false;
+        foreach (var control in controls)
+        {
+          if (!InputControlPath.Matches(part.effectivePath, control)) continue;
+          if (control is not AxisControl axis || axis.parent is not StickControl stick ||
+            (axis != stick.up && axis != stick.down && axis != stick.left && axis != stick.right) ||
+            move.GetBindingIndexForControl(control) != index || HasOtherMoveBinding(bindings, index, control))
+            return false;
+          parts.Add((axis, horizontal));
+        }
+      }
+      return parts.Count != 0;
+    }
+
+    private static bool HasOtherMoveBinding(ReadOnlyArray<InputBinding> bindings, int ownIndex, InputControl control)
+    {
+      for (var index = 0; index < bindings.Count; index++)
+      {
+        var binding = bindings[index];
+        if (index != ownIndex && !binding.isComposite && !string.IsNullOrEmpty(binding.effectivePath) &&
+          InputControlPath.Matches(binding.effectivePath, control)) return true;
+      }
+      return false;
+    }
+
+    private sealed class StickMoveGroup
+    {
+      private readonly StickDeadzoneProcessor processor;
+      private readonly List<(AxisControl Control, bool Horizontal)> parts;
+
+      internal StickMoveGroup(StickDeadzoneProcessor processor, List<(AxisControl Control, bool Horizontal)> parts)
+      {
+        this.processor = processor;
+        this.parts = parts;
+      }
+
+      internal bool IsNeutral()
+      {
+        // Bound the composite's magnitude without letting opposing live sticks cancel.
+        // Unity chooses one value per part and subtracts the opposite direction.
+        var upperBound = Vector2.zero;
+        foreach (var part in parts)
+        {
+          if (!part.Control.device.added) continue;
+          float value = part.Control.ReadValue();
+          if (!(value >= 0f)) return false;
+          if (part.Horizontal) upperBound.x = Mathf.Max(upperBound.x, value);
+          else upperBound.y = Mathf.Max(upperBound.y, value);
+        }
+        return processor.Process(upperBound).sqrMagnitude == 0f;
+      }
     }
 
     private void ScheduleIfNeutral()
@@ -556,6 +684,7 @@ namespace MToolKit.Runtime.Input
       foreach (var pair in monitors)
         if (pair.Key.device.added) InputState.RemoveChangeMonitor(pair.Key, this, pair.Value);
       monitors.Clear();
+      stickMoveGroups.Clear();
       monitoring = false;
     }
 
