@@ -64,7 +64,8 @@ namespace MToolKit.Runtime.Input
     private readonly EventSystem events;
     private readonly InputSystemUIInputModule module;
     private readonly List<ReferenceSwap> swaps = new();
-    private readonly List<InputControl> controls = new();
+    private Dictionary<InputControl, long> monitors = new();
+    private long nextMonitorIndex;
     private NativeUiBoundaryTransition transition;
     private Coroutine pending;
     private Coroutine cancelPending;
@@ -367,25 +368,32 @@ namespace MToolKit.Runtime.Input
         AddControls(next, module.cancel);
         if (cancelFencing) AddControls(next, detachedCancel);
       }
-      var added = new List<InputControl>();
+      var nextMonitors = new Dictionary<InputControl, long>(next.Count);
       try
       {
         foreach (var control in next)
         {
-          if (controls.Contains(control)) continue;
-          InputState.AddChangeMonitor(control, this);
-          added.Add(control);
+          if (!monitors.TryGetValue(control, out var index))
+          {
+            // Unity removes monitors by device, instance, and index. Controls
+            // on the same device need distinct indices to survive rebinding.
+            index = ++nextMonitorIndex;
+            InputState.AddChangeMonitor(control, this, index);
+          }
+          nextMonitors.Add(control, index);
         }
       }
       catch
       {
-        foreach (var control in added)
-          if (control.device.added) InputState.RemoveChangeMonitor(control, this);
+        foreach (var pair in nextMonitors)
+          if (!monitors.ContainsKey(pair.Key) && pair.Key.device.added)
+            InputState.RemoveChangeMonitor(pair.Key, this, pair.Value);
         throw;
       }
-      foreach (var control in controls)
-        if (control.device.added && !next.Contains(control)) InputState.RemoveChangeMonitor(control, this);
-      controls.Clear(); controls.AddRange(next);
+      foreach (var pair in monitors)
+        if (pair.Key.device.added && !nextMonitors.ContainsKey(pair.Key))
+          InputState.RemoveChangeMonitor(pair.Key, this, pair.Value);
+      monitors = nextMonitors;
     }
 
     private static void AddControls(List<InputControl> result, InputActionReference reference)
@@ -401,7 +409,7 @@ namespace MToolKit.Runtime.Input
 
     private bool IsNeutral()
     {
-      foreach (var control in controls)
+      foreach (var control in monitors.Keys)
         if (control.device.added && control.EvaluateMagnitude() > 0.0001f) return false;
       return true;
     }
@@ -545,9 +553,9 @@ namespace MToolKit.Runtime.Input
       InputSystem.onDeviceChange -= OnDeviceChange;
       if (refreshQueued) InputSystem.onAfterUpdate -= RefreshAfterInput;
       refreshQueued = false;
-      foreach (var control in controls)
-        if (control.device.added) InputState.RemoveChangeMonitor(control, this);
-      controls.Clear();
+      foreach (var pair in monitors)
+        if (pair.Key.device.added) InputState.RemoveChangeMonitor(pair.Key, this, pair.Value);
+      monitors.Clear();
       monitoring = false;
     }
 

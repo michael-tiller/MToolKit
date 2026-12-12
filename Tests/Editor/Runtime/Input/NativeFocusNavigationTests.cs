@@ -178,6 +178,126 @@ namespace MToolKit.Tests.Editor.Runtime.Input
       Assert.That(navigationInvocations, Is.EqualTo(1));
     }
 
+
+    [UnityTest]
+    public IEnumerator HeldCancelCanOpenPopupAndRearmOnReleaseWithoutAnotherInput()
+    {
+      PrepareFocusPlayMode();
+      yield return new EnterPlayMode();
+      yield return ExerciseHeldCancelPopup(changeOtherBinding: false).ToCoroutine();
+    }
+
+    [UnityTest]
+    public IEnumerator ChangingAnotherNavigationReferenceDoesNotLoseTheHeldCancelRelease()
+    {
+      PrepareFocusPlayMode();
+      yield return new EnterPlayMode();
+      yield return ExerciseHeldCancelPopup(changeOtherBinding: true).ToCoroutine();
+    }
+
+
+    [UnityTest]
+    public IEnumerator RemovingSubmitKeepsTheHeldMoveReleaseWatched()
+    {
+      PrepareFocusPlayMode();
+      yield return new EnterPlayMode();
+      yield return ExerciseHeldMoveWhenSubmitChanges().ToCoroutine();
+    }
+
+    private static async UniTask ExerciseHeldMoveWhenSubmitChanges()
+    {
+      using var fixture = new FocusEndpoint();
+      using var boundary = fixture.CreateBoundary();
+      var settings = await fixture.Navigation.PushAsync(ECanvasType.Popup,
+        fixture.CreatePrefab<NativeFocusNavigationProbeView>("Settings"));
+      await fixture.AfterDispatch();
+      Assert.That(settings.CanReceiveScreenInput, Is.True);
+      Assert.That(fixture.Events.sendNavigationEvents, Is.True);
+
+      InputSystem.QueueStateEvent(fixture.Keyboard, new KeyboardState(Key.UpArrow));
+      InputSystem.Update();
+      Assert.That(fixture.Keyboard.upArrowKey.isPressed, Is.True);
+      var popup = await fixture.Navigation.PushAsync(ECanvasType.Popup,
+        fixture.CreatePrefab<ModalView>("Unsaved changes"));
+      Assert.That(popup.CanReceiveScreenInput, Is.True);
+      Assert.That(fixture.Events.sendNavigationEvents, Is.False);
+
+      fixture.Module.submit = null;
+      boundary.NotifyEndpointStateChanged();
+      InputSystem.QueueStateEvent(fixture.Keyboard, new KeyboardState());
+      InputSystem.Update();
+      Assert.That(fixture.Keyboard.upArrowKey.isPressed, Is.False);
+
+      await fixture.AfterDispatch();
+      await fixture.AfterDispatch();
+      Assert.That(fixture.Events.sendNavigationEvents, Is.True,
+        "Removing a later Submit registration must not lose the held Up release on the same keyboard.");
+    }
+
+    private static async UniTask ExerciseHeldCancelPopup(bool changeOtherBinding)
+    {
+      using var fixture = new FocusEndpoint();
+      using var boundary = fixture.CreateBoundary();
+      var settingsPrefab = fixture.CreatePrefab<NativeFocusNavigationProbeView>("Settings");
+      fixture.AddButton(settingsPrefab.transform, "Autosave interval");
+      var popupPrefab = fixture.CreatePrefab<ModalView>("Unsaved changes");
+      fixture.AddButton(popupPrefab.transform, "No");
+      var settings = await fixture.Navigation.PushAsync(ECanvasType.Popup, settingsPrefab);
+      await fixture.AfterDispatch();
+      fixture.Events.SetSelectedGameObject(settings.transform.Find("Autosave interval").gameObject);
+      Assert.That(fixture.Events.sendNavigationEvents, Is.True);
+
+      var move = fixture.Module.move;
+      var submit = fixture.Module.submit;
+      var cancel = fixture.Module.cancel;
+      if (changeOtherBinding)
+      {
+        // Register Escape first so the monitor for a later same-device control
+        // cannot be removed by just deleting the first matching monitor.
+        fixture.Module.move = null;
+        fixture.Module.submit = null;
+      }
+      using var cancelLease = boundary.AcquireNavigationOwnership(NativeUiNavigationOperations.Cancel);
+      Assert.That(fixture.Module.cancel, Is.Null, "Settings consumes Cancel through its hold command.");
+      if (changeOtherBinding)
+      {
+        fixture.Module.move = move;
+        fixture.Module.submit = submit;
+      }
+
+      InputSystem.QueueStateEvent(fixture.Keyboard, new KeyboardState(Key.Escape));
+      InputSystem.Update();
+      Assert.That(fixture.Keyboard.escapeKey.isPressed, Is.True);
+      var popup = await fixture.Navigation.PushAsync(ECanvasType.Popup, popupPrefab);
+      Assert.That(popup.CanReceiveScreenInput, Is.True);
+      Assert.That(fixture.Events.sendNavigationEvents, Is.False, "The opening hold cannot leak into the popup.");
+
+      if (changeOtherBinding)
+      {
+        // Rebuilding one module reference must remove its own monitor, not an
+        // earlier registration on the same keyboard.
+        fixture.Module.submit = null;
+        boundary.NotifyEndpointStateChanged();
+      }
+      cancelLease.Dispose();
+      var no = popup.transform.Find("No").gameObject;
+      var probe = no.AddComponent<NativePopupCancelProbe>();
+      fixture.Events.SetSelectedGameObject(no);
+      InputSystem.QueueStateEvent(fixture.Keyboard, new KeyboardState());
+      InputSystem.Update();
+      Assert.That(fixture.Keyboard.escapeKey.isPressed, Is.False);
+
+      await fixture.AfterDispatch();
+      await fixture.AfterDispatch();
+      Assert.That(fixture.Events.sendNavigationEvents, Is.True,
+        "Physical neutral must rearm native navigation before another control is touched.");
+      Assert.That(fixture.Module.cancel, Is.SameAs(cancel));
+      Assert.That(probe.Cancels, Is.Zero);
+
+      await fixture.Press(fixture.Keyboard, new KeyboardState(Key.Escape));
+      Assert.That(probe.Cancels, Is.EqualTo(1), "The first fresh Cancel must reach the popup once.");
+    }
+
     private static void PrepareFocusPlayMode() =>
       typeof(InputDirectGestureNativeTests).GetMethod("PrepareEmptyPlayMode", BindingFlags.NonPublic | BindingFlags.Static)
         .Invoke(null, null);
@@ -235,6 +355,7 @@ namespace MToolKit.Tests.Editor.Runtime.Input
           .With("Up", "<Keyboard>/upArrow").With("Down", "<Keyboard>/downArrow")
           .With("Left", "<Keyboard>/leftArrow").With("Right", "<Keyboard>/rightArrow");
         move.AddBinding("<Gamepad>/leftStick");
+        map.AddAction("Cancel", InputActionType.Button, "<Keyboard>/escape");
         var submit = map.AddAction("Submit", InputActionType.Button, "<Keyboard>/enter");
         submit.AddBinding("<Gamepad>/buttonSouth");
         map.AddAction("Point", InputActionType.PassThrough, expectedControlLayout: "Vector2")
@@ -252,6 +373,7 @@ namespace MToolKit.Tests.Editor.Runtime.Input
         module.actionsAsset = inputSource.RuntimeActions;
         module.move = Reference(Move);
         module.submit = Reference(nativeMap.FindAction("Submit", true));
+        module.cancel = Reference(nativeMap.FindAction("Cancel", true));
         module.point = Reference(nativeMap.FindAction("Point", true));
         module.leftClick = Reference(nativeMap.FindAction("Click", true));
         endpoint.SetActive(true);
@@ -263,6 +385,8 @@ namespace MToolKit.Tests.Editor.Runtime.Input
         container = builder.Build();
         Navigation = container.Resolve<INavigationService>();
       }
+
+      public NativeUiInputBoundary CreateBoundary() => new(Events, Module, inputSource);
 
       private InputActionReference Reference(InputAction action)
       {
@@ -434,6 +558,12 @@ namespace MToolKit.Tests.Editor.Runtime.Input
 
     [UnityTearDown]
     public IEnumerator RestoreScenes() => new InputDirectGestureNativeTests().RestoreScenes();
+  }
+
+  public sealed class NativePopupCancelProbe : MonoBehaviour, ICancelHandler
+  {
+    public int Cancels { get; private set; }
+    public void OnCancel(BaseEventData eventData) => Cancels++;
   }
 
   public sealed class NativeFocusNavigationProbeView : View
