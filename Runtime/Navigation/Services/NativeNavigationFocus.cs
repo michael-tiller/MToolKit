@@ -84,6 +84,13 @@ namespace MToolKit.Runtime.Navigation.Services
       pending = true;
     }
 
+    internal void RequestNavigationFocus(View view)
+    {
+      if (owner == null || !ReferenceEquals(owner.View, view)) return;
+      navigating = true;
+      Invalidate(view);
+    }
+
     private void SynchronizeSelection()
     {
       Canvas.willRenderCanvases -= SynchronizeSelection;

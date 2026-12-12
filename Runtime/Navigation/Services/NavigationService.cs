@@ -10,6 +10,8 @@ using MToolKit.Runtime.Input.Prompts;
 using MToolKit.Runtime.Navigation.Enums;
 using MToolKit.Runtime.Navigation.Interfaces;
 using MToolKit.Runtime.Navigation.Views;
+using MToolKit.Runtime.UI;
+using R3;
 using Serilog;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -31,6 +33,7 @@ namespace MToolKit.Runtime.Navigation.Services
     private readonly IObjectResolver container;
     private readonly Dictionary<ECanvasType, Stack<IView>> stacks;
     private readonly Dictionary<ECanvasType, Transform> canvases;
+    private readonly List<NavigationScreenInput> sceneViews = new();
     private readonly NativeNavigationFocus navigationFocus = new();
     private NavigationScreenInput currentInput;
     private IDisposable gameplaySuppression;
@@ -59,10 +62,40 @@ namespace MToolKit.Runtime.Navigation.Services
         foreach (var entry in pair.Value)
           if (entry is View view && view != null && view.TryGetComponent(out NavigationScreenInput scope))
             result.Add(navigationFocus.Inspect(scope));
+      foreach (var scope in sceneViews)
+        if (scope != null && scope.Eligible)
+          result.Add(navigationFocus.Inspect(scope));
       return result;
     }
 
+    /// <summary>
+    /// Attaches a scene-owned view to the same focus and input routing as stacked views.
+    /// Stacked views take precedence. Dispose when the scene closes the view.
+    /// </summary>
+    public IDisposable RegisterSceneView(View view)
+    {
+      if (disposed) throw new ObjectDisposedException(nameof(NavigationService));
+      if (view == null) throw new ArgumentNullException(nameof(view));
+      if (!view.TryGetComponent(out NavigationScreenInput input))
+        input = view.gameObject.AddComponent<NavigationScreenInput>();
+      else if (input.IsBound)
+        throw new InvalidOperationException($"View '{view.name}' already participates in navigation.");
+
+      view.BindSceneNavigation(this);
+      input.Bind(this);
+      sceneViews.Add(input);
+      ScrollIntoViewOnSelect.Install(view.transform);
+      RefreshScreenInput();
+      return Disposable.Create(() =>
+      {
+        if (!sceneViews.Remove(input)) return;
+        RefreshScreenInput();
+        if (input != null) input.Unbind();
+      });
+    }
+
     internal void NotifyNavigationTargetsChanged(View view) => navigationFocus.Invalidate(view);
+    internal void RequestNavigationFocus(View view) => navigationFocus.RequestNavigationFocus(view);
 
     public async UniTask<T> PushAsync<T>(ECanvasType canvasType, T prefab, CancellationToken token = default)
       where T : View
@@ -139,7 +172,7 @@ namespace MToolKit.Runtime.Navigation.Services
 
         newView.name = newView.name.Replace("(Clone)", "");
         container.InjectGameObject(newView.gameObject);
-        MToolKit.Runtime.UI.ScrollIntoViewOnSelect.Install(newView.transform);
+        ScrollIntoViewOnSelect.Install(newView.transform);
         // Install focus before Show can select a native text field.
         if (container.TryResolve<INativeFocusViewInstaller>(out var focusInstaller))
         {
@@ -374,6 +407,13 @@ namespace MToolKit.Runtime.Navigation.Services
           break;
         }
       }
+      if (next == null)
+        for (int index = sceneViews.Count - 1; index >= 0; index--)
+        {
+          var input = sceneViews[index];
+          if (input != null && input.Eligible && input.View.isActiveAndEnabled)
+            return input;
+        }
       return next;
     }
 
@@ -382,6 +422,10 @@ namespace MToolKit.Runtime.Navigation.Services
       if (disposed) return;
       disposed = true;
       navigationFocus.Dispose();
+      foreach (var input in sceneViews)
+        if (input != null)
+          input.Unbind();
+      sceneViews.Clear();
       gameplaySuppression?.Dispose();
       gameplaySuppression = null;
       fallbackBoundary?.Dispose();
@@ -406,10 +450,12 @@ namespace MToolKit.Runtime.Navigation.Services
     internal View View => view;
     internal GameObject Selection { get; set; }
     internal bool Eligible => !retired && isActiveAndEnabled;
+    internal bool IsBound => owner != null;
 
     internal void Bind(NavigationService service)
     {
       owner = service;
+      retired = false;
       view = GetComponent<View>();
       if (!TryGetComponent(out inputGate)) inputGate = gameObject.AddComponent<CanvasGroup>();
       SetFocused(false);
@@ -427,13 +473,7 @@ namespace MToolKit.Runtime.Navigation.Services
         inputGate.blocksRaycasts = false;
         inputGate.enabled = true;
       }
-      else if (value && suppressingInput)
-      {
-        suppressingInput = false;
-        inputGate.enabled = restoreEnabled;
-        inputGate.interactable = restoreInteractable;
-        inputGate.blocksRaycasts = restoreBlocksRaycasts;
-      }
+      else if (value) RestoreInputGate();
       if (focused == value) return;
       focused = value;
       view.NotifyScreenInputChanged(value);
@@ -444,6 +484,24 @@ namespace MToolKit.Runtime.Navigation.Services
       retired = true;
       SetFocused(false);
       owner.RefreshScreenInput();
+    }
+
+    internal void Unbind()
+    {
+      owner = null;
+      SetFocused(false);
+      RestoreInputGate();
+      Selection = null;
+      if (view != null) view.BindSceneNavigation(null);
+    }
+
+    private void RestoreInputGate()
+    {
+      if (!suppressingInput) return;
+      suppressingInput = false;
+      inputGate.enabled = restoreEnabled;
+      inputGate.interactable = restoreInteractable;
+      inputGate.blocksRaycasts = restoreBlocksRaycasts;
     }
 
     private void OnEnable() => owner?.RefreshScreenInput();

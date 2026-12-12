@@ -17,6 +17,7 @@ namespace MToolKit.Runtime.Navigation.Views
   {
     private static readonly Lazy<ILogger> logLazy = new(() => Log.Logger.ForContext<View>().ForFeature("Navigation.Views"));
     private static ILogger log => logLazy.Value ?? Logger.None;
+    private NavigationService sceneNavigation;
 
     public GameObject GameObject => gameObject;
 
@@ -35,16 +36,23 @@ namespace MToolKit.Runtime.Navigation.Views
     /// <summary>Notifies the owning navigation service after a subview or selectable collection changes.</summary>
     public void NotifyNavigationTargetsChanged()
     {
-      if (navigationService is NavigationService service)
+      if (sceneNavigation != null) sceneNavigation.NotifyNavigationTargetsChanged(this);
+      else if (navigationService is NavigationService service)
         service.NotifyNavigationTargetsChanged(this);
     }
+
+    /// <summary>Requests selection when a navigation command opened the view.</summary>
+    protected void RequestNavigationFocus()
+      => (sceneNavigation ?? navigationService as NavigationService)?.RequestNavigationFocus(this);
+
+    internal void BindSceneNavigation(NavigationService service) => sceneNavigation = service;
 
     [Inject]
     protected INavigationService navigationService { get; set; }
 
     /// <summary>Whether this view may execute its screen commands.</summary>
     public bool CanReceiveScreenInput => gameObject.activeInHierarchy &&
-      (navigationService is not IScreenInputScope scope || scope.CanReceiveScreenInput(this));
+      ((sceneNavigation ?? navigationService) is not IScreenInputScope scope || scope.CanReceiveScreenInput(this));
 
     /// <summary>Notifies screen commands when their routed view is covered or revealed.</summary>
     public event Action<bool> ScreenInputChanged;

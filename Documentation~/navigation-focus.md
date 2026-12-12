@@ -1,6 +1,6 @@
 # Native UI focus
 
-The navigation stacks determine which view receives input. `NavigationSystem.Focus` reports the owning view, its current valid selection, and its remembered, default, and available recovery targets. `GetOpenFocusScopes()` includes covered stack entries so diagnostics can distinguish open, visible, and input-owning views.
+The navigation service determines which view receives input. `NavigationSystem.Focus` reports the owning view, its current valid selection, and its remembered, default, and available recovery targets. `GetOpenFocusScopes()` includes covered stack entries and active scene views so diagnostics can distinguish open, visible, and input-owning views.
 
 Native Move, Submit, and Cancel establish navigation intent. Native pointer actions establish direct intent. The framework uses the current EventSystem and its configured Unity Input System bindings, so keyboard and controller navigation share the same focus rules. Mouse and touch can interact with controls directly. An input that arrives without a valid target can establish selection after native dispatch. A fresh Submit activates the recovered selection.
 
@@ -14,3 +14,9 @@ Native Move, Submit, and Cancel establish navigation intent. Native pointer acti
 Recovery preserves a valid current target. If it is invalid, recovery tries the remembered target, the view's proposed replacement, the authored default, and then the first eligible selectable in that scope. An empty scope can have no selection. A direct pointer gesture does not generate fallback selection. A remembered valid selection can be restored when the screen returns to the top.
 
 When a recovered target is inside a scroll view, the existing scroll-on-select component reveals it when layout is ready. The navigation service respects the native input fence during contextual ownership and ensures recovered selections stay within the owning view.
+
+## Scene-owned views
+
+Register an embedded modal screen with `NavigationSystem.RegisterSceneView(this)` after showing it. Dispose the returned registration when closing or disabling the view. The scene keeps responsibility for the object's lifetime. Stacked screens and modals take precedence and the last registered eligible scene view receives input when the stacks have no eligible view.
+
+Use `CanReceiveScreenInput` and `ScreenInputChanged` to control commands and hints. The owning view uses the navigation service's existing gameplay suppression. Call `RequestNavigationFocus()` if the view opens from a navigation shortcut such as a dedicated Pause binding. A pointer-driven opener can leave selection to direct interaction and the next navigation action.

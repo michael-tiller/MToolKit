@@ -71,6 +71,10 @@ namespace MToolKit.Runtime.Navigation
       ? stack.GetOpenFocusScopes()
       : Array.Empty<NavigationFocusState>();
 
+    /// <summary>Registers a scene-owned view with the persistent navigation service.</summary>
+    public IDisposable RegisterSceneView(View view)
+      => (navigationService as NavigationService)?.RegisterSceneView(view);
+
 
     [TabGroup("Config")]
     [SerializeField]
