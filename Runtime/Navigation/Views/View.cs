@@ -3,8 +3,10 @@
 using System;
 using MToolKit.Runtime.Navigation.Enums;
 using MToolKit.Runtime.Navigation.Interfaces;
+using MToolKit.Runtime.Navigation.Services;
 using Serilog;
 using UnityEngine;
+using UnityEngine.UI;
 using VContainer;
 using ILogger = Serilog.ILogger;
 using Logger = Serilog.Core.Logger;
@@ -23,6 +25,19 @@ namespace MToolKit.Runtime.Navigation.Views
 
     [field: SerializeField]
     public bool SelfDestruct { get; private set; } = true;
+
+    [field: SerializeField]
+    public Selectable DefaultNavigationTarget { get; private set; }
+
+    /// <summary>Supplies a contextual fallback, such as a neighboring row after a collection changes.</summary>
+    public virtual Selectable FindNavigationRecoveryTarget(GameObject previousSelection) => null;
+
+    /// <summary>Notifies the owning navigation service after a subview or selectable collection changes.</summary>
+    public void NotifyNavigationTargetsChanged()
+    {
+      if (navigationService is NavigationService service)
+        service.NotifyNavigationTargetsChanged(this);
+    }
 
     [Inject]
     protected INavigationService navigationService { get; set; }

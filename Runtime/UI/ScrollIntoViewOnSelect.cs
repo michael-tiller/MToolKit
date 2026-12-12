@@ -14,8 +14,13 @@ namespace MToolKit.Runtime.UI
     public static void Install(Transform root)
     {
       foreach (var control in root.GetComponentsInChildren<Selectable>(true))
-        if (control.GetComponent<ScrollIntoViewOnSelect>() == null)
-          control.gameObject.AddComponent<ScrollIntoViewOnSelect>();
+        InstallControl(control.gameObject);
+    }
+
+    internal static void InstallControl(GameObject control)
+    {
+      if (control.GetComponent<ScrollIntoViewOnSelect>() == null)
+        control.AddComponent<ScrollIntoViewOnSelect>();
     }
 
     public void OnSelect(BaseEventData eventData)

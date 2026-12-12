@@ -63,6 +63,14 @@ namespace MToolKit.Runtime.Navigation
     [Inject]
     private INavigationService navigationService;
 
+    /// <summary>Reports the live native navigation owner and its selection.</summary>
+    public NavigationFocusState Focus => navigationService is NavigationService stack ? stack.Focus : default;
+
+    /// <summary>Reports the open native navigation scopes, including covered views.</summary>
+    public IReadOnlyList<NavigationFocusState> GetOpenFocusScopes() => navigationService is NavigationService stack
+      ? stack.GetOpenFocusScopes()
+      : Array.Empty<NavigationFocusState>();
+
 
     [TabGroup("Config")]
     [SerializeField]
@@ -1000,7 +1008,7 @@ namespace MToolKit.Runtime.Navigation
       catch (Exception ex)
       {
         await RetireFailedModal(canvasType, placed);
-        log.ForMethod().Error("{0}: Failed to display modal: {1}", modalName, ex.Message);
+        log.ForMethod().Error(ex, "{0}: Failed to display modal: {1}", modalName, ex.Message);
       }
     }
 

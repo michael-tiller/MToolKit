@@ -31,6 +31,7 @@ namespace MToolKit.Runtime.Navigation.Services
     private readonly IObjectResolver container;
     private readonly Dictionary<ECanvasType, Stack<IView>> stacks;
     private readonly Dictionary<ECanvasType, Transform> canvases;
+    private readonly NativeNavigationFocus navigationFocus = new();
     private NavigationScreenInput currentInput;
     private IDisposable gameplaySuppression;
     private NativeUiInputBoundary fallbackBoundary;
@@ -47,6 +48,22 @@ namespace MToolKit.Runtime.Navigation.Services
         stacks[type] = new Stack<IView>();
     }
 
+    /// <summary>Reports the current input owner and selection without changing either.</summary>
+    public NavigationFocusState Focus => navigationFocus.State;
+
+    /// <summary>Returns open navigation scopes in stack order within each canvas.</summary>
+    public IReadOnlyList<NavigationFocusState> GetOpenFocusScopes()
+    {
+      var result = new List<NavigationFocusState>();
+      foreach (var pair in stacks)
+        foreach (var entry in pair.Value)
+          if (entry is View view && view != null && view.TryGetComponent(out NavigationScreenInput scope))
+            result.Add(navigationFocus.Inspect(scope));
+      return result;
+    }
+
+    internal void NotifyNavigationTargetsChanged(View view) => navigationFocus.Invalidate(view);
+
     public async UniTask<T> PushAsync<T>(ECanvasType canvasType, T prefab, CancellationToken token = default)
       where T : View
     {
@@ -60,7 +77,7 @@ namespace MToolKit.Runtime.Navigation.Services
 
       var stack = stacks[canvasType];
       bool stagedModal = prefab is ModalView;
-      if (!stagedModal && stack.Count > 0) stack.Peek()?.Hide();
+      TryGetTop(stack, out var previous);
 
       string targetName = prefab.name.Replace("(Clone)", "");
 
@@ -82,32 +99,21 @@ namespace MToolKit.Runtime.Navigation.Services
         }
       }
 
-      // --- 2) If found, move that existing view to top (pop everything above it) ---
+      // Existing views keep their state when they move within the stack.
       if (foundView != null)
       {
-        if (stagedModal)
+        token.ThrowIfCancellationRequested();
+        if (previous != null && previous != foundView)
         {
-          token.ThrowIfCancellationRequested();
-          if (stack.Count > 0) stack.Peek()?.Hide();
+          Cover(previous);
+          var above = new Stack<IView>();
+          while (TryGetTop(stack, out var item) && item != foundView)
+            above.Push(stack.Pop());
+          if (stack.Count > 0) stack.Pop();
+          while (above.Count > 0) stack.Push(above.Pop());
+          stack.Push(foundView);
         }
-        Stack<IView> tempStack = new();
-
-        // Pop until we get to our found item
-        while ((T)stacks[canvasType].Peek() != foundView)
-          tempStack.Push(stacks[canvasType].Pop());
-
-        // Now 'foundView' is on top
         foundView.Show();
-
-        // Optionally re‐push hidden views above it 
-        // If you want them truly removed, skip this part
-        while (tempStack.Count > 0)
-        {
-          IView hiddenView = tempStack.Pop();
-          hiddenView.Hide();
-          stacks[canvasType].Push(hiddenView);
-        }
-
         RefreshScreenInput();
         return foundView;
       }
@@ -155,8 +161,9 @@ namespace MToolKit.Runtime.Navigation.Services
           token.ThrowIfCancellationRequested();
           newView.gameObject.SetActive(false);
           newView.transform.SetParent(parent, false);
-          if (stack.Count > 0) stack.Peek()?.Hide();
         }
+        // A covered view remains in the stack. Hide retires self-destructing views.
+        if (TryGetTop(stack, out var covered)) Cover(covered);
         stack.Push(newView);
         placed = true;
         if (newView is not InterstitialAlertView)
@@ -212,34 +219,17 @@ namespace MToolKit.Runtime.Navigation.Services
     {
       log.ForMethod().Debug("PopAsync called for canvas: {0}", canvasType);
 
-      if (stacks[canvasType].Count == 0)
+      var stack = stacks[canvasType];
+      if (!TryGetTop(stack, out var closing))
       {
         log.ForMethod().Warning("Stack is empty for canvas: {0}", canvasType);
         return;
       }
 
       using var inputTransition = BeginInputTransition();
-      log.ForMethod().Verbose("Stack count before pop: {0}", stacks[canvasType].Count);
-
-      IView currentView = stacks[canvasType].Peek();
-      log.ForMethod().Verbose("Current view to hide: {0}", currentView?.GetType().Name ?? "NULL");
-
-      currentView?.Hide();
-      stacks[canvasType].Pop(); // Actually remove the view from the stack
-
-      log.ForMethod().Verbose("Stack count after pop: {0}", stacks[canvasType].Count);
-
-      if (stacks[canvasType].Count > 0)
-      {
-        IView nextView = stacks[canvasType].Peek();
-        log.ForMethod().Verbose("Next view to show: {0}", nextView?.GetType().Name ?? "NULL");
-        nextView?.Show();
-        log.ForMethod().Verbose("Called Show() on next view");
-      }
-      else
-      {
-        log.ForMethod().Verbose("No next view to show - stack {0} is empty", canvasType);
-      }
+      stack.Pop();
+      closing.Hide();
+      if (TryGetTop(stack, out var next)) next.Show();
 
       RefreshScreenInput();
       await UniTask.Yield();
@@ -247,20 +237,37 @@ namespace MToolKit.Runtime.Navigation.Services
 
     public async UniTask ClearStackAsync(ECanvasType canvasType, CancellationToken token = default)
     {
-      while (stacks[canvasType].Count > 0)
+      while (TryGetTop(stacks[canvasType], out _))
         await PopAsync(canvasType, token);
     }
 
     public bool TryPeek(ECanvasType canvasType, out IView view)
     {
-      if (stacks[canvasType].Count > 0)
-      {
-        view = stacks[canvasType].Peek();
-        return true;
-      }
+      bool found = TryGetTop(stacks[canvasType], out var top);
+      view = top;
+      return found;
+    }
 
+    private static bool TryGetTop(Stack<IView> stack, out View view)
+    {
+      while (stack.Count > 0)
+      {
+        if (stack.Peek() is View live && live != null)
+        {
+          view = live;
+          return true;
+        }
+        stack.Pop();
+      }
       view = null;
       return false;
+    }
+
+    private void Cover(View view)
+    {
+      var events = EventSystem.current;
+      if (events != null) navigationFocus.RememberCurrent(events.currentSelectedGameObject);
+      view.gameObject.SetActive(false);
     }
 
     /// <summary>
@@ -275,6 +282,7 @@ namespace MToolKit.Runtime.Navigation.Services
       if (view.SelfDestruct)
       {
         if (view.TryGetComponent(out NavigationScreenInput input)) input.Retire();
+        view.gameObject.SetActive(false);
         Object.Destroy(view.gameObject);
       }
       else
@@ -305,14 +313,18 @@ namespace MToolKit.Runtime.Navigation.Services
       if (disposed) return;
       var previousInput = currentInput;
       var next = FindScreenInput();
-      if (ReferenceEquals(previousInput, next)) return;
+      if (ReferenceEquals(previousInput, next))
+      {
+        navigationFocus.Invalidate(next != null ? next.View : null);
+        return;
+      }
 
       using var inputTransition = BeginInputTransition();
       var events = EventSystem.current;
       var selected = events != null ? events.currentSelectedGameObject : null;
       bool previousHadSelection = previousInput != null && selected != null &&
                                    selected.transform.IsChildOf(previousInput.transform);
-      if (previousHadSelection) previousInput.Selection = selected;
+      if (previousHadSelection) navigationFocus.RememberCurrent(selected);
       currentInput = next;
       if (previousInput != null) previousInput.SetFocused(false);
       if (next != null)
@@ -328,16 +340,13 @@ namespace MToolKit.Runtime.Navigation.Services
         gameplaySuppression = null;
       }
 
+      navigationFocus.ChangeOwner(next);
       if (events == null || events.alreadySelecting) return;
       var currentSelection = events.currentSelectedGameObject;
       bool hasNextSelection = currentSelection != null && next != null &&
                               currentSelection.transform.IsChildOf(next.transform);
       if (hasNextSelection && currentSelection == selected) return;
-      var restore = next != null ? next.Selection : null;
-      if (restore != null && restore.activeInHierarchy &&
-          restore.TryGetComponent<Selectable>(out var button) && button.IsInteractable())
-        events.SetSelectedGameObject(restore);
-      else if (!hasNextSelection && currentSelection != null && (previousHadSelection || next != null))
+      if (!hasNextSelection && currentSelection != null && (previousHadSelection || next != null))
         events.SetSelectedGameObject(null);
     }
 
@@ -372,6 +381,7 @@ namespace MToolKit.Runtime.Navigation.Services
     {
       if (disposed) return;
       disposed = true;
+      navigationFocus.Dispose();
       gameplaySuppression?.Dispose();
       gameplaySuppression = null;
       fallbackBoundary?.Dispose();
@@ -393,6 +403,7 @@ namespace MToolKit.Runtime.Navigation.Services
     private bool retired;
     private bool focused;
     private View view;
+    internal View View => view;
     internal GameObject Selection { get; set; }
     internal bool Eligible => !retired && isActiveAndEnabled;
 
@@ -437,5 +448,6 @@ namespace MToolKit.Runtime.Navigation.Services
 
     private void OnEnable() => owner?.RefreshScreenInput();
     private void OnDisable() => owner?.RefreshScreenInput();
+    private void OnTransformChildrenChanged() => owner?.NotifyNavigationTargetsChanged(view);
   }
 }

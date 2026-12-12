@@ -50,6 +50,7 @@ namespace MToolKit.Runtime.Input
     private static readonly Dictionary<EventSystem, NativeUiInputBoundary> owners = new();
     // Ownership transfer is transactional and must complete before optional observers run.
     internal static event Action<EventSystem, NativeUiInputBoundary> OwnershipCreated;
+    internal static event Action<EventSystem> NavigationResumed;
 
     /// <summary>Raised synchronously after an endpoint boundary is created.</summary>
     public static event Action<EventSystem, NativeUiInputBoundary> Created;
@@ -428,6 +429,7 @@ namespace MToolKit.Runtime.Input
       if (!IsNeutral() || EventSystem.current != events || events.currentInputModule != module || !module.isActiveAndEnabled)
         yield break;
       events.sendNavigationEvents = desiredNavigation;
+      if (desiredNavigation) NavigationResumed?.Invoke(events);
       if (menuLeases != 0) { navigationExposed = true; yield break; }
       fencing = false;
       FinishTransitionIfIdle();

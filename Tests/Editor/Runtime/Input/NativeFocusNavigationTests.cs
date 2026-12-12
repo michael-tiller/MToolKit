@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using Cysharp.Threading.Tasks;
+using MToolKit.Runtime.Input;
 using MToolKit.Runtime.Input.Contexts;
 using MToolKit.Runtime.Navigation.Enums;
 using MToolKit.Runtime.Navigation.Interfaces;
@@ -10,7 +11,12 @@ using MToolKit.Runtime.Navigation.Services;
 using MToolKit.Runtime.Navigation.Views;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
+using UnityEngine.InputSystem.UI;
 using UnityEngine.TestTools;
+using UnityEngine.UI;
 using VContainer;
 using Object = UnityEngine.Object;
 
@@ -36,6 +42,313 @@ namespace MToolKit.Tests.Editor.Runtime.Input
       prepare.Invoke(null, null);
       yield return new EnterPlayMode();
       yield return ExerciseAuthoredGroup().ToCoroutine();
+    }
+
+    [UnityTest]
+    public IEnumerator NavigationRecoversDisabledSelectionWithoutChangingScreenOwner()
+    {
+      var prepare = typeof(InputDirectGestureNativeTests).GetMethod("PrepareEmptyPlayMode",
+        BindingFlags.NonPublic | BindingFlags.Static);
+      Assert.That(prepare, Is.Not.Null);
+      prepare.Invoke(null, null);
+      yield return new EnterPlayMode();
+      yield return ExerciseSameOwnerRecovery().ToCoroutine();
+    }
+
+    private static async UniTask ExerciseSameOwnerRecovery()
+    {
+      using var fixture = new FocusEndpoint();
+      var prefab = fixture.CreatePrefab<NativeFocusNavigationProbeView>("Focus recovery view");
+      fixture.AddButton(prefab.transform, "Selected");
+      fixture.AddButton(prefab.transform, "Replacement");
+      var view = await fixture.Navigation.PushAsync(ECanvasType.Popup, prefab);
+      await fixture.AfterDispatch();
+      var first = view.transform.Find("Selected").GetComponent<Button>();
+      var replacement = view.transform.Find("Replacement").gameObject;
+      fixture.Events.SetSelectedGameObject(first.gameObject);
+      first.enabled = false;
+      int movements = 0;
+      fixture.Move.performed += _ => movements++;
+
+      await fixture.Press(fixture.Keyboard, new KeyboardState(Key.DownArrow));
+
+      Assert.That(movements, Is.GreaterThan(0), "The actual native Move action received the arrow key.");
+      Assert.That(view.CanReceiveScreenInput, Is.True, "It is still the same navigation owner.");
+      Assert.That(fixture.Events.currentSelectedGameObject, Is.SameAs(replacement),
+        "Keyboard navigation recovers from a disabled selection within the same screen.");
+    }
+
+    [UnityTest]
+    public IEnumerator SameCanvasChildModalCoversAndRestoresSelfDestructParent()
+    {
+      PrepareFocusPlayMode();
+      yield return new EnterPlayMode();
+      yield return ExerciseNestedModal().ToCoroutine();
+    }
+
+    private static async UniTask ExerciseNestedModal()
+    {
+      using var fixture = new FocusEndpoint();
+      var parentPrefab = fixture.CreatePrefab<ModalView>("Parent modal");
+      fixture.AddButton(parentPrefab.transform, "First parent choice");
+      fixture.AddButton(parentPrefab.transform, "Remembered parent choice");
+      var childPrefab = fixture.CreatePrefab<ModalView>("Child modal");
+      fixture.AddButton(childPrefab.transform, "Child choice");
+
+      var parent = await fixture.Navigation.PushAsync(ECanvasType.Popup, parentPrefab);
+      await fixture.AfterDispatch();
+      Assert.That(parent.SelfDestruct, Is.True);
+      Assert.That(parent.CanReceiveScreenInput, Is.True);
+      var remembered = parent.transform.Find("Remembered parent choice").gameObject;
+      fixture.Events.SetSelectedGameObject(remembered);
+      await fixture.AfterDispatch();
+
+      var child = await fixture.Navigation.PushAsync(ECanvasType.Popup, childPrefab);
+      await fixture.AfterDispatch();
+      Assert.That(parent != null, Is.True, "Covering a self-destruct modal must not retire it.");
+      Assert.That(parent.CanReceiveScreenInput, Is.False);
+      Assert.That(child.CanReceiveScreenInput, Is.True);
+      Assert.That(fixture.Navigation.TryPeek(ECanvasType.Popup, out var top) && top == child, Is.True);
+      fixture.Events.SetSelectedGameObject(child.transform.Find("Child choice").gameObject);
+
+      await fixture.Navigation.PopAsync(ECanvasType.Popup);
+      await fixture.AfterDispatch();
+      Assert.That(child == null, Is.True, "Popping retires the actual child.");
+      Assert.That(parent.CanReceiveScreenInput, Is.True);
+      Assert.That(fixture.Navigation.TryPeek(ECanvasType.Popup, out top) && top == parent, Is.True);
+      Assert.That(fixture.Events.currentSelectedGameObject, Is.SameAs(remembered));
+    }
+
+    [UnityTest]
+    public IEnumerator PointerRemainsDirectAndNavigationRecoversAfterNativeDispatch()
+    {
+      PrepareFocusPlayMode();
+      yield return new EnterPlayMode();
+      yield return ExerciseFocusLifecycle().ToCoroutine();
+    }
+
+    private static async UniTask ExerciseFocusLifecycle()
+    {
+      using var fixture = new FocusEndpoint();
+      var prefab = fixture.CreatePrefab<NativeFocusLifecycleProbeView>("Selection lifecycle view");
+      var rows = new GameObject("Rows", typeof(RectTransform)).transform;
+      rows.SetParent(prefab.transform, false);
+      fixture.AddButton(rows, "Original row");
+      var pointerOnly = fixture.AddButton(prefab.transform, "Direct pointer choice", navigable: false);
+      var pointerRect = (RectTransform)pointerOnly.transform;
+      pointerRect.anchorMin = pointerRect.anchorMax = new Vector2(.5f, .5f);
+      pointerRect.sizeDelta = new Vector2(200, 100);
+
+      var view = await fixture.Navigation.PushAsync(ECanvasType.Popup, prefab);
+      await fixture.AfterDispatch();
+      var original = view.transform.Find("Rows/Original row").GetComponent<Button>();
+      var direct = view.transform.Find("Direct pointer choice").GetComponent<Button>();
+      int directInvocations = 0, navigationInvocations = 0;
+      direct.onClick.AddListener(() => directInvocations++);
+      original.onClick.AddListener(() => navigationInvocations++);
+      Assert.That(fixture.Events.currentSelectedGameObject, Is.Null);
+
+      await fixture.Click(direct);
+      Assert.That(directInvocations, Is.EqualTo(1));
+      Assert.That(fixture.Events.currentSelectedGameObject, Is.Null, "A pointer-only action must not trigger focus recovery.");
+
+      await fixture.Press(fixture.Keyboard, new KeyboardState(Key.Enter));
+      Assert.That(navigationInvocations, Is.Zero, "Submit cannot activate a replacement selected during that press.");
+
+      await fixture.Click(direct);
+      Assert.That(fixture.Events.currentSelectedGameObject, Is.Null, "Return to pointer intent with no navigable selection.");
+      await fixture.Press(fixture.Keyboard, new KeyboardState(Key.DownArrow));
+      Assert.That(fixture.Events.currentSelectedGameObject, Is.SameAs(original.gameObject));
+      Assert.That(navigationInvocations, Is.Zero);
+
+      await fixture.Click(direct);
+      Object.Destroy(original.gameObject);
+      var replacement = fixture.AddButton(view.transform.Find("Rows"), "Replacement row");
+      replacement.onClick.AddListener(() => navigationInvocations++);
+      view.PreferredReplacement = replacement;
+      view.NotifyNavigationTargetsChanged();
+      await fixture.AfterDispatch();
+      Assert.That(fixture.Events.currentSelectedGameObject, Is.Null, "Rebuilding in pointer mode leaves selection empty.");
+
+      await fixture.Press(fixture.Gamepad, new GamepadState { leftStick = Vector2.down });
+      Assert.That(view.CanReceiveScreenInput, Is.True);
+      Assert.That(fixture.Events.currentSelectedGameObject, Is.SameAs(replacement.gameObject));
+      Assert.That(navigationInvocations, Is.Zero);
+      await fixture.Press(fixture.Gamepad, new GamepadState().WithButton(GamepadButton.South));
+      Assert.That(navigationInvocations, Is.EqualTo(1));
+    }
+
+    private static void PrepareFocusPlayMode() =>
+      typeof(InputDirectGestureNativeTests).GetMethod("PrepareEmptyPlayMode", BindingFlags.NonPublic | BindingFlags.Static)
+        .Invoke(null, null);
+
+    private sealed class FocusEndpoint : IDisposable
+    {
+      private readonly GameObject canvas;
+      private readonly GameObject endpoint;
+      private readonly InputActionAsset bindings;
+      private readonly InputService inputSource;
+      private readonly InputActionMap nativeMap;
+      private readonly IObjectResolver container;
+      private readonly List<InputActionReference> references = new();
+      private readonly InputSettings.UpdateMode updateMode;
+      private readonly InputSettings.BackgroundBehavior backgroundBehavior;
+      private readonly InputSettings.EditorInputBehaviorInPlayMode editorInputBehavior;
+      private readonly bool playerUpdates;
+      private const string PlayerUpdates = "RUN_PLAYER_UPDATES_IN_EDIT_MODE";
+
+      public Keyboard Keyboard { get; }
+      public Gamepad Gamepad { get; }
+      private Mouse Mouse { get; }
+      public EventSystem Events { get; }
+      public InputSystemUIInputModule Module { get; }
+      public INavigationService Navigation { get; }
+      public InputAction Move { get; }
+
+      public FocusEndpoint()
+      {
+        var settings = InputSystem.settings;
+        updateMode = settings.updateMode;
+        backgroundBehavior = settings.backgroundBehavior;
+        editorInputBehavior = settings.editorInputBehaviorInPlayMode;
+        var query = typeof(InputSettings).GetMethod("IsFeatureEnabled", BindingFlags.Instance | BindingFlags.NonPublic);
+        playerUpdates = (bool)query.Invoke(settings, new object[] { PlayerUpdates });
+        settings.updateMode = InputSettings.UpdateMode.ProcessEventsInDynamicUpdate;
+        settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+        // The batch editor has no focused Game View. Route owned virtual devices
+        // to the game rather than the editor's keyboard and pointer path.
+        settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+        settings.SetInternalFeatureFlag(PlayerUpdates, true);
+
+        Keyboard = InputSystem.AddDevice<Keyboard>();
+        Gamepad = InputSystem.AddDevice<Gamepad>();
+        Mouse = InputSystem.AddDevice<Mouse>();
+        canvas = new GameObject("Focus canvas", typeof(RectTransform), typeof(Canvas), typeof(GraphicRaycaster));
+        canvas.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
+        endpoint = new GameObject("Focus endpoint", typeof(EventSystem));
+        endpoint.SetActive(false);
+        Events = endpoint.GetComponent<EventSystem>();
+        bindings = ScriptableObject.CreateInstance<InputActionAsset>();
+        var map = bindings.AddActionMap("UI");
+        var move = map.AddAction("Navigate", InputActionType.PassThrough, expectedControlLayout: "Vector2");
+        move.AddCompositeBinding("2DVector")
+          .With("Up", "<Keyboard>/upArrow").With("Down", "<Keyboard>/downArrow")
+          .With("Left", "<Keyboard>/leftArrow").With("Right", "<Keyboard>/rightArrow");
+        move.AddBinding("<Gamepad>/leftStick");
+        var submit = map.AddAction("Submit", InputActionType.Button, "<Keyboard>/enter");
+        submit.AddBinding("<Gamepad>/buttonSouth");
+        map.AddAction("Point", InputActionType.PassThrough, expectedControlLayout: "Vector2")
+          .AddBinding("<Mouse>/position");
+        map.AddAction("Click", InputActionType.PassThrough, expectedControlLayout: "Button")
+          .AddBinding("<Mouse>/leftButton");
+        inputSource = InputService.CreateScoped();
+        inputSource.Initialize(bindings);
+        nativeMap = inputSource.RuntimeActions.FindActionMap("UI", true);
+        nativeMap.devices = new InputDevice[] { Keyboard, Gamepad, Mouse };
+        nativeMap.Enable();
+        Move = nativeMap.FindAction("Navigate", true);
+        var module = Module = endpoint.AddComponent<InputSystemUIInputModule>();
+        module.deselectOnBackgroundClick = true;
+        module.actionsAsset = inputSource.RuntimeActions;
+        module.move = Reference(Move);
+        module.submit = Reference(nativeMap.FindAction("Submit", true));
+        module.point = Reference(nativeMap.FindAction("Point", true));
+        module.leftClick = Reference(nativeMap.FindAction("Click", true));
+        endpoint.SetActive(true);
+        EventSystem.current = Events;
+
+        var builder = new ContainerBuilder();
+        var canvases = new Dictionary<ECanvasType, Transform> { [ECanvasType.Popup] = canvas.transform };
+        builder.Register<INavigationService>(resolver => new NavigationService(resolver, canvases), Lifetime.Singleton);
+        container = builder.Build();
+        Navigation = container.Resolve<INavigationService>();
+      }
+
+      private InputActionReference Reference(InputAction action)
+      {
+        var reference = InputActionReference.Create(action);
+        references.Add(reference);
+        return reference;
+      }
+
+      public T CreatePrefab<T>(string name) where T : View
+      {
+        var prefab = new GameObject(name, typeof(RectTransform));
+        prefab.SetActive(false);
+        prefab.transform.SetParent(canvas.transform, false);
+        return prefab.AddComponent<T>();
+      }
+
+      public Button AddButton(Transform parent, string name, bool navigable = true)
+      {
+        var instance = navigable
+          ? new GameObject(name, typeof(RectTransform), typeof(Button))
+          : new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
+        instance.transform.SetParent(parent, false);
+        var button = instance.GetComponent<Button>();
+        if (!navigable) button.targetGraphic = instance.GetComponent<Image>();
+        button.navigation = new UnityEngine.UI.Navigation
+        {
+          mode = navigable ? UnityEngine.UI.Navigation.Mode.Explicit : UnityEngine.UI.Navigation.Mode.None
+        };
+        return button;
+      }
+
+      public async UniTask AfterDispatch()
+      {
+        await UniTask.NextFrame(PlayerLoopTiming.LastPostLateUpdate);
+        Canvas.ForceUpdateCanvases();
+      }
+
+      public async UniTask Press<T>(InputDevice device, T state) where T : struct, IInputStateTypeInfo
+      {
+        Dispatch(device, state);
+        InputSystem.QueueStateEvent(device, default(T));
+        InputSystem.Update();
+        await AfterDispatch();
+      }
+
+      public async UniTask Click(Button button)
+      {
+        var rect = (RectTransform)button.transform;
+        var position = RectTransformUtility.WorldToScreenPoint(null, rect.TransformPoint(rect.rect.center));
+        Dispatch(Mouse, new MouseState { position = position });
+        Dispatch(Mouse, new MouseState { position = position }.WithButton(MouseButton.Left));
+        Dispatch(Mouse, new MouseState { position = position });
+        await AfterDispatch();
+      }
+
+      private void Dispatch<T>(InputDevice device, T state) where T : struct, IInputStateTypeInfo
+      {
+        Assert.That(EventSystem.current, Is.SameAs(Events));
+        Assert.That(Events.currentInputModule, Is.SameAs(Module));
+        Assert.That(Module.move.action, Is.SameAs(Move));
+        Assert.That(Move.enabled, Is.True, "The owned runtime map must drive the endpoint.");
+        InputSystem.QueueStateEvent(device, state);
+        InputSystem.Update();
+        Module.Process();
+        Canvas.ForceUpdateCanvases();
+      }
+
+      public void Dispose()
+      {
+        container.Dispose();
+        endpoint.SetActive(false);
+        nativeMap.Disable();
+        inputSource.Dispose();
+        InputSystem.RemoveDevice(Mouse);
+        InputSystem.RemoveDevice(Gamepad);
+        InputSystem.RemoveDevice(Keyboard);
+        Object.Destroy(endpoint);
+        Object.Destroy(canvas);
+        foreach (var reference in references) Object.Destroy(reference);
+        Object.Destroy(bindings);
+        var settings = InputSystem.settings;
+        settings.SetInternalFeatureFlag(PlayerUpdates, playerUpdates);
+        settings.editorInputBehaviorInPlayMode = editorInputBehavior;
+        settings.backgroundBehavior = backgroundBehavior;
+        settings.updateMode = updateMode;
+      }
     }
 
     private static async UniTask ExerciseAuthoredGroup()
@@ -132,6 +445,15 @@ namespace MToolKit.Tests.Editor.Runtime.Input
       InstalledBeforeShow = Probe != null && Probe.InstallCalls == 1;
       base.Show();
     }
+  }
+
+
+  public sealed class NativeFocusLifecycleProbeView : View
+  {
+    public Selectable PreferredReplacement { get; set; }
+
+    public override Selectable FindNavigationRecoveryTarget(GameObject previousSelection)
+      => PreferredReplacement;
   }
 
   public sealed class NativeFocusNavigationProbeInstaller : INativeFocusViewInstaller
