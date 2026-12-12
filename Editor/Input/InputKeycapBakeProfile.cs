@@ -118,9 +118,9 @@ namespace MToolKit.Editor.Input
       for (char c = '0'; c <= '9'; c++) keys.Add(new Key { ControlPath = c.ToString(), SpriteName = "keycap-" + c, Label = c.ToString() });
       // New named keys fit the configured caption; existing serialized keys keep their authored widths.
       Add("enter", "Enter"); Add("backspace", "Backspace"); Add("space", "Space");
-      Add("leftShift", "LShift"); Add("rightShift", "RShift");
+      Add("shift", "Shift"); Add("leftShift", "LShift"); Add("rightShift", "RShift");
       Add("tab", "Tab"); Add("escape", "Escape");
-      Add("leftCtrl", "LCtrl"); Add("rightCtrl", "RCtrl");
+      Add("ctrl", "Ctrl"); Add("leftCtrl", "LCtrl"); Add("rightCtrl", "RCtrl");
       Add("leftAlt", "LAlt"); Add("rightAlt", "RAlt");
       Add("upArrow", "Up Arrow"); Add("downArrow", "Down Arrow");
       Add("leftArrow", "Left Arrow"); Add("rightArrow", "Right Arrow");

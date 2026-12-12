@@ -114,10 +114,15 @@ namespace MToolKit.Runtime.Input
     /// <summary>Contributes a coexistence policy until the returned lease is disposed.</summary>
     /// <remarks>All active policies must agree that actions are exclusive before a conflict is exempted.</remarks>
     public IDisposable RegisterConflictPolicy(IInputBindingConflictPolicy policy)
+      => AddConflictPolicy(new ConflictPolicyLease(this, policy ?? throw new ArgumentNullException(nameof(policy)), null));
+
+    /// <summary>Contributes binding-level shortcut exemptions without voting on action-level exclusivity.</summary>
+    public IDisposable RegisterShortcutConflictPolicy(IInputShortcutConflictPolicy policy)
+      => AddConflictPolicy(new ConflictPolicyLease(this, null, policy ?? throw new ArgumentNullException(nameof(policy))));
+
+    private IDisposable AddConflictPolicy(ConflictPolicyLease lease)
     {
       if (disposed) throw new ObjectDisposedException(nameof(InputRebinderService));
-      if (policy == null) throw new ArgumentNullException(nameof(policy));
-      var lease = new ConflictPolicyLease(this, policy);
       conflictPolicies.Add(lease);
       conflictPolicyGeneration++;
       return lease;
@@ -126,9 +131,15 @@ namespace MToolKit.Runtime.Input
     private sealed class ConflictPolicyLease : IDisposable
     {
       private InputRebinderService owner;
-      internal ConflictPolicyLease(InputRebinderService owner, IInputBindingConflictPolicy policy)
-      { this.owner = owner; Policy = policy; }
-      internal IInputBindingConflictPolicy Policy { get; }
+      internal ConflictPolicyLease(InputRebinderService owner, IInputBindingConflictPolicy actionPolicy,
+        IInputShortcutConflictPolicy shortcutPolicy)
+      {
+        this.owner = owner;
+        ActionPolicy = actionPolicy;
+        ShortcutPolicy = shortcutPolicy;
+      }
+      internal IInputBindingConflictPolicy ActionPolicy { get; }
+      internal IInputShortcutConflictPolicy ShortcutPolicy { get; }
       internal bool IsActive => owner != null;
       internal void Retire() => owner = null;
       public void Dispose()
@@ -149,7 +160,8 @@ namespace MToolKit.Runtime.Input
       var leases = conflictPolicies.ToArray();
       foreach (var lease in leases)
       {
-        if (!lease.IsActive || lease.Policy.CanCoexist(first, second)) return false;
+        if (lease.ActionPolicy == null) continue;
+        if (!lease.IsActive || lease.ActionPolicy.CanCoexist(first, second)) return false;
         hasPolicy = true;
       }
       // A policy changing during evaluation cannot establish a stable exemption.
@@ -449,9 +461,17 @@ namespace MToolKit.Runtime.Input
           if (!ReferenceEquals(currentRebindingOperation, operation)) return;
           string newPath = selectedPath;
 
-          // Check for conflicts
-          bool conflict = string.IsNullOrEmpty(newPath) || partIndex >= action.bindings.Count ||
-              action.bindings[partIndex].id != bindingId || CheckBindingConflict(action, partIndex, newPath);
+          int nextPartIndex = partIndex + 1;
+          bool hasNextPart = IsCompositePart(action, nextPartIndex);
+          bool validPart = !string.IsNullOrEmpty(newPath) && IsCompositePart(action, partIndex)
+            && action.bindings[partIndex].id == bindingId;
+          if (validPart) compositeDraft.Add(new StagedCompositeBinding(partIndex, bindingId, newPath));
+
+          // A shortcut must be checked using the two staged parts rather than either old part.
+          bool isShortcut = validPart && TryGetShortcutParts(action, partIndex, out _, out _);
+          bool conflict = !validPart || (isShortcut
+            ? !hasNextPart && CheckBindingConflict(action, partIndex, newPath, compositeDraft)
+            : CheckBindingConflict(action, partIndex, newPath));
           if (!ReferenceEquals(currentRebindingOperation, operation)) return;
           if (conflict)
           {
@@ -464,11 +484,7 @@ namespace MToolKit.Runtime.Input
 
           log.ForMethod().Information("Composite part rebinding completed for {ActionName} part {PartIndex} to {NewPath}",
             action.name, partIndex, newPath);
-          compositeDraft.Add(new StagedCompositeBinding(partIndex, bindingId, newPath));
-
-          // Check if there are more parts to rebind
-          int nextPartIndex = partIndex + 1;
-          if (nextPartIndex < action.bindings.Count && action.bindings[nextPartIndex].isPartOfComposite)
+          if (hasNextPart)
           {
             currentRebindingOperation.Dispose();
             currentRebindingOperation = null;
@@ -640,11 +656,17 @@ namespace MToolKit.Runtime.Input
     /// <param name="newBindingPath">The new binding path</param>
     /// <returns>True if there's a conflict</returns>
     public bool CheckBindingConflict(InputAction action, int bindingIndex, string newBindingPath)
+      => CheckBindingConflict(action, bindingIndex, newBindingPath, null);
+
+    private bool CheckBindingConflict(InputAction action, int bindingIndex, string newBindingPath,
+      IReadOnlyList<StagedCompositeBinding> draft)
     {
       action = actionSource?.ResolveRuntimeAction(action) ?? action;
       if (action == null || string.IsNullOrEmpty(newBindingPath))
         return false;
 
+      var shortcut = GetShortcut(action, bindingIndex, newBindingPath, draft);
+      bool isCompositePart = IsCompositePart(action, bindingIndex);
       foreach (InputAction registeredAction in registeredActions.Keys)
       {
         if (ReferenceEquals(registeredAction, action) ||
@@ -652,18 +674,129 @@ namespace MToolKit.Runtime.Input
 
         for (int i = 0; i < registeredAction.bindings.Count; i++)
         {
-          InputBinding binding = registeredAction.bindings[i];
-          if (!binding.isComposite && string.Equals(binding.effectivePath, newBindingPath, StringComparison.OrdinalIgnoreCase))
+          var binding = registeredAction.bindings[i];
+          if (binding.isComposite || string.IsNullOrEmpty(binding.effectivePath)) continue;
+          var other = GetShortcut(registeredAction, i, null, null);
+          if (shortcut.IsKnown && other.IsKnown)
           {
-            string conflictMessage = $"Binding conflict: {newBindingPath} is already used by {registeredAction.name}";
-            OnBindingConflictDetected.OnNext(conflictMessage);
-            OnBindingConflictFound.OnNext((newBindingPath, registeredAction, i));
-            return true;
+            if (i != other.TriggerIndex || !shortcut.IsComplete || !other.IsComplete
+                || !SamePath(shortcut.Trigger, other.Trigger) || !ModifiersOverlap(shortcut.Modifier, other.Modifier)) continue;
           }
+          else if (shortcut.IsKnown && !binding.isPartOfComposite)
+          {
+            if (!ConflictsWithStandalone(action, shortcut, registeredAction, binding.effectivePath)) continue;
+          }
+          else if (other.IsKnown && !isCompositePart)
+          {
+            bool isModifier = i != other.TriggerIndex;
+            bool overlaps = isModifier ? ModifiersOverlap(other.Modifier, newBindingPath) : SamePath(other.Trigger, newBindingPath);
+            if (!other.IsComplete || !overlaps || ShortcutOverlapIsAllowed(registeredAction, action, newBindingPath, isModifier)) continue;
+          }
+          else if (!SamePath(binding.effectivePath, newBindingPath)) continue;
+
+          string conflictMessage = $"Binding conflict: {newBindingPath} is already used by {registeredAction.name}";
+          OnBindingConflictDetected.OnNext(conflictMessage);
+          OnBindingConflictFound.OnNext((newBindingPath, registeredAction, i));
+          return true;
         }
       }
 
       return false;
+    }
+
+    private bool ConflictsWithStandalone(InputAction chordAction, ModifierShortcut chord, InputAction standalone, string path)
+      => chord.IsComplete && ((SamePath(chord.Trigger, path) && !ShortcutOverlapIsAllowed(chordAction, standalone, path, false))
+                           || (ModifiersOverlap(chord.Modifier, path) && !ShortcutOverlapIsAllowed(chordAction, standalone, path, true)));
+
+    private bool ShortcutOverlapIsAllowed(InputAction shortcut, InputAction standalone, string path, bool isModifier)
+    {
+      int generation = conflictPolicyGeneration;
+      foreach (var lease in conflictPolicies.ToArray())
+        if (lease.IsActive && lease.ShortcutPolicy?.AllowsShortcutOverlap(shortcut, standalone, path, isModifier) == true)
+          return generation == conflictPolicyGeneration;
+      return false;
+    }
+
+    private readonly struct ModifierShortcut
+    {
+      internal readonly string Modifier;
+      internal readonly string Trigger;
+      internal readonly int TriggerIndex;
+      internal bool IsKnown => Modifier != null;
+      internal bool IsComplete => !string.IsNullOrEmpty(Modifier) && !string.IsNullOrEmpty(Trigger);
+
+      internal ModifierShortcut(string modifier, string trigger, int triggerIndex)
+      {
+        Modifier = modifier ?? string.Empty;
+        Trigger = trigger ?? string.Empty;
+        TriggerIndex = triggerIndex;
+      }
+    }
+
+    private static ModifierShortcut GetShortcut(InputAction action, int partIndex, string proposedPath,
+      IReadOnlyList<StagedCompositeBinding> draft)
+    {
+      if (!TryGetShortcutParts(action, partIndex, out int modifier, out int trigger)) return default;
+      return new ModifierShortcut(
+        ProposedPath(action, modifier, partIndex, proposedPath, draft),
+        ProposedPath(action, trigger, partIndex, proposedPath, draft),
+        trigger);
+    }
+
+    private static bool TryGetShortcutParts(InputAction action, int partIndex, out int modifier, out int trigger)
+    {
+      modifier = -1;
+      trigger = -1;
+      if (!IsCompositePart(action, partIndex)) return false;
+
+      int root = partIndex - 1;
+      while (root > 0 && IsCompositePart(action, root)) root--;
+      if (root < 0 || !action.bindings[root].isComposite) return false;
+
+      string type = InputBindingResolver.CompositeType(action.bindings[root].effectivePath);
+      bool legacy = SamePath(type, "ButtonWithOneModifier");
+      if (!legacy && !SamePath(type, "OneModifier")) return false;
+      if (!IsCompositePart(action, root + 2) || IsCompositePart(action, root + 3)) return false;
+
+      int first = root + 1;
+      int second = root + 2;
+      if (SamePath(action.bindings[second].name, "modifier"))
+        (first, second) = (second, first);
+      if (!SamePath(action.bindings[first].name, "modifier")
+          || !SamePath(action.bindings[second].name, legacy ? "button" : "binding")) return false;
+
+      modifier = first;
+      trigger = second;
+      return true;
+    }
+
+    private static string ProposedPath(InputAction action, int index, int proposedIndex, string proposedPath,
+      IReadOnlyList<StagedCompositeBinding> draft)
+    {
+      if (index == proposedIndex && proposedPath != null)
+        return proposedPath;
+      if (draft != null)
+        foreach (var part in draft)
+          if (part.Index == index) return part.Path;
+      return action.bindings[index].effectivePath;
+    }
+
+    private static bool IsCompositePart(InputAction action, int index)
+      => index >= 0 && index < action.bindings.Count && action.bindings[index].isPartOfComposite;
+
+    private static bool SamePath(string first, string second)
+      => string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
+
+    private static bool ModifiersOverlap(string first, string second)
+      => SamePath(first, second) || IsSharedModifier(first, second) || IsSharedModifier(second, first);
+
+    private static bool IsSharedModifier(string shared, string side)
+    {
+      const string keyboard = "<Keyboard>/";
+      if (shared?.StartsWith(keyboard, StringComparison.OrdinalIgnoreCase) != true) return false;
+      string name = shared.Substring(keyboard.Length);
+      return (SamePath(name, "ctrl") || SamePath(name, "shift") || SamePath(name, "alt"))
+        && (SamePath(side, keyboard + "left" + name) || SamePath(side, keyboard + "right" + name));
     }
 
     /// <summary>
@@ -864,6 +997,12 @@ namespace MToolKit.Runtime.Input
   public interface IInputBindingConflictPolicy
   {
     bool CanCoexist(InputAction first, InputAction second);
+  }
+
+  /// <summary>Opts specific standalone overlaps into an application's shortcut dispatch precedence.</summary>
+  public interface IInputShortcutConflictPolicy
+  {
+    bool AllowsShortcutOverlap(InputAction shortcut, InputAction standalone, string path, bool isModifier);
   }
 
   /// <summary>Distinguishes player rebinding from internal binding tools.</summary>

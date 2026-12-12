@@ -100,6 +100,172 @@ namespace MToolKit.Tests.Editor.Runtime.Settings
       Assert.That(before, Is.Not.EqualTo(expected));
     }
 
+    [TestCase(1)]
+    [TestCase(2)]
+    public void SettingsAcceptsAnExistingShortcutPartAlongsideTheDefaultOverlaps(int bindingIndex)
+    {
+      using var fixture = new Fixture();
+      var chop = fixture.AddShortcut("Chop", "<Keyboard>/ctrl", "<Keyboard>/c");
+      fixture.AddShortcut("Terrain", "<Keyboard>/ctrl", "<Keyboard>/t");
+      var cancel = fixture.AddButton("CancelTool", "<Keyboard>/c");
+      var ctrl = fixture.AddButton("UseControl", "<Keyboard>/ctrl");
+      using var optIn = fixture.Rebinder.RegisterShortcutConflictPolicy(new ShortcutPolicy(chop, cancel, ctrl));
+      var bindingBefore = chop.bindings[bindingIndex];
+      bool? completed = null;
+      using var observer = fixture.Rebinder.OnRebindingCompleted.Subscribe(result => completed = result.completed);
+
+      Assert.That(fixture.Settings.StartInteractiveRebinding(chop, bindingIndex), Is.True);
+      fixture.CompletePart(bindingIndex == 1 ? fixture.Keyboard.ctrlKey : fixture.Keyboard.cKey);
+
+      Assert.That(completed, Is.True, "An authored shortcut must keep working alongside a plain trigger, a plain modifier and another chord.");
+      Assert.That(chop.bindings[bindingIndex].effectivePath, Is.EqualTo(bindingBefore.effectivePath).IgnoreCase);
+      Assert.That(chop.bindings[bindingIndex].id, Is.EqualTo(bindingBefore.id));
+    }
+
+    [Test]
+    public void SettingsRejectsAnIdenticalShortcutAndReportsTheCompetingAction()
+    {
+      using var fixture = new Fixture();
+      var chop = fixture.AddShortcut("Chop", "<Keyboard>/ctrl", "<Keyboard>/c");
+      var attack = fixture.AddButton("Attack", "<Keyboard>/t");
+      var terrain = fixture.AddShortcut("Terrain", "<Keyboard>/leftCtrl", "<Keyboard>/t");
+      using var optIn = fixture.Rebinder.RegisterShortcutConflictPolicy(new ShortcutPolicy(chop, attack, null));
+      InputAction conflict = null;
+      bool? completed = null;
+      using var conflicts = fixture.Rebinder.OnBindingConflictFound.Subscribe(value => conflict = value.conflictingAction);
+      using var observer = fixture.Rebinder.OnRebindingCompleted.Subscribe(result => completed = result.completed);
+
+      Assert.That(fixture.Settings.StartInteractiveRebinding(chop, 2), Is.True);
+      fixture.CompletePart(fixture.Keyboard.tKey);
+
+      Assert.That(completed, Is.False);
+      Assert.That(conflict, Is.SameAs(terrain), "The complete shortcut occupies Ctrl+T. The plain T action can coexist.");
+      Assert.That(chop.bindings[2].effectivePath, Is.EqualTo("<Keyboard>/c"));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void AtomicShortcutCaptureChecksOnlyTheFinalModifierAndTriggerPair(bool duplicate)
+    {
+      using var fixture = new Fixture();
+      var shortcut = fixture.AddShortcut("Chop", "<Keyboard>/ctrl", "<Keyboard>/c");
+      fixture.AddShortcut("OldTrigger", "<Keyboard>/alt", "<Keyboard>/c");
+      fixture.AddShortcut("OldModifier", "<Keyboard>/ctrl", "<Keyboard>/t");
+      if (duplicate) fixture.AddShortcut("SameShortcut", "<Keyboard>/alt", "<Keyboard>/t");
+      bool? completed = null;
+      using var observer = fixture.Rebinder.OnRebindingCompleted.Subscribe(result => completed = result.completed);
+
+      Assert.That(fixture.Settings.StartInteractiveRebinding(shortcut, 0), Is.True);
+      fixture.CompletePart(fixture.Keyboard.altKey);
+      Assert.That(fixture.Rebinder.IsRebinding, Is.True, "The previous trigger must not prevent capturing a new chord.");
+      Assert.That(shortcut.bindings[1].effectivePath, Is.EqualTo("<Keyboard>/ctrl"));
+      fixture.CompletePart(fixture.Keyboard.tKey);
+
+      Assert.That(completed, Is.EqualTo(!duplicate));
+      Assert.That(shortcut.bindings[1].effectivePath, Is.EqualTo(duplicate ? "<Keyboard>/ctrl" : "<Keyboard>/alt").IgnoreCase);
+      Assert.That(shortcut.bindings[2].effectivePath, Is.EqualTo(duplicate ? "<Keyboard>/c" : "<Keyboard>/t").IgnoreCase);
+    }
+
+    [Test]
+    public void IndependentHotkeysStillConflictWithOtherIndependentHotkeys()
+    {
+      using var fixture = new Fixture();
+      var cancel = fixture.AddButton("Cancel", "<Keyboard>/c");
+      var attack = fixture.AddButton("Attack", "<Keyboard>/t");
+      fixture.AddShortcut("Terrain", "<Keyboard>/ctrl", "<Keyboard>/t");
+      InputAction conflict = null;
+      using var conflicts = fixture.Rebinder.OnBindingConflictFound.Subscribe(value => conflict = value.conflictingAction);
+
+      Assert.That(fixture.Rebinder.CheckBindingConflict(cancel, 0, "<Keyboard>/t"), Is.True);
+      Assert.That(conflict, Is.SameAs(attack));
+    }
+
+    [TestCase(1, "<Keyboard>/ctrl")]
+    [TestCase(2, "<Keyboard>/c")]
+    public void ShortcutWithAStandaloneOverlapRequiresAnExplicitOwner(int bindingIndex, string path)
+    {
+      using var fixture = new Fixture();
+      var chord = fixture.AddShortcut("Chop", "<Keyboard>/ctrl", "<Keyboard>/c");
+      var standalone = fixture.AddButton("Standalone", path);
+
+      Assert.That(fixture.Rebinder.CheckBindingConflict(chord, bindingIndex, path), Is.True);
+      Assert.That(fixture.Rebinder.CheckBindingConflict(standalone, 0, path), Is.True);
+      var policy = bindingIndex == 1 ? new ShortcutPolicy(chord, null, standalone)
+        : new ShortcutPolicy(chord, standalone, null);
+      using (fixture.Rebinder.RegisterShortcutConflictPolicy(policy))
+      {
+        Assert.That(fixture.Rebinder.CheckBindingConflict(chord, bindingIndex, path), Is.False);
+        Assert.That(fixture.Rebinder.CheckBindingConflict(standalone, 0, path), Is.False);
+      }
+      Assert.That(fixture.Rebinder.CheckBindingConflict(chord, bindingIndex, path), Is.True);
+    }
+
+    [Test]
+    public void GamepadShortcutPairComparesBothRoles()
+    {
+      using var fixture = new Fixture();
+      var first = fixture.AddShortcut("First", "<Gamepad>/leftShoulder", "<Gamepad>/buttonSouth");
+      fixture.AddShortcut("DifferentModifier", "<Gamepad>/rightShoulder", "<Gamepad>/buttonEast");
+      fixture.AddShortcut("DifferentTrigger", "<Gamepad>/leftShoulder", "<Gamepad>/buttonWest");
+      Assert.That(fixture.Rebinder.CheckBindingConflict(first, 2, "<Gamepad>/buttonEast"), Is.False);
+
+      var duplicate = fixture.AddShortcut("Duplicate", "<Gamepad>/leftShoulder", "<Gamepad>/buttonEast");
+      InputAction conflict = null;
+      using var conflicts = fixture.Rebinder.OnBindingConflictFound.Subscribe(value => conflict = value.conflictingAction);
+      Assert.That(fixture.Rebinder.CheckBindingConflict(first, 2, "<Gamepad>/buttonEast"), Is.True);
+      Assert.That(conflict, Is.SameAs(duplicate));
+    }
+
+    [Test]
+    public void RegisteringShortcutPolicyKeepsAnExclusiveActionPairExempt()
+    {
+      using var fixture = new Fixture();
+      var first = fixture.AddButton("FirstMode", "<Keyboard>/f4");
+      var second = fixture.AddButton("SecondMode", "<Keyboard>/f4");
+      var chord = fixture.AddShortcut("Chop", "<Keyboard>/ctrl", "<Keyboard>/c");
+      var plain = fixture.AddButton("Cancel", "<Keyboard>/c");
+
+      using var exclusivity = fixture.Rebinder.RegisterConflictPolicy(new ExclusivePair(first, second));
+      Assert.That(fixture.Rebinder.CheckBindingConflict(first, 0, "<Keyboard>/f4"), Is.False);
+      using var shortcuts = fixture.Rebinder.RegisterShortcutConflictPolicy(new ShortcutPolicy(chord, plain, null));
+      Assert.That(fixture.Rebinder.CheckBindingConflict(chord, 2, "<Keyboard>/c"), Is.False);
+      Assert.That(fixture.Rebinder.CheckBindingConflict(first, 0, "<Keyboard>/f4"), Is.False,
+        "A shortcut exemption must abstain from the ordinary action-level exclusivity decision.");
+    }
+
+    private sealed class ExclusivePair : IInputBindingConflictPolicy
+    {
+      private readonly InputAction first;
+      private readonly InputAction second;
+
+      public ExclusivePair(InputAction first, InputAction second)
+      {
+        this.first = first;
+        this.second = second;
+      }
+
+      public bool CanCoexist(InputAction left, InputAction right)
+        => !(ReferenceEquals(left, first) && ReferenceEquals(right, second)
+            || ReferenceEquals(left, second) && ReferenceEquals(right, first));
+    }
+
+    private sealed class ShortcutPolicy : IInputShortcutConflictPolicy
+    {
+      private readonly InputAction shortcut;
+      private readonly InputAction standaloneTrigger;
+      private readonly InputAction standaloneModifier;
+
+      public ShortcutPolicy(InputAction shortcut, InputAction standaloneTrigger, InputAction standaloneModifier)
+      {
+        this.shortcut = shortcut;
+        this.standaloneTrigger = standaloneTrigger;
+        this.standaloneModifier = standaloneModifier;
+      }
+
+      public bool AllowsShortcutOverlap(InputAction chord, InputAction standalone, string path, bool isModifier)
+        => ReferenceEquals(chord, shortcut) && ReferenceEquals(standalone, isModifier ? standaloneModifier : standaloneTrigger);
+    }
+
     private sealed class Fixture : IDisposable
     {
       private readonly Keyboard previousKeyboard;
@@ -121,6 +287,21 @@ namespace MToolKit.Tests.Editor.Runtime.Settings
         Rebinder = new InputRebinderService();
         Settings = new InputSettingsModule(Rebinder, null, asset);
       }
+      public InputAction AddShortcut(string name, string modifier, string trigger)
+      {
+        var action = Move.actionMap.AddAction(name, InputActionType.Button);
+        action.AddCompositeBinding("OneModifier(modifiersOrder=1)").With("modifier", modifier).With("binding", trigger);
+        Settings.RegisterAction(action);
+        return action;
+      }
+
+      public InputAction AddButton(string name, string binding)
+      {
+        var action = Move.actionMap.AddAction(name, InputActionType.Button, binding);
+        Settings.RegisterAction(action);
+        return action;
+      }
+
       public string[] Paths()
       {
         var result = new string[4];

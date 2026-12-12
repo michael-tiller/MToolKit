@@ -236,7 +236,8 @@ namespace MToolKit.Runtime.Input.Prompts
         return path.ToLowerInvariant() switch
         {
           "enter" => "Enter", "numpadenter" => "Numpad Enter", "space" => "Space", "escape" => "Escape",
-          "tab" => "Tab", "leftctrl" => "LCtrl", "rightctrl" => "RCtrl", "leftshift" => "LShift", "rightshift" => "RShift",
+          "tab" => "Tab", "ctrl" => "Ctrl", "leftctrl" => "LCtrl", "rightctrl" => "RCtrl",
+          "shift" => "Shift", "leftshift" => "LShift", "rightshift" => "RShift",
           "leftalt" => "LAlt", "rightalt" => "RAlt", "backspace" => "Backspace",
           _ => control.Character ?? KeyboardName(control)
         };
