@@ -75,6 +75,14 @@ namespace MToolKit.Runtime.Navigation
     public IDisposable RegisterSceneView(View view)
       => (navigationService as NavigationService)?.RegisterSceneView(view);
 
+    /// <summary>Registers a nonmodal scene window with the persistent navigation service.</summary>
+    public IDisposable RegisterNonmodalFocus(View view)
+      => (navigationService as NavigationService)?.RegisterNonmodalFocus(view);
+
+    /// <summary>Gives navigation focus to a registered nonmodal window.</summary>
+    public bool FocusNonmodalView(View view)
+      => navigationService is NavigationService stack && stack.FocusNonmodalView(view);
+
 
     [TabGroup("Config")]
     [SerializeField]
