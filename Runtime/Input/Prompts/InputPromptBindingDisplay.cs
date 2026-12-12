@@ -17,20 +17,34 @@ namespace MToolKit.Runtime.Input.Prompts
         ? binding.path : binding.effectivePath;
       if (string.IsNullOrEmpty(path)) return "-";
 
-      // Keep explicit legacy formatting flags and interaction descriptions exact. The
-      // ordinary long/short labels use the shared localized presentation pipeline.
+      // These explicit options require Unity's original formatting.
       if ((options & (InputBinding.DisplayStringOptions.DontOmitDevice
-        | InputBinding.DisplayStringOptions.IgnoreBindingOverrides)) != 0
-        || (options & InputBinding.DisplayStringOptions.DontIncludeInteractions) == 0
-          && !string.IsNullOrEmpty(binding.effectiveInteractions))
+        | InputBinding.DisplayStringOptions.IgnoreBindingOverrides)) != 0)
         return InputPromptRichText.Escape(action.GetBindingDisplayString(index, options));
+
+      var context = Context(prompts, index, font, icons);
+      string glyph = prompts?.Resolve(action, InputPromptStyle.Glyph, context);
+      bool showInteractions = (options & InputBinding.DisplayStringOptions.DontIncludeInteractions) == 0
+        && !string.IsNullOrEmpty(binding.effectiveInteractions);
+      if (showInteractions)
+      {
+        string native = action.GetBindingDisplayString(index, options);
+        if (!UsesSprite(glyph)) return InputPromptRichText.Escape(native);
+        string key = action.GetBindingDisplayString(index, options | InputBinding.DisplayStringOptions.DontIncludeInteractions);
+        if (key.Length == 0 || !native.EndsWith(key, System.StringComparison.Ordinal))
+          return InputPromptRichText.Escape(native);
+        return InputPromptRichText.Escape(native.Substring(0, native.Length - key.Length)) + glyph;
+      }
 
       var style = (options & InputBinding.DisplayStringOptions.DontUseShortDisplayNames) != 0
         ? InputPromptStyle.LocalizedName : InputPromptStyle.Character;
-      var context = Context(prompts, index, font, icons);
+      if (UsesSprite(glyph) || (style == InputPromptStyle.LocalizedName && glyph != null)) return glyph;
       return prompts != null ? prompts.Resolve(action, style, context)
         : new InputPromptResolver().Resolve(action, style, context);
     }
+
+    internal static bool UsesSprite(string text)
+      => text != null && text.IndexOf("<sprite", System.StringComparison.Ordinal) >= 0;
 
     public static Sprite Icon(IInputPromptService prompts, GamepadIconsData icons, string layout, string path)
     {

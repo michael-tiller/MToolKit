@@ -102,9 +102,13 @@ namespace MToolKit.Runtime.Input
     /// <summary>Begin one owner-bound capture; disposing its handle cancels only that generation.</summary>
     public bool TryStartScopedRebinding(InputRebindingOwner owner, InputAction action, int bindingIndex,
       out IInputRebindingCapture capture, string[] excludeControls = null, InputRebindOrigin origin = InputRebindOrigin.Player)
+      => TryStartScopedRebinding(owner, action, bindingIndex, out capture, excludeControls, origin, null);
+
+    internal bool TryStartScopedRebinding(InputRebindingOwner owner, InputAction action, int bindingIndex,
+      out IInputRebindingCapture capture, string[] excludeControls, InputRebindOrigin origin, string requiredControlPath)
     {
       if (owner == null) throw new ArgumentNullException(nameof(owner));
-      bool started = StartCapture(owner, action, bindingIndex, origin, excludeControls, true, out var generation);
+      bool started = StartCapture(owner, action, bindingIndex, origin, excludeControls, true, out var generation, requiredControlPath);
       capture = generation;
       return started;
     }
@@ -301,7 +305,7 @@ namespace MToolKit.Runtime.Input
       => StartCapture(new InputRebindingOwner(), action, bindingIndex, origin, excludeControls, false, out _);
 
     private bool StartCapture(InputRebindingOwner owner, InputAction action, int bindingIndex, InputRebindOrigin origin,
-      string[] excludeControls, bool retainRegistration, out CaptureGeneration generation)
+      string[] excludeControls, bool retainRegistration, out CaptureGeneration generation, string requiredControlPath = null)
     {
       generation = null;
       ThrowIfDisposed();
@@ -343,8 +347,8 @@ namespace MToolKit.Runtime.Input
       {
         InputBinding binding = action.bindings[bindingIndex];
         bool started = binding.isComposite
-          ? StartCompositeRebinding(action, bindingIndex, excludeControls)
-          : StartSingleBindingRebinding(action, bindingIndex, excludeControls);
+          ? StartCompositeRebinding(action, bindingIndex, excludeControls, requiredControlPath)
+          : StartSingleBindingRebinding(action, bindingIndex, excludeControls, requiredControlPath);
         if (!started)
         {
           CleanupRebindingOperation(false);
@@ -363,7 +367,7 @@ namespace MToolKit.Runtime.Input
     /// <summary>
     ///   Start rebinding for a single (non-composite) binding
     /// </summary>
-    private bool StartSingleBindingRebinding(InputAction action, int bindingIndex, string[] excludeControls)
+    private bool StartSingleBindingRebinding(InputAction action, int bindingIndex, string[] excludeControls, string requiredControlPath)
     {
       CaptureAndDisableActions(action);
       InputBinding previousBinding = action.bindings[bindingIndex];
@@ -408,6 +412,9 @@ namespace MToolKit.Runtime.Input
         foreach (string control in excludeControls)
           currentRebindingOperation.WithControlsExcluding(control);
 
+      if (!string.IsNullOrEmpty(requiredControlPath))
+        currentRebindingOperation.WithControlsHavingToMatchPath(requiredControlPath);
+
       // Start the rebinding operation
       currentRebindingOperation.Start();
       isRebinding = true;
@@ -422,7 +429,7 @@ namespace MToolKit.Runtime.Input
     /// <summary>
     ///   Start rebinding for a composite binding (rebinds each part in sequence)
     /// </summary>
-    private bool StartCompositeRebinding(InputAction action, int bindingIndex, string[] excludeControls)
+    private bool StartCompositeRebinding(InputAction action, int bindingIndex, string[] excludeControls, string requiredControlPath)
     {
       // Find the first part of the composite
       int firstPartIndex = bindingIndex + 1;
@@ -434,13 +441,13 @@ namespace MToolKit.Runtime.Input
 
       compositeDraft = new List<StagedCompositeBinding>();
       // Start rebinding the first part
-      return StartCompositePartRebinding(action, firstPartIndex, excludeControls);
+      return StartCompositePartRebinding(action, firstPartIndex, excludeControls, requiredControlPath);
     }
 
     /// <summary>
     ///   Start rebinding for a specific part of a composite binding
     /// </summary>
-    private bool StartCompositePartRebinding(InputAction action, int partIndex, string[] excludeControls)
+    private bool StartCompositePartRebinding(InputAction action, int partIndex, string[] excludeControls, string requiredControlPath)
     {
       CaptureAndDisableActions(action);
       string selectedPath = null;
@@ -488,7 +495,7 @@ namespace MToolKit.Runtime.Input
           {
             currentRebindingOperation.Dispose();
             currentRebindingOperation = null;
-            StartCompositePartRebinding(action, nextPartIndex, excludeControls);
+            StartCompositePartRebinding(action, nextPartIndex, excludeControls, requiredControlPath);
           }
           else
           {
@@ -546,6 +553,9 @@ namespace MToolKit.Runtime.Input
         foreach (string control in excludeControls)
           currentRebindingOperation.WithControlsExcluding(control);
 
+      if (!string.IsNullOrEmpty(requiredControlPath))
+        currentRebindingOperation.WithControlsHavingToMatchPath(requiredControlPath);
+
       // Start the rebinding operation
       currentRebindingOperation.Start();
       isRebinding = true;
@@ -597,12 +607,23 @@ namespace MToolKit.Runtime.Input
 
       if (!MayRebind(action, origin)) return;
 
-      action.RemoveBindingOverride(bindingIndex);
-
-      OnBindingChanged.OnNext((action, bindingIndex, action.bindings[bindingIndex].effectivePath));
+      int last = LastBindingIndexInSlot(action, bindingIndex);
+      for (int i = bindingIndex; i <= last; i++)
+        action.RemoveBindingOverride(i);
+      for (int i = bindingIndex; i <= last; i++)
+        OnBindingChanged.OnNext((action, i, action.bindings[i].effectivePath));
 
       log.ForMethod().Information("Removed binding override for {ActionName} binding {BindingIndex}",
         action.name, bindingIndex);
+    }
+
+    // A Settings slot may refer to a single binding or the root of a composite.
+    internal static int LastBindingIndexInSlot(InputAction action, int index)
+    {
+      if (!action.bindings[index].isComposite) return index;
+      int last = index;
+      while (last + 1 < action.bindings.Count && action.bindings[last + 1].isPartOfComposite) last++;
+      return last;
     }
 
     /// <summary>

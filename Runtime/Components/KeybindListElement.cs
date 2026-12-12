@@ -315,13 +315,14 @@ namespace MToolKit.Runtime.Components
         DisplayStringOptions, textComponent.font, GamepadIconsData);
       textComponent.richText = true;
 
-      // Extract device layout and control path for icon lookup
-      action.GetBindingDisplayString(bindingIndex, out string deviceLayoutName, out string controlPath, DisplayStringOptions);
+      Sprite icon = null;
+      if (iconComponent != null && !InputPromptBindingDisplay.UsesSprite(displayString))
+      {
+        action.GetBindingDisplayString(bindingIndex, out string deviceLayoutName, out string controlPath, DisplayStringOptions);
+        icon = InputPromptBindingDisplay.Icon(prompts, GamepadIconsData, deviceLayoutName, controlPath);
+      }
 
-      // Try to get gamepad icon
-      Sprite icon = InputPromptBindingDisplay.Icon(prompts, GamepadIconsData, deviceLayoutName, controlPath);
-
-      if (icon != null && iconComponent != null)
+      if (icon != null)
       {
         // Hide text and show icon
         textComponent.gameObject.SetActive(false);
