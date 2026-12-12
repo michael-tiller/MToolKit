@@ -5,6 +5,7 @@ using System.Reflection;
 using Cysharp.Threading.Tasks;
 using MToolKit.Runtime.Input;
 using MToolKit.Runtime.Input.Contexts;
+using MToolKit.Runtime.Input.Prompts;
 using MToolKit.Runtime.Navigation.Enums;
 using MToolKit.Runtime.Navigation.Interfaces;
 using MToolKit.Runtime.Navigation.Services;
@@ -296,6 +297,156 @@ namespace MToolKit.Tests.Editor.Runtime.Input
     }
 
     [UnityTest]
+    public IEnumerator OpenNonmodalViewsRememberSelectionAndLeaveDirectPointerAvailable()
+    {
+      PrepareFocusPlayMode();
+      yield return new EnterPlayMode();
+      yield return ExerciseNonmodalViews().ToCoroutine();
+    }
+
+    private static async UniTask ExerciseNonmodalViews()
+    {
+      using var fixture = new FocusEndpoint();
+      var service = (NavigationService)fixture.Navigation;
+      var first = fixture.CreatePrefab<NativeFocusLifecycleProbeView>("Outliner");
+      var second = fixture.CreatePrefab<NativeFocusLifecycleProbeView>("Research");
+      (first.transform as RectTransform).sizeDelta = new Vector2(440, 300);
+      (second.transform as RectTransform).sizeDelta = new Vector2(440, 300);
+      (first.transform as RectTransform).anchoredPosition = new Vector2(-100, 0);
+      (second.transform as RectTransform).anchoredPosition = new Vector2(100, 0);
+      var start = fixture.AddButton(first.transform, "First default");
+      var remembered = fixture.AddButton(first.transform, "Last first selection");
+      var other = fixture.AddButton(second.transform, "Second selection");
+      MakePointerTarget(start, new Vector2(-100, 50));
+      MakePointerTarget(remembered, new Vector2(-100, -50));
+      MakePointerTarget(other, new Vector2(100, 0));
+      var edges = start.navigation;
+      edges.selectOnDown = remembered;
+      start.navigation = edges;
+
+      first.gameObject.SetActive(true);
+      second.gameObject.SetActive(true);
+
+      // On the baseline the real native pointer click still runs. The next assertion
+      // shows that the existing navigation service does not own the HUD selection.
+      using var dig = new InputAction(binding: "<Keyboard>/v");
+      var inputs = fixture.Ownership;
+      dig.Enable();
+      inputs.TrackGameplayAction(dig);
+      var gamePresses = 0;
+      dig.performed += _ => gamePresses++;
+      var outside = fixture.AddButton(first.transform.parent, "Outside the windows", navigable: false);
+      var outsideRect = (RectTransform)outside.transform;
+      outsideRect.anchorMin = outsideRect.anchorMax = new Vector2(.5f, .5f);
+      outsideRect.anchoredPosition = new Vector2(0, -150);
+      outsideRect.sizeDelta = new Vector2(80, 50);
+      using var firstScope = RegisterNonmodal(service, first);
+      using var secondScope = RegisterNonmodal(service, second);
+      int firstClicks = 0, otherClicks = 0;
+      remembered.onClick.AddListener(() => firstClicks++);
+      other.onClick.AddListener(() => otherClicks++);
+      await fixture.AfterDispatch();
+      Assert.That(fixture.Events.currentSelectedGameObject, Is.Null, "Opening windows preserves pointer mode.");
+
+      Assert.That(inputs.BlocksGameplay, Is.False, "An open window only blocks gameplay when focused.");
+      await fixture.Press(fixture.Keyboard, new KeyboardState(Key.V));
+      Assert.That(gamePresses, Is.EqualTo(1));
+
+      await fixture.Click(start);
+      Assert.That(fixture.Events.currentSelectedGameObject, Is.SameAs(start.gameObject));
+      Assert.That(service.Focus.Owner, Is.SameAs(first));
+      Assert.That(inputs.BlocksGameplay, Is.True);
+      await fixture.Press(fixture.Keyboard, new KeyboardState(Key.V));
+      Assert.That(gamePresses, Is.EqualTo(1), "Tracked gameplay cannot run while a HUD window owns input.");
+      await fixture.Press(fixture.Keyboard, new KeyboardState(Key.DownArrow));
+      Assert.That(fixture.Events.currentSelectedGameObject, Is.SameAs(remembered.gameObject));
+      await fixture.Press(fixture.Keyboard, new KeyboardState(Key.DownArrow));
+      Assert.That(fixture.Events.currentSelectedGameObject, Is.SameAs(remembered.gameObject),
+        "The last directional edge remains in the current window with authored navigation.");
+
+      Assert.That(RequestNonmodalFocus(service, second), Is.True);
+      await fixture.AfterDispatch();
+      Assert.That(fixture.Events.currentSelectedGameObject, Is.SameAs(other.gameObject),
+        "An explicit navigation focus request selects the first eligible control in a new owner.");
+      Assert.That(RequestNonmodalFocus(service, first), Is.True);
+      await fixture.AfterDispatch();
+      Assert.That(fixture.Events.currentSelectedGameObject, Is.SameAs(remembered.gameObject));
+
+      await fixture.Click(other);
+      Assert.That(otherClicks, Is.EqualTo(1), "The other open, overlapping window remains pointer-clickable.");
+      Assert.That(service.Focus.Owner, Is.SameAs(second));
+      Assert.That(service.Focus.Selected, Is.SameAs(other.gameObject));
+      Assert.That(service.GetOpenFocusScopes(), Has.Count.EqualTo(2));
+      Assert.That(service.TryPeek(ECanvasType.Popup, out _), Is.False);
+
+      Assert.That(RequestNonmodalFocus(service, first), Is.True);
+      await fixture.AfterDispatch();
+      Assert.That(fixture.Events.currentSelectedGameObject, Is.SameAs(remembered.gameObject));
+      Assert.That(firstClicks, Is.Zero, "Restoring focus does not activate the control.");
+      await fixture.Press(fixture.Gamepad, new GamepadState().WithButton(GamepadButton.South));
+      Assert.That(firstClicks, Is.EqualTo(1));
+
+      var popupPrefab = fixture.CreatePrefab<ModalView>("Popup");
+      var backdrop = popupPrefab.gameObject.AddComponent<Image>();
+      backdrop.color = Color.clear;
+      var popupRect = (RectTransform)popupPrefab.transform;
+      popupRect.anchorMin = Vector2.zero;
+      popupRect.anchorMax = Vector2.one;
+      popupRect.sizeDelta = Vector2.zero;
+      var popupButton = fixture.AddButton(popupPrefab.transform, "Popup choice");
+      MakePointerTarget(popupButton, Vector2.zero);
+      var popup = await service.PushAsync(ECanvasType.Popup, popupPrefab);
+      await fixture.AfterDispatch();
+      Assert.That(service.Focus.Owner, Is.SameAs(popup));
+      Assert.That(first.CanReceiveScreenInput, Is.False);
+      Assert.That(RequestNonmodalFocus(service, second), Is.False, "A HUD focus request cannot overtake the popup.");
+      await fixture.Click(other);
+      Assert.That(otherClicks, Is.EqualTo(1), "The popup backdrop receives the pointer over another open window.");
+      Assert.That(service.Focus.Owner, Is.SameAs(popup));
+
+      await service.PopAsync(ECanvasType.Popup);
+      await fixture.AfterDispatch();
+      Assert.That(service.Focus.Owner, Is.SameAs(first));
+      Assert.That(first.CanReceiveScreenInput, Is.True);
+      Assert.That(service.Focus.Remembered, Is.SameAs(remembered.gameObject));
+      Assert.That(fixture.Events.currentSelectedGameObject, Is.Null, "The backdrop click leaves pointer mode active.");
+      await fixture.Press(fixture.Keyboard, new KeyboardState(Key.DownArrow));
+      Assert.That(service.Focus.Selected, Is.SameAs(remembered.gameObject));
+
+      await fixture.Click(other);
+      Assert.That(otherClicks, Is.EqualTo(2), "Direct pointer re-enters a different still-open window.");
+      Assert.That(service.Focus.Owner, Is.SameAs(second));
+      await fixture.Click(outside);
+      Assert.That(service.Focus.Owner, Is.Null, "Direct clickout releases focus with both windows still open.");
+      Assert.That(service.GetOpenFocusScopes(), Has.Count.EqualTo(2));
+      Assert.That(inputs.BlocksGameplay, Is.False);
+      await fixture.Press(fixture.Keyboard, new KeyboardState(Key.V));
+      Assert.That(gamePresses, Is.EqualTo(2));
+      await fixture.Click(other);
+      Assert.That(service.Focus.Owner, Is.SameAs(second));
+      secondScope?.Dispose();
+      Assert.That(service.Focus.Owner, Is.Null, "Unregistering the active window releases navigation ownership.");
+      Assert.That(service.GetOpenFocusScopes(), Has.Count.EqualTo(1));
+      Assert.That(RequestNonmodalFocus(service, first), Is.True);
+      await fixture.AfterDispatch();
+      Assert.That(service.Focus.Selected, Is.SameAs(remembered.gameObject));
+    }
+
+    private static IDisposable RegisterNonmodal(NavigationService service, View view)
+      => (IDisposable)typeof(NavigationService).GetMethod("RegisterNonmodalFocus")?.Invoke(service, new object[] { view });
+
+    private static bool RequestNonmodalFocus(NavigationService service, View view)
+      => typeof(NavigationService).GetMethod("FocusNonmodalView")?.Invoke(service, new object[] { view }) is true;
+
+    private static void MakePointerTarget(Button button, Vector2 position)
+    {
+      button.targetGraphic = button.gameObject.AddComponent<Image>();
+      var rectangle = (RectTransform)button.transform;
+      rectangle.anchorMin = rectangle.anchorMax = new Vector2(.5f, .5f);
+      rectangle.anchoredPosition = position;
+      rectangle.sizeDelta = new Vector2(140, 64);
+    }
+    [UnityTest]
     public IEnumerator HeldCancelCanOpenPopupAndRearmOnReleaseWithoutAnotherInput()
     {
       PrepareFocusPlayMode();
@@ -440,6 +591,7 @@ namespace MToolKit.Tests.Editor.Runtime.Input
       public EventSystem Events { get; }
       public InputSystemUIInputModule Module { get; }
       public INavigationService Navigation { get; }
+      public InputOwnershipService Ownership => inputSource.Ownership;
       public InputAction Move { get; }
 
       public FocusEndpoint(bool useProcessedStickComposite = false)
@@ -510,6 +662,7 @@ namespace MToolKit.Tests.Editor.Runtime.Input
 
         var builder = new ContainerBuilder();
         var canvases = new Dictionary<ECanvasType, Transform> { [ECanvasType.Popup] = canvas.transform };
+        builder.RegisterInstance<IInputActionSource>(inputSource);
         builder.Register<INavigationService>(resolver => new NavigationService(resolver, canvases), Lifetime.Singleton);
         container = builder.Build();
         Navigation = container.Resolve<INavigationService>();

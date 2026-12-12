@@ -15,6 +15,8 @@ using R3;
 using Serilog;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Controls;
 using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 using VContainer;
@@ -36,6 +38,11 @@ namespace MToolKit.Runtime.Navigation.Services
     private readonly List<NavigationScreenInput> sceneViews = new();
     private readonly NativeNavigationFocus navigationFocus = new();
     private NavigationScreenInput currentInput;
+    private NavigationScreenInput focusedNonmodalView;
+    private NavigationScreenInput pointerPressOwner;
+    private InputSystemUIInputModule pointerModule;
+    private ButtonControl pointerContact;
+    private int pointerId;
     private IDisposable gameplaySuppression;
     private NativeUiInputBoundary fallbackBoundary;
     private InputSystemUIInputModule fallbackModule;
@@ -46,6 +53,7 @@ namespace MToolKit.Runtime.Navigation.Services
       this.container = container;
       this.canvases = canvases;
       stacks = new Dictionary<ECanvasType, Stack<IView>>();
+      navigationFocus.PointerContactChanged += OnPointerContactChanged;
 
       foreach (ECanvasType type in Enum.GetValues(typeof(ECanvasType)))
         stacks[type] = new Stack<IView>();
@@ -73,6 +81,25 @@ namespace MToolKit.Runtime.Navigation.Services
     /// Stacked views take precedence. Dispose when the scene closes the view.
     /// </summary>
     public IDisposable RegisterSceneView(View view)
+      => RegisterSceneView(view, nonmodal: false);
+
+    /// <summary>Registers a scene window that takes navigation input when explicitly focused or clicked.</summary>
+    public IDisposable RegisterNonmodalFocus(View view)
+      => RegisterSceneView(view, nonmodal: true);
+
+    /// <summary>Focuses an open scene window in response to a navigation command.</summary>
+    public bool FocusNonmodalView(View view)
+    {
+      if (disposed || view == null || IsExclusive(currentInput) ||
+          !view.TryGetComponent(out NavigationScreenInput input) || !input.IsNonmodal ||
+          !sceneViews.Contains(input) || !input.Eligible) return false;
+      focusedNonmodalView = input;
+      RefreshScreenInput();
+      navigationFocus.RequestNavigationFocus(view);
+      return true;
+    }
+
+    private IDisposable RegisterSceneView(View view, bool nonmodal)
     {
       if (disposed) throw new ObjectDisposedException(nameof(NavigationService));
       if (view == null) throw new ArgumentNullException(nameof(view));
@@ -82,13 +109,15 @@ namespace MToolKit.Runtime.Navigation.Services
         throw new InvalidOperationException($"View '{view.name}' already participates in navigation.");
 
       view.BindSceneNavigation(this);
-      input.Bind(this);
+      input.Bind(this, nonmodal);
       sceneViews.Add(input);
+      if (nonmodal) navigationFocus.Observe();
       ScrollIntoViewOnSelect.Install(view.transform);
       RefreshScreenInput();
       return Disposable.Create(() =>
       {
         if (!sceneViews.Remove(input)) return;
+        if (ReferenceEquals(focusedNonmodalView, input)) focusedNonmodalView = null;
         RefreshScreenInput();
         if (input != null) input.Unbind();
       });
@@ -341,11 +370,15 @@ namespace MToolKit.Runtime.Navigation.Services
       return fallbackBoundary.AcquireNavigationOwnership();
     }
 
-    internal void RefreshScreenInput()
+    internal void RefreshScreenInput(bool restoreSelection = true)
     {
       if (disposed) return;
       var previousInput = currentInput;
       var next = FindScreenInput();
+      bool exclusive = IsExclusive(next);
+      foreach (var input in sceneViews)
+        if (input != null && input.IsNonmodal && input != previousInput && input != next)
+          input.SetFocused(false, exclusive);
       if (ReferenceEquals(previousInput, next))
       {
         navigationFocus.Invalidate(next != null ? next.View : null);
@@ -359,7 +392,7 @@ namespace MToolKit.Runtime.Navigation.Services
                                    selected.transform.IsChildOf(previousInput.transform);
       if (previousHadSelection) navigationFocus.RememberCurrent(selected);
       currentInput = next;
-      if (previousInput != null) previousInput.SetFocused(false);
+      if (previousInput != null) previousInput.SetFocused(false, !previousInput.IsNonmodal || exclusive);
       if (next != null)
       {
         next.SetFocused(true);
@@ -373,7 +406,8 @@ namespace MToolKit.Runtime.Navigation.Services
         gameplaySuppression = null;
       }
 
-      navigationFocus.ChangeOwner(next);
+      navigationFocus.ChangeOwner(next, restoreSelection && (next == null || !next.IsNonmodal ||
+        navigationFocus.IsNavigating));
       if (events == null || events.alreadySelecting) return;
       var currentSelection = events.currentSelectedGameObject;
       bool hasNextSelection = currentSelection != null && next != null &&
@@ -411,16 +445,68 @@ namespace MToolKit.Runtime.Navigation.Services
         for (int index = sceneViews.Count - 1; index >= 0; index--)
         {
           var input = sceneViews[index];
-          if (input != null && input.Eligible && input.View.isActiveAndEnabled)
+          if (input != null && !input.IsNonmodal && input.Eligible && input.View.isActiveAndEnabled)
             return input;
         }
-      return next;
+      if (next != null) return next;
+      if (focusedNonmodalView != null && focusedNonmodalView.Eligible && focusedNonmodalView.View.isActiveAndEnabled)
+        return focusedNonmodalView;
+      focusedNonmodalView = null;
+      return null;
+    }
+
+    private static bool IsExclusive(NavigationScreenInput input) => input != null && !input.IsNonmodal;
+
+    private void OnPointerContactChanged(InputSystemUIInputModule module, ButtonControl contact)
+    {
+      if (disposed || IsExclusive(currentInput) || !sceneViews.Exists(input => input != null && input.IsNonmodal))
+        return;
+      if (contact.isPressed)
+      {
+        ClearPointerContact();
+        pointerContact = contact;
+        pointerModule = module;
+        pointerPressOwner = currentInput;
+        pointerId = contact.parent is TouchControl touch ? touch.touchId.ReadValue() : contact.device.deviceId;
+      }
+      else if (ReferenceEquals(pointerContact, contact))
+      {
+        // Wait until native UI has processed the gesture while gameplay is still fenced.
+        Canvas.willRenderCanvases -= FinishPointerContact;
+        Canvas.willRenderCanvases += FinishPointerContact;
+      }
+    }
+
+    private void FinishPointerContact()
+    {
+      var module = pointerModule;
+      var ownerAtPress = pointerPressOwner;
+      int device = pointerId;
+      ClearPointerContact();
+      if (module == null || !ReferenceEquals(ownerAtPress, currentInput) || IsExclusive(currentInput)) return;
+      var hit = module.GetLastRaycastResult(device).gameObject;
+      var scope = hit != null ? hit.GetComponentInParent<NavigationScreenInput>() : null;
+      if (scope == focusedNonmodalView) return;
+      focusedNonmodalView = scope != null && scope.IsNonmodal && scope.Eligible && sceneViews.Contains(scope)
+        ? scope
+        : null;
+      RefreshScreenInput(restoreSelection: false);
+    }
+
+    private void ClearPointerContact()
+    {
+      Canvas.willRenderCanvases -= FinishPointerContact;
+      pointerContact = null;
+      pointerModule = null;
+      pointerPressOwner = null;
     }
 
     public void Dispose()
     {
       if (disposed) return;
       disposed = true;
+      ClearPointerContact();
+      navigationFocus.PointerContactChanged -= OnPointerContactChanged;
       navigationFocus.Dispose();
       foreach (var input in sceneViews)
         if (input != null)
@@ -451,19 +537,21 @@ namespace MToolKit.Runtime.Navigation.Services
     internal GameObject Selection { get; set; }
     internal bool Eligible => !retired && isActiveAndEnabled;
     internal bool IsBound => owner != null;
+    internal bool IsNonmodal { get; private set; }
 
-    internal void Bind(NavigationService service)
+    internal void Bind(NavigationService service, bool nonmodal = false)
     {
       owner = service;
       retired = false;
+      IsNonmodal = nonmodal;
       view = GetComponent<View>();
       if (!TryGetComponent(out inputGate)) inputGate = gameObject.AddComponent<CanvasGroup>();
-      SetFocused(false);
+      SetFocused(false, !nonmodal);
     }
 
-    internal void SetFocused(bool value)
+    internal void SetFocused(bool value, bool blockPointer = true)
     {
-      if (!value && !suppressingInput)
+      if (!value && blockPointer && !suppressingInput)
       {
         restoreEnabled = inputGate.enabled;
         restoreInteractable = inputGate.interactable;
@@ -473,7 +561,7 @@ namespace MToolKit.Runtime.Navigation.Services
         inputGate.blocksRaycasts = false;
         inputGate.enabled = true;
       }
-      else if (value) RestoreInputGate();
+      else if (value || !blockPointer) RestoreInputGate();
       if (focused == value) return;
       focused = value;
       view.NotifyScreenInputChanged(value);

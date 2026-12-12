@@ -6,6 +6,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Controls;
 using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 using SelectableNavigation = UnityEngine.UI.Navigation;
@@ -45,7 +46,10 @@ namespace MToolKit.Runtime.Navigation.Services
     private bool pending;
     private bool restoring;
 
+    internal event Action<InputSystemUIInputModule, ButtonControl> PointerContactChanged;
+
     internal NavigationFocusState State => Inspect(owner);
+    internal bool IsNavigating => navigating;
 
     internal NavigationFocusState Inspect(NavigationScreenInput scope)
     {
@@ -60,20 +64,23 @@ namespace MToolKit.Runtime.Navigation.Services
     private bool CanRecover => owner != null && owner.Eligible &&
       (owner.View is not ModalView modal || modal.NavigationInitialized);
 
-    internal void ChangeOwner(NavigationScreenInput next)
+    internal void ChangeOwner(NavigationScreenInput next, bool restoreSelection)
     {
       if (ReferenceEquals(owner, next)) return;
       Watch(null);
       ClearDeferredSubmit();
       owner = next;
-      restoring = next != null;
-      if (!observing && next != null)
-      {
-        InputSystem.onActionChange += OnActionChange;
-        NativeUiInputBoundary.NavigationResumed += OnNavigationResumed;
-        observing = true;
-      }
+      restoring = next != null && restoreSelection;
+      if (next != null) Observe();
       Invalidate(next != null ? next.View : null);
+    }
+
+    internal void Observe()
+    {
+      if (observing) return;
+      InputSystem.onActionChange += OnActionChange;
+      NativeUiInputBoundary.NavigationResumed += OnNavigationResumed;
+      observing = true;
     }
 
     internal void Invalidate(View view)
@@ -128,9 +135,13 @@ namespace MToolKit.Runtime.Navigation.Services
 
     private void OnActionChange(object changed, InputActionChange change)
     {
-      if (change != InputActionChange.ActionPerformed || changed is not InputAction action) return;
+      if (change is not (InputActionChange.ActionPerformed or InputActionChange.ActionCanceled) ||
+          changed is not InputAction action) return;
       var events = EventSystem.current;
       if (events == null || events.currentInputModule is not InputSystemUIInputModule module) return;
+      if (action == module.leftClick?.action && action.activeControl is ButtonControl contact)
+        PointerContactChanged?.Invoke(module, contact);
+      if (change != InputActionChange.ActionPerformed) return;
       if (action == module.point?.action || action == module.leftClick?.action ||
           action == module.rightClick?.action || action == module.middleClick?.action ||
           action == module.scrollWheel?.action || action == module.trackedDevicePosition?.action)
