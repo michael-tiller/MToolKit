@@ -126,6 +126,11 @@ namespace MToolKit.Runtime.Navigation.Services
     internal void NotifyNavigationTargetsChanged(View view) => navigationFocus.Invalidate(view);
     internal void RequestNavigationFocus(View view) => navigationFocus.RequestNavigationFocus(view);
 
+    internal GameObject GetNavigationSelection(View view) =>
+      view.TryGetComponent(out NavigationScreenInput scope) && scope.IsBound
+        ? navigationFocus.GetSelection(scope)
+        : null;
+
     public async UniTask<T> PushAsync<T>(ECanvasType canvasType, T prefab, CancellationToken token = default)
       where T : View
     {

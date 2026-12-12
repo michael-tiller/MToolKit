@@ -7,7 +7,7 @@ Native Move, Submit, and Cancel establish navigation intent. Native pointer acti
 ## Authoring a view
 
 1. Register the view as usual with the navigation canvas that owns it. Set `Default Navigation Target` in the View inspector if the initial choice needs to differ from the first eligible native selectable.
-2. For a view with stable selection semantics, override `FindNavigationRecoveryTarget(previousSelection)` to propose a replacement. For example, resolve the selected item by its data ID after rebuilding a list, then use the adjacent visible item if that ID has been removed. Return an active, interactable selectable under the current view.
+2. For a view with stable selection semantics, use `GetNavigationSelection()` before changing the list to read the current or remembered target in that scope. Override `FindNavigationRecoveryTarget(previousSelection)` to propose a replacement. For example, resolve the selected item by its data ID after rebuilding a list, then use the adjacent visible item if that ID has been removed. Return an active, interactable selectable under the current view.
 3. Call `NotifyNavigationTargetsChanged()` after programmatic changes such as a filter, rebuild, or subview switch. The navigation service validates the latest selection once after the UI transition. Lifecycle changes on the selected object also trigger validation. A subsequent native navigation action validates silent changes to Unity's `Selectable.enabled` property.
 4. Use the existing native text-focus installer for editable input fields and the consumer's controller text entry flow. Keep the selected field in its original scope when launching a picker. A child modal covers its parent until popped, then the stack can restore the parent's selection.
 

@@ -51,6 +51,14 @@ namespace MToolKit.Runtime.Navigation.Services
     internal NavigationFocusState State => Inspect(owner);
     internal bool IsNavigating => navigating;
 
+    internal GameObject GetSelection(NavigationScreenInput scope)
+    {
+      var current = ReferenceEquals(owner, scope) && EventSystem.current != null
+        ? EventSystem.current.currentSelectedGameObject
+        : null;
+      return IsEligible(current) ? current : scope.Selection;
+    }
+
     internal NavigationFocusState Inspect(NavigationScreenInput scope)
     {
       if (scope == null) return default;

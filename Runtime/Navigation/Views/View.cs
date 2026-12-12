@@ -33,6 +33,10 @@ namespace MToolKit.Runtime.Navigation.Views
     /// <summary>Supplies a contextual fallback, such as a neighboring row after a collection changes.</summary>
     public virtual Selectable FindNavigationRecoveryTarget(GameObject previousSelection) => null;
 
+    /// <summary>Gets the live or remembered selection for this scope before changing its targets.</summary>
+    protected GameObject GetNavigationSelection()
+      => (sceneNavigation ?? navigationService as NavigationService)?.GetNavigationSelection(this);
+
     /// <summary>Notifies the owning navigation service after a subview or selectable collection changes.</summary>
     public void NotifyNavigationTargetsChanged()
     {
