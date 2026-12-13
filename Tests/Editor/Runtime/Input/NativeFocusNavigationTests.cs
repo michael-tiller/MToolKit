@@ -80,6 +80,40 @@ namespace MToolKit.Tests.Editor.Runtime.Input
     }
 
     [UnityTest]
+    public IEnumerator CapturingLiveSelectionBeforeRebuildReplacesAnOlderValidBookmark()
+    {
+      PrepareFocusPlayMode();
+      yield return new EnterPlayMode();
+      yield return ExerciseSelectionCapturedBeforeRebuild().ToCoroutine();
+    }
+
+    private static async UniTask ExerciseSelectionCapturedBeforeRebuild()
+    {
+      using var fixture = new FocusEndpoint();
+      var prefab = fixture.CreatePrefab<NativeFocusLifecycleProbeView>("Partially rebuilt view");
+      fixture.AddButton(prefab.transform, "Persistent control");
+      fixture.AddButton(prefab.transform, "Selected row");
+      var view = await fixture.Navigation.PushAsync(ECanvasType.Popup, prefab);
+      await fixture.Press(fixture.Keyboard, new KeyboardState(Key.DownArrow));
+      var persistent = view.transform.Find("Persistent control").GetComponent<Button>();
+      fixture.Events.SetSelectedGameObject(persistent.gameObject);
+      await fixture.AfterDispatch();
+
+      var selected = view.transform.Find("Selected row").gameObject;
+      fixture.Events.SetSelectedGameObject(selected);
+      Assert.That(view.CaptureSelection(), Is.SameAs(selected));
+      selected.SetActive(false);
+      var replacement = fixture.AddButton(view.transform, "Rebuilt row");
+      view.PreferredReplacement = replacement;
+      view.NotifyNavigationTargetsChanged();
+      await fixture.AfterDispatch();
+
+      Assert.That(persistent.IsInteractable(), Is.True);
+      Assert.That(fixture.Events.currentSelectedGameObject, Is.SameAs(replacement.gameObject),
+        "The last live selection should recover contextually when an older control still exists.");
+    }
+
+    [UnityTest]
     public IEnumerator SameCanvasChildModalCoversAndRestoresSelfDestructParent()
     {
       PrepareFocusPlayMode();
@@ -864,6 +898,8 @@ namespace MToolKit.Tests.Editor.Runtime.Input
   public sealed class NativeFocusLifecycleProbeView : View
   {
     public Selectable PreferredReplacement { get; set; }
+
+    public GameObject CaptureSelection() => GetNavigationSelection();
 
     public override Selectable FindNavigationRecoveryTarget(GameObject previousSelection)
       => PreferredReplacement;
