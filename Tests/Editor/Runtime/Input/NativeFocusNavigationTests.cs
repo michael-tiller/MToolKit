@@ -94,6 +94,7 @@ namespace MToolKit.Tests.Editor.Runtime.Input
       fixture.AddButton(prefab.transform, "Persistent control");
       fixture.AddButton(prefab.transform, "Selected row");
       var view = await fixture.Navigation.PushAsync(ECanvasType.Popup, prefab);
+      await fixture.AfterDispatch();
       await fixture.Press(fixture.Keyboard, new KeyboardState(Key.DownArrow));
       var persistent = view.transform.Find("Persistent control").GetComponent<Button>();
       fixture.Events.SetSelectedGameObject(persistent.gameObject);

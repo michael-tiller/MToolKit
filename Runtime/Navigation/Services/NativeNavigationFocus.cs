@@ -56,7 +56,12 @@ namespace MToolKit.Runtime.Navigation.Services
       var current = ReferenceEquals(owner, scope) && EventSystem.current != null
         ? EventSystem.current.currentSelectedGameObject
         : null;
-      return IsEligible(current) ? current : scope.Selection;
+      if (IsEligible(current))
+      {
+        Remember(current);
+        return current;
+      }
+      return scope.Selection;
     }
 
     internal NavigationFocusState Inspect(NavigationScreenInput scope)
