@@ -1,0 +1,7 @@
+{
+  "name": "MToolKit.Knowledge.Unity",
+  "rootNamespace": "MToolKit.Knowledge.Unity",
+  "references": ["MToolKit.Knowledge", "MToolKit.Runtime", "UniTask", "VContainer", "MessagePipe", "MessagePipe.VContainer"],
+  "autoReferenced": false,
+  "defineConstraints": ["ENABLE_INPUT_SYSTEM"]
+}

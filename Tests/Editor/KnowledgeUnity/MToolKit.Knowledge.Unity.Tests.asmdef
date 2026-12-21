@@ -1,0 +1,28 @@
+{
+    "name":  "MToolKit.Knowledge.Unity.Tests",
+    "rootNamespace":  "MToolKit.Knowledge.Unity.Tests",
+    "references":  [
+                       "MToolKit.Knowledge",
+                       "MToolKit.Knowledge.Unity",
+                       "MToolKit.Runtime",
+                       "UniTask",
+                       "VContainer",
+                       "MessagePipe",
+                       "MessagePipe.VContainer"
+                   ],
+    "includePlatforms":  [
+                             "Editor"
+                         ],
+    "overrideReferences":  true,
+    "autoReferenced":  false,
+    "defineConstraints":  [
+                              "UNITY_INCLUDE_TESTS",
+                              "ENABLE_INPUT_SYSTEM"
+                          ],
+    "noEngineReferences":  false,
+    "precompiledReferences":  [
+                                  "nunit.framework.dll",
+                                  "R3.dll",
+                                  "Serilog.dll"
+                              ]
+}
