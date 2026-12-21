@@ -6,10 +6,12 @@ namespace MToolKit.Runtime.UI
 {
   /// <summary>Makes native uGUI keyboard/controller selection visible in its scroll owners.</summary>
   [DisallowMultipleComponent]
-  public sealed class ScrollIntoViewOnSelect : MonoBehaviour, ISelectHandler
+  public sealed class ScrollIntoViewOnSelect : MonoBehaviour, ISelectHandler, IDeselectHandler
   {
     private bool pending;
+    private bool suppressReveal;
     public RectTransform Related { get; set; }
+    internal bool HasPendingReveal => pending;
 
     public static void Install(Transform root)
     {
@@ -25,15 +27,37 @@ namespace MToolKit.Runtime.UI
 
     public void OnSelect(BaseEventData eventData)
     {
-      if (pending) return;
+      if (pending || suppressReveal) return;
       pending = true;
       Canvas.willRenderCanvases += Reveal;
+    }
+
+    public void OnDeselect(BaseEventData eventData) => Cancel();
+
+    internal static void SelectWithoutReveal(EventSystem events, GameObject selection)
+    {
+      if (!selection.TryGetComponent(out ScrollIntoViewOnSelect reveal))
+      {
+        events.SetSelectedGameObject(selection);
+        return;
+      }
+
+      reveal.Cancel();
+      reveal.suppressReveal = true;
+      try
+      {
+        events.SetSelectedGameObject(selection);
+      }
+      finally
+      {
+        reveal.suppressReveal = false;
+      }
     }
 
     private void Reveal()
     {
       Cancel();
-      if (isActiveAndEnabled) EnsureVisible(transform as RectTransform, Related);
+      if (this != null && isActiveAndEnabled) EnsureVisible(transform as RectTransform, Related);
     }
 
     public static void EnsureVisible(RectTransform selected) => EnsureVisible(selected, null);
@@ -48,21 +72,8 @@ namespace MToolKit.Runtime.UI
         if (!scroll.isActiveAndEnabled || scroll.viewport == null || scroll.content == null ||
             !selected.IsChildOf(scroll.content)) continue;
         var viewport = scroll.viewport;
-        // Selection reveals the actionable rectangle. Descendant tooltip sources, templates,
-        // text and caret graphics can intentionally extend far beyond that hit region.
-        selected.GetWorldCorners(corners);
-        var bounds = new Bounds(viewport.InverseTransformPoint(corners[0]), Vector3.zero);
-        for (int i = 1; i < corners.Length; i++) bounds.Encapsulate(viewport.InverseTransformPoint(corners[i]));
+        var bounds = GetBoundsToReveal(selected, related, scroll, viewport, corners);
         var view = viewport.rect;
-        if (related != null && related.IsChildOf(scroll.content))
-        {
-          var combined = bounds;
-          related.GetWorldCorners(corners);
-          for (int i = 0; i < corners.Length; i++)
-            combined.Encapsulate(viewport.InverseTransformPoint(corners[i]));
-          if ((!scroll.vertical || combined.size.y <= view.height + .01f) &&
-              (!scroll.horizontal || combined.size.x <= view.width + .01f)) bounds = combined;
-        }
         Vector2 movement = Vector2.zero;
         if (scroll.horizontal)
           movement.x = bounds.size.x > view.width || bounds.min.x < view.xMin
@@ -73,6 +84,28 @@ namespace MToolKit.Runtime.UI
         scroll.StopMovement();
         scroll.content.position += viewport.TransformVector(movement);
       }
+    }
+
+    internal static Bounds GetBoundsToReveal(RectTransform selected, RectTransform related, ScrollRect scroll,
+      RectTransform viewport, Vector3[] corners)
+    {
+      // Descendant tooltip sources, templates and caret graphics can extend beyond the control.
+      var bounds = GetBoundsInViewport(selected, viewport, corners);
+      if (related == null || !related.IsChildOf(scroll.content)) return bounds;
+
+      var combined = bounds;
+      combined.Encapsulate(GetBoundsInViewport(related, viewport, corners));
+      var view = viewport.rect;
+      return (!scroll.vertical || combined.size.y <= view.height + .01f) &&
+             (!scroll.horizontal || combined.size.x <= view.width + .01f) ? combined : bounds;
+    }
+
+    private static Bounds GetBoundsInViewport(RectTransform rectangle, RectTransform viewport, Vector3[] corners)
+    {
+      rectangle.GetWorldCorners(corners);
+      var bounds = new Bounds(viewport.InverseTransformPoint(corners[0]), Vector3.zero);
+      for (int i = 1; i < corners.Length; i++) bounds.Encapsulate(viewport.InverseTransformPoint(corners[i]));
+      return bounds;
     }
 
     private void Cancel()
