@@ -72,6 +72,8 @@ not a roadmap milestone.
 
 ### Fixed
 
+- Preserve inherited input when a submenu changes presentation and resume asynchronous menu refresh on Unity's main thread. Continue eligible input release handlers in order and restore desired action enablement when input ownership ends. Require Unity's successful terminal status in licensed test runs. (v1.32.4)
+
 - Let VContainer use the application input-service constructor while the gallery retains its own scoped input service. (v1.32.3)
 
 - Size menu option controls to fit their bound glyphs and keep glyph text clear of TMP ellipsis handling. (v1.32.2)

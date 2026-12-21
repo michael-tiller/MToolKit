@@ -402,7 +402,11 @@ namespace MToolKit.ContextMenus
         MenuActionOutcome outcome;
         bool returnToUnity = unityOwner;
         try { outcome = await behavior.ActivateAsync(action, context, token).AttachExternalCancellation(token); }
-        finally { await ReturnToOwnerAsync(returnToUnity); }
+        finally
+        {
+          // Await the switch here so this continuation runs on Unity's thread, even on cancellation.
+          if (returnToUnity) await UniTask.SwitchToMainThread();
+        }
         if (!IsCurrent(opened) || token.IsCancellationRequested) return;
         switch (outcome)
         {
@@ -476,7 +480,7 @@ namespace MToolKit.ContextMenus
         children = action.ChildrenProvider == null ? action.Children
           : await action.ChildrenProvider.ResolveAsync(context, token).AttachExternalCancellation(token);
       }
-      finally { await ReturnToOwnerAsync(returnToUnity); }
+      finally { if (returnToUnity) await UniTask.SwitchToMainThread(); }
       token.ThrowIfCancellationRequested();
       return SnapshotAndValidate(children);
     }
@@ -686,13 +690,6 @@ namespace MToolKit.ContextMenus
       UniTask.Post(() => { if (IsOpen && generation == opened) callback(); });
       return true;
     }
-    private static async UniTask ReturnToOwnerAsync(bool returnToUnity)
-    {
-      // Cancellation must not prevent cleanup from reaching the captured owner.
-      // Managed-only consumers never capture Unity ownership and remain synchronous.
-      if (returnToUnity && !PlayerLoopHelper.IsMainThread) await UniTask.SwitchToMainThread();
-    }
-
     public void Dispose()
     {
       if (disposed) return;

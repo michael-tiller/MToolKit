@@ -2,6 +2,7 @@
 using System.Collections;
 using System.Linq;
 using System.Reflection;
+using MToolKit.Runtime.Input;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -66,6 +67,42 @@ namespace MToolKit.Tests.Editor.Runtime.Input
       {
         if (host != null) Object.Destroy(host);
         if (authored != null) { authored.Disable(); Object.Destroy(authored); }
+      }
+    }
+
+    [UnityTest]
+    public IEnumerator DestroyingLiveComponentRetiresOnlyItsLeaseAndKeepsNewDesiredState()
+    {
+      PrepareEmptyPlayMode();
+      yield return new EnterPlayMode();
+      var authored = ScriptableObject.CreateInstance<InputActionAsset>();
+      using var source = new InputService();
+      GameObject host = null;
+      try
+      {
+        var action = authored.AddActionMap("UI").AddAction("AnyKey", InputActionType.Button, "<Keyboard>/space");
+        _ = action.id;
+        source.Initialize(authored);
+        var runtime = source.RuntimeActions.FindAction("UI/AnyKey", true);
+        host = new GameObject("active bootstrap teardown");
+        var component = host.AddComponent<Bootstrapper>();
+        component.enabled = false;
+        typeof(Bootstrapper).GetField("inputActionAsset", Private).SetValue(component, authored);
+        typeof(Bootstrapper).GetMethod("InitializeInputWithSource", Private).Invoke(component, new object[] { source });
+        Assert.That(runtime.enabled, Is.True, "The component lease enables its execution action.");
+        source.Ownership.SetDesiredAction(runtime, true);
+        Object.Destroy(host);
+        yield return null;
+        Assert.That(runtime.enabled, Is.True, "A newer independent desired state survives real component destruction.");
+        source.Ownership.SetDesiredAction(runtime, false);
+        Assert.That(runtime.enabled, Is.False,
+          "Real destruction must have retired the component lease, allowing the independent state to change.");
+      }
+      finally
+      {
+        if (host != null) Object.Destroy(host);
+        source.Dispose();
+        Object.Destroy(authored);
       }
     }
 

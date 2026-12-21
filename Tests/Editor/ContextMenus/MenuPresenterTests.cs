@@ -72,6 +72,41 @@ namespace MToolKit.Tests.Editor.ContextMenus
     private static MenuAction Command(string id, Action callback = null)
       => new MenuAction(id, new MenuLabel(id), new MenuCommandBehavior(_ => callback?.Invoke(), MenuActionOutcome.Keep));
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void PresentationWithoutLocalBindingsRequiresInheritedContextualInput(bool inheritsInput)
+    {
+      var canvasObject = new GameObject("Inherited input canvas", typeof(RectTransform), typeof(Canvas));
+      cleanup.Add(canvasObject);
+      var canvas = canvasObject.GetComponent<Canvas>();
+      canvas.renderMode = RenderMode.WorldSpace;
+      ((RectTransform)canvas.transform).sizeDelta = new Vector2(1200, 900);
+      var root = new GameObject("Replacement presenter", typeof(RectTransform));
+      root.transform.SetParent(canvas.transform, false);
+      var presenter = root.AddComponent<ListMenuPresenter>();
+      var profile = ScriptableObject.CreateInstance<MenuProfile>();
+      cleanup.Add(profile);
+      profile.InputBindings = null;
+      session = new MenuSession();
+      session.Open(new[] { Command("child") }, new MenuContext());
+      Func<InputRoleId, InputAction> activeRoles = inheritsInput ? _ => null : null;
+      context = new MenuPresentationContext(canvas, Vector2.zero,
+        themes: null, prompts: null, labelOverride: label => label.Fallback,
+        resolveInput: null, anchorOverride: null, backInputAllowed: null,
+        inputOwnership: null, focusInstaller: null, resolveRole: activeRoles);
+
+      if (inheritsInput)
+      {
+        presenter.Bind(session, profile, context);
+        Assert.That(presenter.VisibleWidgetCount, Is.EqualTo(1));
+      }
+      else
+      {
+        Assert.That(() => presenter.Bind(session, profile, context), Throws.ArgumentException
+          .With.Message.Contains("InputBindings"));
+      }
+    }
+
     [Test]
     public void ListDefault_ExpandsInlineAndBackCollapsesWithoutExecutingParent()
     {

@@ -1188,6 +1188,29 @@ namespace MToolKit.Tests.Editor.Runtime.Input
         "Explicit propagation must honor both activation phases and owner order.");
     }
 
+    [Test]
+    public void ReleaseCommitPropagationDoesNotInvokeAPressClaimAfterRelease()
+    {
+      using var fixture = new Fixture();
+      using var assets = new ActivationAssets();
+      var calls = new List<string>();
+      var lowerOwner = new object();
+      var lower = new InputContextClaim(fixture.Role, fixture.LowAction,
+        GestureCommand(lowerOwner, () => calls.Add("lower")), new InputGestureId(Guid.NewGuid()), assets.Press());
+      fixture.Register(fixture.Spec(lowerOwner, NewContext(), 0, false, false, lower));
+      var upperOwner = new object();
+      var upper = new InputContextClaim(fixture.Role, fixture.HighAction,
+        GestureCommand(upperOwner, () => calls.Add("upper")), new InputGestureId(Guid.NewGuid()), assets.ReleaseCommit(),
+        InputPropagation.ContinueAfterInvocation);
+      fixture.Register(fixture.Spec(upperOwner, NewContext(), 10, false, false, upper));
+
+      fixture.Press();
+      Assert.That(calls, Is.Empty, "The upper release claim reserves the gesture at press time.");
+      fixture.Release();
+      CollectionAssert.AreEqual(new[] { "upper" }, calls,
+        "A physical release cannot supply the press phase to a lower claim.");
+    }
+
 
     [Test]
     public void HoldStateInitiallyIdleThenPublishesPressedDeadline()
@@ -1801,6 +1824,7 @@ namespace MToolKit.Tests.Editor.Runtime.Input
     {
       private readonly List<Object> owned = new();
       public InputReleaseCommitActivation ReleaseCommit() => Own(ScriptableObject.CreateInstance<InputReleaseCommitActivation>());
+      public InputPressActivation Press() => Own(ScriptableObject.CreateInstance<InputPressActivation>());
       public InputTapHoldActivation TapHold(Guid tap, Guid hold, float tapSeconds, float holdSeconds)
       {
         var tapRole = Role(tap);

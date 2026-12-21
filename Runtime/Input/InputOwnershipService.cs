@@ -370,7 +370,19 @@ namespace MToolKit.Runtime.Input
       if (watchingReconnectState) InputState.onChange -= OnReconnectStateChanged;
       foreach (var pair in fences)
         if (!lostFences.ContainsKey(pair.Key) && pair.Key.device.added) InputState.RemoveChangeMonitor(pair.Key, this, pair.Value);
-      lostFences.Clear(); fences.Clear(); gameplayControls.Clear(); entries.Clear(); Changed = null;
+      lostFences.Clear(); fences.Clear(); gameplayControls.Clear();
+      var retired = new List<Entry>(entries.Values);
+      entries.Clear();
+      modalCount = captureCount = 0;
+      Changed = null;
+      // Release temporary claims and fences without acquiring new monitors during teardown.
+      foreach (var entry in retired)
+      {
+        bool enable = entry.Desired && entry.MapEligible;
+        if (entry.Action.enabled == enable) continue;
+        if (enable) entry.Action.Enable();
+        else entry.Action.Disable();
+      }
     }
 
     private sealed class Lease : IDisposable

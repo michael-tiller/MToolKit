@@ -98,7 +98,8 @@ namespace MToolKit.ContextMenus.Presentation
       Unbind();
       pointerHovered = null;
       if (session == null || profile == null || context == null) throw new ArgumentNullException("Menu presenter binding requires session, profile and context.");
-      if (!profile.Validate(out var diagnostic, false)) throw new ArgumentException(diagnostic, nameof(profile));
+      if (!profile.ValidateWithInheritedContext(out var diagnostic, requirePresenter: false,
+        inheritedContext: context.UsesContextualInput)) throw new ArgumentException(diagnostic, nameof(profile));
       Session = session; Profile = profile; Context = context;
       bindingGeneration++;
       FitsViewport = true; PlacementDiagnostic = null;

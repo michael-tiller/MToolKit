@@ -65,6 +65,16 @@ function Assert-CiJobApproval {
  if([int]$Event.number -ne [int]$Approval.PullRequest -or $Event.pull_request.head.sha -cne $Approval.HeadSha -or $Event.pull_request.head.repo.full_name -cne $Approval.Repository -or $Event.pull_request.base.repo.full_name -cne $Approval.Repository){throw 'Forks and changed PR heads cannot use the licensed host.'}
  return $true
 }
+function Assert-CiUnityTestExit {
+ param([int]$LauncherExitCode,[string]$LogText)
+ if($LauncherExitCode -ne 0){throw 'The Unity launcher reported a failure.'}
+ $completion=[regex]::Matches($LogText,'(?m)^Test run completed\. Exiting with code (?<code>-?[0-9]+) \(')
+ if($completion.Count -eq 0){throw 'Missing Unity test runner completion status.'}
+ $shutdown=[regex]::Matches($LogText,'(?m)^(?:Exiting batchmode with code |.*Application will terminate with return code )(?<code>-?[0-9]+)\b')
+ foreach($status in (@($completion)+@($shutdown))){
+  if([int]$status.Groups['code'].Value -ne 0){throw 'Unity reported an unsuccessful terminal status.'}
+ }
+}
 function Read-CiTestResult {
  param([string]$XmlPath,[DateTime]$StartedUtc,[int]$ExitCode,[string[]]$AllowedPrefixes)
  $file=Get-Item -LiteralPath $XmlPath -ErrorAction Stop

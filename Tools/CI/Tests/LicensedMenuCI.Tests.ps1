@@ -322,6 +322,22 @@ Describe 'Fresh Unity XML is the CI authority' {
   }
 }
 
+Describe 'Unity terminal status in licensed test stages' {
+  It 'accepts a successful test runner completion and launcher exit' {
+    { Assert-CiUnityTestExit -LauncherExitCode 0 -LogText "Starting tests`r`nTest run completed. Exiting with code 0 (Ok). Run completed." } | Should Not Throw
+  }
+  It 'rejects an Editor run error despite a successful launcher exit' {
+    { Assert-CiUnityTestExit -LauncherExitCode 0 -LogText 'Test run completed. Exiting with code 3 (RunError). Multiple unexpected errors happened while running tests.' } | Should Throw
+  }
+  It 'requires a terminal test runner result' {
+    { Assert-CiUnityTestExit -LauncherExitCode 0 -LogText 'Saving results to: result.xml' } | Should Throw
+  }
+  It 'rejects nonzero exit from either source' {
+    { Assert-CiUnityTestExit -LauncherExitCode 2 -LogText 'Test run completed. Exiting with code 0 (Ok).' } | Should Throw
+    { Assert-CiUnityTestExit -LauncherExitCode 0 -LogText "Test run completed. Exiting with code 0 (Ok).`nApplication will terminate with return code 1" } | Should Throw
+  }
+}
+
 Describe 'Focused framework regression selection' {
  It 'selects the authoring namespace and both affected prompt fixtures and requires their results' {
   $tokens=$null;$errors=$null

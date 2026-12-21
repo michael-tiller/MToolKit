@@ -124,6 +124,7 @@ try {
   if($Setup){
    if($exitCode -ne 0 -or $logText -notmatch 'LICENSED_MENU_CI_SETUP_PASS'){throw 'Gallery setup failed.'}
   }else{
+   Assert-CiUnityTestExit -LauncherExitCode $exitCode -LogText $logText
    $result=Read-CiTestResult $xml $started $exitCode $Prefixes
    ConvertTo-CiSafeSummary $result $approval.Repository $approval.MergeSha $mtkRevision $Stage|ConvertTo-Json -Compress|Set-Content -LiteralPath (Join-Path $publicRoot ($Stage+'.json')) -Encoding utf8
   }

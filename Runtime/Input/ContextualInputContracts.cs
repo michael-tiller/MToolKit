@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using MToolKit.Runtime.Input.Prompts;
@@ -1715,7 +1716,7 @@ namespace MToolKit.Runtime.Input.Contexts
       {
         try
         {
-          await ReturnToOwnerThreadAsync();
+          await ReturnToOwnerThread();
           gesture.InFlight = false;
           if (gesture.Closed) gesture.Cancellation.Dispose();
           if (!gesture.Closed && gesture.HasQueuedValue)
@@ -1796,7 +1797,7 @@ namespace MToolKit.Runtime.Input.Contexts
       {
         try
         {
-          await ReturnToOwnerThreadAsync();
+          await ReturnToOwnerThread();
           var action = gesture.Candidate.Claim.Action;
           if (pendingValueTerminals.TryGetValue(action, out var current) && ReferenceEquals(current, gesture))
             pendingValueTerminals.Remove(action);
@@ -2091,7 +2092,8 @@ namespace MToolKit.Runtime.Input.Contexts
           gesture.PressedAt, gesture.IsTapHold ? gesture.PressedAt + gesture.HoldSeconds : 0));
       if (selected == null || !IsCurrentGesture(gesture) || gesture.Token.IsCancellationRequested || !CanInvoke(selected, true)) return;
       gesture.Executing = true;
-      ObserveActivatedInvocation(gesture, selected).Forget();
+      if (gesture.IsTapHold) ObserveActivatedInvocation(gesture, selected).Forget();
+      else ObservePhysicalInvocation(gesture, gesture.Candidates.IndexOf(selected)).Forget();
     }
 
     private void OnHoldDeadline(Gesture gesture)
@@ -2133,7 +2135,7 @@ namespace MToolKit.Runtime.Input.Contexts
       }
       finally
       {
-        try { await ReturnToOwnerThreadAsync(); gesture.EndExecution(); }
+        try { await ReturnToOwnerThread(); gesture.EndExecution(); }
         catch (Exception exception) { Serilog.Log.Error(exception, "Contextual input activation cleanup failed."); }
       }
     }
@@ -2382,15 +2384,19 @@ namespace MToolKit.Runtime.Input.Contexts
       RefreshActivationActionSubscription();
     }
 
-    private async UniTask ObservePhysicalInvocation(Gesture gesture)
+    private async UniTask ObservePhysicalInvocation(Gesture gesture, int startIndex = 0)
     {
+      bool startedOnRelease = gesture.PhysicalReleased;
       try
       {
-        foreach (var candidate in gesture.Candidates)
+        for (int index = startIndex; index < gesture.Candidates.Count; index++)
         {
+          var candidate = gesture.Candidates[index];
+          if (candidate.Claim.Claim.NativeTarget != null) return;
+          if (startedOnRelease && candidate.Claim.Claim.Activation is InputPressActivation) return;
           if (candidate.Claim.Claim.Activation is InputReleaseCommitActivation)
           {
-            if (!CanInvoke(candidate, true) || gesture.Token.IsCancellationRequested) return;
+            if (!CanInvoke(candidate, true) || !candidate.Claim.Action.enabled || gesture.Token.IsCancellationRequested) return;
             if (!gesture.PhysicalReleased)
             {
               BeginReleaseActivation(gesture, candidate, gesture.PressedAt);
@@ -2404,6 +2410,7 @@ namespace MToolKit.Runtime.Input.Contexts
           }
           var result = await InvokeCandidateAsync(candidate, gesture.Origin,
             CancellationToken.None, gesture.Token, true, sourceControl: gesture.Control);
+          await ReturnToOwnerThread();
           if (result != InputInvocationResult.Invoked || !CanInvoke(candidate, true) ||
               gesture.Token.IsCancellationRequested ||
               candidate.Claim.Claim.Propagation != InputPropagation.ContinueAfterInvocation) return;
@@ -2417,7 +2424,7 @@ namespace MToolKit.Runtime.Input.Contexts
       {
         try
         {
-          await ReturnToOwnerThreadAsync();
+          await ReturnToOwnerThread();
           gesture.EndExecution();
         }
         catch (Exception exception)
@@ -2455,7 +2462,7 @@ namespace MToolKit.Runtime.Input.Contexts
           }
           catch (Exception exception) { failure = exception; }
 
-          await ReturnToOwnerThreadAsync();
+          await ReturnToOwnerThread();
           if (failure != null)
           {
             if (failure is OperationCanceledException &&
@@ -2471,20 +2478,36 @@ namespace MToolKit.Runtime.Input.Contexts
       }
     }
 
-    private UniTask ReturnToOwnerThreadAsync()
+    private OwnerThreadAwaiter ReturnToOwnerThread() => new OwnerThreadAwaiter(this);
+
+    // Schedule the awaiting method itself. A task completed before its await can
+    // otherwise resume that method on the worker that observed the completion.
+    private sealed class OwnerThreadAwaiter : INotifyCompletion
     {
-      if (Thread.CurrentThread.ManagedThreadId == ownerThread) return UniTask.CompletedTask;
-      var completion = new UniTaskCompletionSource();
-      try
+      private readonly ContextualInputCoordinator coordinator;
+      private Exception failure;
+
+      public OwnerThreadAwaiter(ContextualInputCoordinator coordinator) => this.coordinator = coordinator;
+      public OwnerThreadAwaiter GetAwaiter() => this;
+      public bool IsCompleted => Thread.CurrentThread.ManagedThreadId == coordinator.ownerThread;
+
+      public void OnCompleted(Action continuation)
       {
-        if (ownerDispatcher != null && ownerDispatcher.IsAvailable && ownerDispatcher.TryPost(() =>
-            {
-              if (Thread.CurrentThread.ManagedThreadId == ownerThread) completion.TrySetResult();
-              else completion.TrySetException(new InvalidOperationException("The context dispatcher ran on the wrong thread."));
-            })) return completion.Task;
-        return UniTask.FromException(new InvalidOperationException("The owner-thread dispatcher rejected invocation completion."));
+        try
+        {
+          var dispatcher = coordinator.ownerDispatcher;
+          if (dispatcher != null && dispatcher.IsAvailable && dispatcher.TryPost(continuation)) return;
+          failure = new InvalidOperationException("The owner-thread dispatcher rejected invocation completion.");
+        }
+        catch (Exception exception) { failure = exception; }
+        continuation();
       }
-      catch (Exception exception) { return UniTask.FromException(exception); }
+
+      public void GetResult()
+      {
+        if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+        if (!IsCompleted) throw new InvalidOperationException("The context dispatcher ran on the wrong thread.");
+      }
     }
 
     private void ReportInvocationFault(Candidate candidate, InputCommandOrigin origin, Exception exception)
