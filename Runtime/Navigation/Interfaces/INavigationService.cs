@@ -7,6 +7,12 @@ using MToolKit.Runtime.Navigation.Views;
 
 namespace MToolKit.Runtime.Navigation.Interfaces
 {
+  /// <summary>Identifies which routed screen currently owns menu input.</summary>
+  public interface IScreenInputScope
+  {
+    bool CanReceiveScreenInput(View view);
+  }
+
   public interface INavigationService
   {
     UniTask<T> PushAsync<T>(ECanvasType canvasType, T prefab, CancellationToken token = default) where T : View;

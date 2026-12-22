@@ -1,6 +1,6 @@
 using System;
+using MToolKit.Runtime.Input.Prompts;
 using UnityEngine;
-using UnityEngine.InputSystem;
 using UnityEngine.Serialization;
 
 namespace MToolKit.Runtime.Input.Config
@@ -11,6 +11,27 @@ namespace MToolKit.Runtime.Input.Config
   [CreateAssetMenu(fileName = "GamepadIconsData", menuName = "MToolKit/Input/Gamepad Icons Data")]
   public class GamepadIconsData : ScriptableObject
   {
+    [SerializeField] private InputGlyphCatalog catalog;
+    /// <summary>Optional generalized source, including native TMP and Image sprites.</summary>
+    public InputGlyphCatalog Catalog => catalog;
+    public void SetCatalog(InputGlyphCatalog value) => catalog = value;
+
+    public Sprite GetIcon(InputGlyphFamily family, string controlPath)
+    {
+      var sprite = catalog != null ? catalog.GetOriginalSprite(family, controlPath, InputGlyphPlatform.Any) : null;
+      if (sprite != null) return sprite;
+      sprite = family switch
+      {
+        InputGlyphFamily.Xbox => XboxIcons.GetSprite(controlPath),
+        InputGlyphFamily.PlayStation => Ps4Icons.GetSprite(controlPath),
+        _ => null
+      };
+      if (sprite != null) return sprite;
+      // Image rendering ends at null; prompt callers retain the original family's localized name.
+      return family != InputGlyphFamily.KeyboardAndMouse && family != InputGlyphFamily.Generic && catalog != null
+        ? catalog.GetOriginalSprite(InputGlyphFamily.Generic, controlPath, InputGlyphPlatform.Any) : null;
+    }
+
     [Header("Xbox Controller Icons")]
     [field: FormerlySerializedAs("<xboxIcons>k__BackingField")]
     [field: SerializeField]
@@ -32,12 +53,8 @@ namespace MToolKit.Runtime.Input.Config
       if (string.IsNullOrEmpty(deviceLayoutName) || string.IsNullOrEmpty(controlPath))
         return null;
 
-      if (InputSystem.IsFirstLayoutBasedOnSecond(deviceLayoutName, "DualShockGamepad"))
-        return Ps4Icons.GetSprite(controlPath);
-      if (InputSystem.IsFirstLayoutBasedOnSecond(deviceLayoutName, "Gamepad"))
-        return XboxIcons.GetSprite(controlPath);
-
-      return null;
+      var family = catalog != null ? catalog.ResolveFamily(deviceLayoutName) : InputGlyphCatalog.FamilyForLayout(deviceLayoutName);
+      return GetIcon(family, controlPath);
     }
   }
 

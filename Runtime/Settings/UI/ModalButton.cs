@@ -41,6 +41,7 @@ namespace MToolKit.Runtime.Settings.UI
     private EModalButtonType type;
 
     public Button Instance => instance;
+    public string Caption { get; private set; }
 
     public void Setup(EModalButtonType modalButtonType, UnityAction onClick, string text)
     {
@@ -55,10 +56,11 @@ namespace MToolKit.Runtime.Settings.UI
 
       Button buttonPrefab = GetButtonPrefab(modalButtonType);
       type = modalButtonType;
+      Caption = text;
       instance = Instantiate(buttonPrefab, transform);
       instance.onClick.AddListener(onClick);
       if (instance.GetComponentInChildren<TextMeshProUGUI>() is TextMeshProUGUI label)
-        label.SetText(text);
+        label.SetText(Caption);
     }
 
     private Button GetButtonPrefab(EModalButtonType modalButtonType)

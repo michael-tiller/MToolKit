@@ -28,6 +28,8 @@ namespace MToolKit.Runtime.Navigation.Views
     [ReadOnly]
     protected ModalButtonConfig button1, button2, button3;
 
+    internal bool NavigationInitialized { get; private set; }
+
     public virtual void Initialize(string title, string message, ModalButtonConfig button1Config, ModalButtonConfig button2Config = default,
       ModalButtonConfig button3Config = default)
     {
@@ -72,6 +74,8 @@ namespace MToolKit.Runtime.Navigation.Views
         else if (button3Object.gameObject.activeSelf && button3Object.Instance != null)
           EventSystem.current.SetSelectedGameObject(button3Object.gameObject);
       }
+      NavigationInitialized = true;
+      NotifyNavigationTargetsChanged();
     }
   }
 }

@@ -48,10 +48,10 @@ namespace MToolKit.Runtime.Settings.UI.Abstract
 
     public virtual void UpdateSliderValue(float normalizedValue)
     {
-      if (Mathf.Approximately(slider.value, normalizedValue)) return;
-
-      slider.value = Mathf.Clamp01(normalizedValue);
-      UpdatePercentageText(normalizedValue);
+      float clamped = Mathf.Clamp01(normalizedValue);
+      if (!Mathf.Approximately(slider.value, clamped))
+        slider.value = clamped;
+      UpdatePercentageText(slider.value);
     }
 
     protected virtual void OnSliderValueChangedHandler(float value)

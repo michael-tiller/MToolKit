@@ -1,0 +1,7 @@
+1-bit Pixel Icons by nikoichu
+Source https://nikoichu.itch.io/pixel-icons
+License CC0 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The sample includes the original Warfare and RPG textures. The Unity importer
+metadata uses asset GUIDs dedicated to the example.
