@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "entityId": "workshop-ore-0001",
+      "id": "materials.ore",
+      "type": "encyclopedia",
+      "title": "Ore",
+      "category": "materials",
+      "generated": true,
+      "anchors": ["properties"],
+      "description": "Merchants once brought this ore up the river."
+    },
+    {
+      "entityId": "museum-survey-0001",
+      "id": "lore.journal",
+      "type": "book",
+      "title": "Surveyor’s journal",
+      "category": "lore/journals",
+      "visibility": "placeholder"
+    }
+  ],
+  "relationships": [
+    { "source": "lore.journal", "type": "describes", "target": "materials.ore" }
+  ],
+  "media": [
+    "museum/atlas-en", "museum/atlas-fr", "museum/journal-en", "museum/journal-fr", "museum/survey-en", "museum/survey-fr"
+  ],
+  "locales": ["en", "fr"]
+}

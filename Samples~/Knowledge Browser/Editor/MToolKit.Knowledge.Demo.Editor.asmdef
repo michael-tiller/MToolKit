@@ -1,0 +1,6 @@
+{
+  "name": "MToolKit.Knowledge.Demo.Editor",
+  "references": ["MToolKit.Knowledge.Demo"],
+  "includePlatforms": ["Editor"],
+  "autoReferenced": false
+}

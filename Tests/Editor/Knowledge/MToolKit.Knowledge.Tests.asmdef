@@ -1,0 +1,19 @@
+{
+  "name": "MToolKit.Knowledge.Tests",
+  "rootNamespace": "MToolKit.Knowledge.Tests",
+  "references": [
+    "MToolKit.Knowledge"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "nunit.framework.dll"
+  ],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "UNITY_INCLUDE_TESTS"
+  ],
+  "noEngineReferences": false
+}

@@ -1,0 +1,35 @@
+name: Knowledge
+
+on:
+  pull_request:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    name: Portable tests and catalog conformance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Test the Knowledge core
+        run: dotnet test 'Tests~/Knowledge/MToolKit.Knowledge.Tests.csproj' --configuration Release
+
+      - name: Test the Knowledge tooling
+        run: dotnet test 'Tests~/KnowledgeTooling/MToolKit.Knowledge.Tooling.Tests.csproj' --configuration Release
+
+      - name: Check the conformance catalog
+        run: >-
+          dotnet run --project 'Tools~/Knowledge/MToolKit.Knowledge.Cli.csproj'
+          --configuration Release -- check
+          'Documentation~/Knowledge/Conformance/sources'
+          'Documentation~/Knowledge/Conformance/package.v1.json'
+          --inventory 'Documentation~/Knowledge/Conformance/inventory.json'

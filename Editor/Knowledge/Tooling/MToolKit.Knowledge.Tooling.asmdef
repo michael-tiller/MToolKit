@@ -1,0 +1,10 @@
+{
+  "name": "MToolKit.Knowledge.Tooling",
+  "rootNamespace": "MToolKit.Knowledge.Tooling",
+  "references": ["MToolKit.Knowledge"],
+  "includePlatforms": ["Editor"],
+  "overrideReferences": true,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "noEngineReferences": true
+}
