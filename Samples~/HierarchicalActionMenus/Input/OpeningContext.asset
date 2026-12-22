@@ -1,0 +1,63 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e0fb08059bd64f8aa276de10141d4f64, type: 3}
+  m_Name: OpeningContext
+  m_EditorClassIdentifier:
+  bindings:
+  - stableGestureGuid: e5878ccd-0cd0-4e8d-9359-a51f396b2491
+    role: {fileID: 11400000, guid: 0df49c0524d54706acad9c93cd8c2074, type: 2}
+    action: {fileID: 11400000, guid: 6d332ff290b67894282480a8c7a703d9, type: 2}
+    activation: {fileID: 11400000, guid: 3f346693d83f455790076020a18a7cfe, type: 2}
+    policy:
+      internallyBindable: 1
+      visibleInSettings: 1
+      playerMayRebind: 1
+  - stableGestureGuid: 61fab5a0-dc0b-41ab-b571-64cc42a1782e
+    role: {fileID: 11400000, guid: 657ae7c8a21647bdb134a558be7602b1, type: 2}
+    action: {fileID: 11400000, guid: 8b742f6ae21fc8a4898ffa1c69ea7977, type: 2}
+    activation: {fileID: 11400000, guid: 3f346693d83f455790076020a18a7cfe, type: 2}
+    policy:
+      internallyBindable: 1
+      visibleInSettings: 1
+      playerMayRebind: 1
+  - stableGestureGuid: 25b7f9c3-0a6e-4dc8-9cff-b530ddd3c4a6
+    role: {fileID: 11400000, guid: 9a4b15c6912e46ffbc8e889a06206757, type: 2}
+    action: {fileID: 11400000, guid: b130543beacc39d48b7bc1e3e01a9ebb, type: 2}
+    activation: {fileID: 11400000, guid: 3f346693d83f455790076020a18a7cfe, type: 2}
+    policy:
+      internallyBindable: 1
+      visibleInSettings: 1
+      playerMayRebind: 1
+  - stableGestureGuid: f37accb6-6662-4598-9bb2-43ffd1798e90
+    role: {fileID: 11400000, guid: 5d4863d849c44136b647940fc9065e16, type: 2}
+    action: {fileID: 11400000, guid: d1213a1e841b82d4b8ca998a8d4603e9, type: 2}
+    activation: {fileID: 11400000, guid: 3f346693d83f455790076020a18a7cfe, type: 2}
+    policy:
+      internallyBindable: 1
+      visibleInSettings: 1
+      playerMayRebind: 1
+  - stableGestureGuid: 9a5bcbf8-18e3-468f-9b55-ff688c60ceb6
+    role: {fileID: 11400000, guid: f4e1a4b1d8284fe1ae74644a8c75eb51, type: 2}
+    action: {fileID: 11400000, guid: 884991099885abd4285d5b74981426d1, type: 2}
+    activation: {fileID: 11400000, guid: 3f346693d83f455790076020a18a7cfe, type: 2}
+    policy:
+      internallyBindable: 1
+      visibleInSettings: 1
+      playerMayRebind: 1
+  - stableGestureGuid: cc4b957f-d777-4ad2-a738-726a2a661162
+    role: {fileID: 11400000, guid: 0a70dd047ed14fb2a267241621bc3a5a, type: 2}
+    action: {fileID: 11400000, guid: 764e9ac661147e14ea25ae37dd3a59e7, type: 2}
+    activation: {fileID: 11400000, guid: 3f346693d83f455790076020a18a7cfe, type: 2}
+    policy:
+      internallyBindable: 1
+      visibleInSettings: 1
+      playerMayRebind: 1

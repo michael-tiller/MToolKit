@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using MToolKit.Runtime.Input;
 using MToolKit.Runtime.Input.Config;
+using MToolKit.Runtime.Input.Prompts;
 using MToolKit.Runtime.Localization;
 using R3;
 using Serilog;
@@ -91,7 +92,17 @@ namespace MToolKit.Runtime.Components
     public GamepadIconsData GamepadIconsData { get; private set; }
 
     private InputRebinderService rebinderService;
-    private IDisposable rebindingSubscription;
+    private readonly InputRebindingOwner rebindingOwner = new();
+    private IInputRebindingCapture rebindingCapture;
+    private Action<bool> rebindingCompleted;
+    private IInputPromptService suppliedPrompts;
+    private IInputPromptService prompts;
+    private InputPromptService ownedPrompts;
+    private IDisposable promptSubscription;
+    private IDisposable bindingDisplaySubscription;
+    private bool initialized;
+    private bool refreshing;
+    private bool playerMayRebind = true;
 
     // When the action system re-resolves bindings, we want to update our UI in response
     private static void OnActionChange(object obj, InputActionChange change)
@@ -126,7 +137,7 @@ namespace MToolKit.Runtime.Components
       ButtonAlt.onClick.AddListener(() => StartRebinding(1));
       ButtonGamepad.onClick.AddListener(() => StartRebinding(2));
 
-      if (InputActionReference != null) Initialize(InputActionReference, rebinderService);
+      if (!initialized && InputActionReference != null) Initialize(InputActionReference, rebinderService);
     }
 
     protected void OnEnable()
@@ -135,10 +146,14 @@ namespace MToolKit.Runtime.Components
       keybindListElements.Add(this);
       if (keybindListElements.Count == 1)
         InputSystem.onActionChange += OnActionChange;
+      if (initialized) { AttachPrompts(); RefreshDisplay(); }
     }
 
     protected void OnDisable()
     {
+      ReleaseRebindingCapture();
+      ReleasePrompts();
+      if (keybindListElements == null) return;
       keybindListElements.Remove(this);
       if (keybindListElements.Count != 0) return;
       keybindListElements = null;
@@ -147,18 +162,79 @@ namespace MToolKit.Runtime.Components
 
     private void OnDestroy()
     {
-      rebindingSubscription?.Dispose();
-      rebindingSubscription = null;
+      ReleaseRebindingCapture();
+      ReleasePrompts();
       OnBindingChanged?.Dispose();
       OnRebindingStarted?.Dispose();
       OnRebindingCompleted?.Dispose();
     }
 
-    public void Initialize(InputActionReference inputActionReference, InputRebinderService rebinderService = null)
+    public void Initialize(InputActionReference inputActionReference, InputRebinderService rebinderService = null,
+      IInputPromptService inputPrompts = null)
     {
+      ReleaseRebindingCapture();
+      ReleasePrompts();
       InputActionReference = inputActionReference;
       this.rebinderService = rebinderService;
+      suppliedPrompts = inputPrompts;
+      prompts = inputPrompts;
+      initialized = true;
+      AttachPrompts();
       RefreshDisplay();
+    }
+
+    /// <summary>Controls player-facing rebinding independently of whether the action executes.</summary>
+    public void SetRebindingPermission(bool allowed)
+    {
+      playerMayRebind = allowed;
+      SetRebindingButtons(allowed && (rebinderService == null || !rebinderService.IsRebinding));
+    }
+
+    private void SetRebindingButtons(bool interactable)
+    {
+      if (Button != null) Button.interactable = interactable;
+      if (ButtonAlt != null) ButtonAlt.interactable = interactable;
+      if (ButtonGamepad != null) ButtonGamepad.interactable = interactable;
+    }
+
+    private void ReleaseRebindingCapture()
+    {
+      var capture = rebindingCapture;
+      var handler = rebindingCompleted;
+      rebindingCapture = null;
+      rebindingCompleted = null;
+      if (capture == null) return;
+      if (handler != null) capture.Completed -= handler;
+      capture.Dispose();
+    }
+    private void AttachPrompts()
+    {
+      promptSubscription?.Dispose();
+      bindingDisplaySubscription?.Dispose();
+      bindingDisplaySubscription = null;
+      if (prompts == null)
+        prompts = ownedPrompts = new InputPromptService(actions: InputActionReference?.action?.actionMap?.asset,
+          bindingChanges: rebinderService);
+      if (isActiveAndEnabled)
+      {
+        promptSubscription = prompts.Changed.Subscribe(_ => RefreshDisplay());
+        if (rebinderService != null)
+          bindingDisplaySubscription = rebinderService.OnBindingChanged.Subscribe(change =>
+          {
+            if (ReferenceEquals(change.action, InputActionReference?.action)) RefreshDisplay();
+          });
+      }
+    }
+
+    private void ReleasePrompts()
+    {
+      promptSubscription?.Dispose();
+      promptSubscription = null;
+      bindingDisplaySubscription?.Dispose();
+      bindingDisplaySubscription = null;
+      ownedPrompts?.Dispose();
+      ownedPrompts = null;
+      prompts = suppliedPrompts;
     }
 
     /// <summary>
@@ -181,17 +257,22 @@ namespace MToolKit.Runtime.Components
 
     public void RefreshDisplay()
     {
-      if (InputActionReference?.action == null) return;
+      if (refreshing || InputActionReference?.action == null) return;
+      refreshing = true;
+      try
+      {
+        InputAction action = InputActionReference.action;
 
-      InputAction action = InputActionReference.action;
+        // Update main display
+        if (TextKeybind != null) TextKeybind.text = prompts != null
+          ? prompts.Localize(action.name, action.name) : LocalizationHelper.GetLocalizedString(action.name);
 
-      // Update main display
-      TextKeybind.text = LocalizationHelper.GetLocalizedString(action.name);
-
-      // Update individual binding displays with icons when available
-      UpdateBindingDisplayWithIcons(0, TextButton, IconButton);
-      UpdateBindingDisplayWithIcons(1, TextButtonAlt, IconButtonAlt);
-      UpdateBindingDisplayWithIcons(2, TextButtonGamepad, IconButtonGamepad);
+        // Update individual binding displays with icons when available
+        UpdateBindingDisplayWithIcons(0, TextButton, IconButton);
+        UpdateBindingDisplayWithIcons(1, TextButtonAlt, IconButtonAlt);
+        UpdateBindingDisplayWithIcons(2, TextButtonGamepad, IconButtonGamepad);
+      }
+      finally { refreshing = false; }
     }
 
     private void UpdateBindingDisplay(int bindingIndex, TextMeshProUGUI textComponent)
@@ -205,7 +286,9 @@ namespace MToolKit.Runtime.Components
         return;
       }
 
-      string displayString = action.GetBindingDisplayString(bindingIndex, DisplayStringOptions);
+      string displayString = InputPromptBindingDisplay.Resolve(prompts, action, bindingIndex,
+        DisplayStringOptions, textComponent.font, GamepadIconsData);
+      textComponent.richText = true;
       textComponent.text = displayString;
     }
 
@@ -217,26 +300,27 @@ namespace MToolKit.Runtime.Components
     /// <param name="iconComponent">The icon component to update</param>
     private void UpdateBindingDisplayWithIcons(int bindingIndex, TextMeshProUGUI textComponent, Image iconComponent)
     {
-      if (textComponent == null || iconComponent == null) return;
+      if (textComponent == null) return;
 
       InputAction action = InputActionReference?.action;
       if (action == null || bindingIndex >= action.bindings.Count)
       {
         textComponent.text = EMPTY_BINDING_DISPLAY;
         textComponent.gameObject.SetActive(true);
-        iconComponent.gameObject.SetActive(false);
+        if (iconComponent != null) iconComponent.gameObject.SetActive(false);
         return;
       }
 
-      InputBinding binding = action.bindings[bindingIndex];
-      string displayString = action.GetBindingDisplayString(bindingIndex, DisplayStringOptions);
+      string displayString = InputPromptBindingDisplay.Resolve(prompts, action, bindingIndex,
+        DisplayStringOptions, textComponent.font, GamepadIconsData);
+      textComponent.richText = true;
 
-      // Extract device layout and control path for icon lookup
-      string deviceLayoutName = binding.effectivePath?.Split('/')[0];
-      string controlPath = binding.effectivePath?.Split('/').LastOrDefault();
-
-      // Try to get gamepad icon
-      Sprite icon = GetGamepadIcon(deviceLayoutName, controlPath);
+      Sprite icon = null;
+      if (iconComponent != null && !InputPromptBindingDisplay.UsesSprite(displayString))
+      {
+        action.GetBindingDisplayString(bindingIndex, out string deviceLayoutName, out string controlPath, DisplayStringOptions);
+        icon = InputPromptBindingDisplay.Icon(prompts, GamepadIconsData, deviceLayoutName, controlPath);
+      }
 
       if (icon != null)
       {
@@ -250,12 +334,13 @@ namespace MToolKit.Runtime.Components
         // Show text and hide icon
         textComponent.text = displayString;
         textComponent.gameObject.SetActive(true);
-        iconComponent.gameObject.SetActive(false);
+        if (iconComponent != null) iconComponent.gameObject.SetActive(false);
       }
     }
 
     private void StartRebinding(int bindingIndex)
     {
+      if (!playerMayRebind) return;
       if (!ResolveAction(out InputAction action))
       {
         log.Error("Cannot start rebinding: Could not resolve action");
@@ -275,55 +360,39 @@ namespace MToolKit.Runtime.Components
         return;
       }
 
-      // If the binding is a composite, we need to rebind each part in turn
-      if (action.bindings[bindingIndex].isComposite)
-      {
-        int firstPartIndex = bindingIndex + 1;
-        if (firstPartIndex < action.bindings.Count && action.bindings[firstPartIndex].isPartOfComposite)
-          PerformInteractiveRebind(action, firstPartIndex, true);
-      }
-      else
-      {
-        PerformInteractiveRebind(action, bindingIndex);
-      }
+      PerformInteractiveRebind(action, bindingIndex);
     }
 
-    private void PerformInteractiveRebind(InputAction action, int bindingIndex, bool allCompositeParts = false)
+    private void PerformInteractiveRebind(InputAction action, int bindingIndex)
     {
       // Register the action if not already registered
       rebinderService.RegisterAction(action);
 
-      // Start interactive rebinding
-      if (rebinderService.StartInteractiveRebinding(action, bindingIndex, new[] { "Mouse" }))
+      if (!rebinderService.TryStartScopedRebinding(rebindingOwner, action, bindingIndex, out var capture, new[] { "Mouse" })) return;
+      rebindingCapture = capture;
+      Action<bool> handler = null;
+      handler = completed =>
       {
-        OnRebindingStarted.OnNext((this, bindingIndex));
+        if (!ReferenceEquals(rebindingCapture, capture)) return;
+        capture.Completed -= handler;
+        rebindingCapture = null;
+        rebindingCompleted = null;
+        ShowRebindingState(false, bindingIndex, !completed);
+        RefreshDisplay();
+        OnRebindingCompleted.OnNext((this, bindingIndex, completed));
+      };
+      rebindingCompleted = handler;
+      capture.Completed += handler;
+      if (capture.Result.HasValue) { handler(capture.Result.Value); return; }
+      try
+      {
         ShowRebindingState(true, bindingIndex);
-
-        // Dispose any existing rebinding subscription before creating a new one
-        rebindingSubscription?.Dispose();
-
-        // Subscribe to rebinding completion
-        rebindingSubscription = rebinderService.OnRebindingCompleted
-          .Where(x => x.action == action && x.bindingIndex == bindingIndex)
-          .Take(1)
-          .Subscribe(x =>
-          {
-            OnRebindingCompleted.OnNext((this, bindingIndex, x.completed));
-            ShowRebindingState(false, bindingIndex, !x.completed);
-            RefreshDisplay();
-
-            // Dispose subscription after completion (before potential recursive call)
-            rebindingSubscription?.Dispose();
-            rebindingSubscription = null;
-
-            // If there's more composite parts we should bind, initiate a rebind for the next part
-            if (allCompositeParts && x.completed)
-            {
-              int nextBindingIndex = bindingIndex + 1;
-              if (nextBindingIndex < action.bindings.Count && action.bindings[nextBindingIndex].isPartOfComposite)
-                PerformInteractiveRebind(action, nextBindingIndex, true);
-            }
-          });
+        OnRebindingStarted.OnNext((this, bindingIndex));
+      }
+      catch
+      {
+        if (ReferenceEquals(rebindingCapture, capture)) ReleaseRebindingCapture();
+        throw;
       }
     }
 
@@ -340,9 +409,9 @@ namespace MToolKit.Runtime.Components
         if (action.bindings[i].isComposite)
           // It's a composite. Remove overrides from part bindings.
           for (int j = i + 1; j < action.bindings.Count && action.bindings[j].isPartOfComposite; ++j)
-            action.RemoveBindingOverride(j);
+            ResetBindingOverride(action, j);
         else
-          action.RemoveBindingOverride(i);
+          ResetBindingOverride(action, i);
       RefreshDisplay();
     }
 
@@ -361,10 +430,16 @@ namespace MToolKit.Runtime.Components
       if (action.bindings[slotIndex].isComposite)
         // It's a composite. Remove overrides from part bindings.
         for (int i = slotIndex + 1; i < action.bindings.Count && action.bindings[i].isPartOfComposite; ++i)
-          action.RemoveBindingOverride(i);
+          ResetBindingOverride(action, i);
       else
-        action.RemoveBindingOverride(slotIndex);
+        ResetBindingOverride(action, slotIndex);
       RefreshDisplay();
+    }
+
+    private void ResetBindingOverride(InputAction action, int index)
+    {
+      if (rebinderService != null) rebinderService.RemoveBindingOverride(action, index);
+      else action.RemoveBindingOverride(index);
     }
 
     /// <summary>
@@ -408,9 +483,7 @@ namespace MToolKit.Runtime.Components
         SetButtonHighlight(bindingIndex, true);
 
         // Disable all buttons during rebinding
-        Button.interactable = false;
-        ButtonAlt.interactable = false;
-        ButtonGamepad.interactable = false;
+        SetRebindingButtons(false);
       }
       else
       {
@@ -426,9 +499,7 @@ namespace MToolKit.Runtime.Components
         SetButtonHighlight(-1, false);
 
         // Re-enable all buttons
-        Button.interactable = true;
-        ButtonAlt.interactable = true;
-        ButtonGamepad.interactable = true;
+        SetRebindingButtons(playerMayRebind);
 
         // Show conflict message if there was a conflict
         if (hasConflict && TextRebindingHint != null)
@@ -497,13 +568,7 @@ namespace MToolKit.Runtime.Components
       if (GamepadIconsData == null || string.IsNullOrEmpty(deviceLayoutName) || string.IsNullOrEmpty(controlPath))
         return null;
 
-      // Use the appropriate icon set based on device layout
-      if (InputSystem.IsFirstLayoutBasedOnSecond(deviceLayoutName, "DualShockGamepad"))
-        return GamepadIconsData.Ps4Icons.GetSprite(controlPath);
-      if (InputSystem.IsFirstLayoutBasedOnSecond(deviceLayoutName, "Gamepad"))
-        return GamepadIconsData.XboxIcons.GetSprite(controlPath);
-
-      return null;
+      return GamepadIconsData.GetIcon(deviceLayoutName, controlPath);
     }
   }
 }

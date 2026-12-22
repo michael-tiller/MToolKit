@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Collections.Generic;
 using Cysharp.Threading.Tasks;
 using MessagePipe;
 using MToolKit.Runtime.Input;
@@ -12,11 +14,13 @@ using MToolKit.Runtime.Settings.Graphics;
 using MToolKit.Runtime.Settings.Ini;
 using MToolKit.Runtime.Settings.Input;
 using MToolKit.Runtime.Settings.Interfaces;
+using MToolKit.Runtime.UI.Scaling;
 using R3;
 using Serilog;
 using Serilog.Core;
 using Sirenix.OdinInspector;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using VContainer;
 using ILogger = Serilog.ILogger;
 using Logger = Serilog.Core.Logger;
@@ -33,12 +37,42 @@ namespace MToolKit.Runtime.Settings
     private static ILogger log => logLazy.Value ?? Logger.None;
 
     private readonly IIniService iniService;
+    private readonly InputRebinderService ownedInputRebinder;
+    private readonly IReadOnlyList<IDisposable> inputPolicyLeases;
+    private readonly CancellationTokenSource lifetime = new();
+    private readonly SemaphoreSlim settingsPersistenceGate = new(1, 1);
+    private readonly InputAction recoverUiScaleAction;
     private bool isDisposed;
+    private Dictionary<(string section, string key), object> pendingIniSnapshot;
+    private bool writingIni;
 
-    public SettingsSystem(InputRebinderService inputRebinderService, IIniService iniService = null)
+    public SettingsSystem(InputRebinderService inputRebinderService, IIniService iniService = null,
+      InputActionAsset inputActionAsset = null)
+      : this(inputRebinderService, iniService, inputActionAsset, null)
+    {
+    }
+
+    public SettingsSystem(InputRebinderService inputRebinderService, IIniService iniService,
+      InputActionAsset inputActionAsset, IReadOnlyList<InputBindingMigrationRule> legacyBindingMigrations)
+      : this(inputRebinderService, iniService, inputActionAsset, legacyBindingMigrations, null, false)
+    {
+    }
+
+    internal SettingsSystem(InputRebinderService inputRebinderService, IIniService iniService,
+      InputActionAsset inputActionAsset, IReadOnlyList<InputBindingMigrationRule> legacyBindingMigrations,
+      IReadOnlyList<IDisposable> policyLeases, bool ownsRebinder)
     {
       this.iniService = iniService;
-      InitializeModules(inputRebinderService);
+      ownedInputRebinder = ownsRebinder ? inputRebinderService : null;
+      inputPolicyLeases = policyLeases ?? Array.Empty<IDisposable>();
+      InitializeModules(inputRebinderService, inputActionAsset, legacyBindingMigrations, ownsRebinder);
+      recoverUiScaleAction = new InputAction("Recover UI Scale", InputActionType.Button);
+      recoverUiScaleAction.AddCompositeBinding("ButtonWithTwoModifiers")
+        .With("Modifier1", "<Keyboard>/ctrl")
+        .With("Modifier2", "<Keyboard>/shift")
+        .With("Button", "<Keyboard>/0");
+      recoverUiScaleAction.performed += OnRecoverUiScale;
+      if (Application.isPlaying) recoverUiScaleAction.Enable();
       if (iniService != null)
         RunInitializationAsync().Forget();
       else
@@ -130,7 +164,7 @@ namespace MToolKit.Runtime.Settings
       // Save to INI file
       if (iniService != null)
       {
-        SaveToIniAsync().Forget();
+        QueueIniSave();
       }
       else
       {
@@ -155,7 +189,7 @@ namespace MToolKit.Runtime.Settings
         // Save to INI file
         if (iniService != null)
         {
-          SaveToIniAsync().Forget();
+          QueueIniSave();
         }
         else
         {
@@ -175,6 +209,9 @@ namespace MToolKit.Runtime.Settings
       GraphicsSettings?.RevertToDefaultSettings();
       GameSettings?.RevertToDefaultSettings();
       InputSettings?.RevertToDefaultSettings();
+      // A confirmed reset is already applied; persist it even though each
+      // setting has advanced its cancellation baseline to the default value.
+      Apply(autoFinish: false, gotoMenu: false);
       SetDirty(false);
     }
 
@@ -194,13 +231,55 @@ namespace MToolKit.Runtime.Settings
       IsDirty.Value = isDirty;
     }
 
-    private void InitializeModules(InputRebinderService inputRebinderService)
+    private void OnRecoverUiScale(InputAction.CallbackContext context)
+    {
+      if (Application.isFocused && !isDisposed) RecoverUiScale().Forget();
+    }
+
+    /// <summary>
+    /// Emergency recovery is independent of UI focus and layout. It commits only the scale
+    /// preference; unrelated drafts retain their values and cancellation baselines.
+    /// </summary>
+    public async UniTask RecoverUiScale()
+    {
+      await Initialization;
+      if (isDisposed) return;
+      GraphicsSettings.UiScale.Value = 1f;
+      GraphicsSettings.UiScale.OnApply();
+      SetDirty(AudioSettings.MasterVolume.IsDirty || AudioSettings.MusicVolume.IsDirty ||
+        AudioSettings.GameVolume.IsDirty || AudioSettings.InterfaceVolume.IsDirty ||
+        GraphicsSettings.ResolutionIndex.IsDirty || GraphicsSettings.QualityIndex.IsDirty ||
+        GraphicsSettings.Fullscreen.IsDirty || GraphicsSettings.VerticalSync.IsDirty ||
+        GraphicsSettings.DisableCrt.IsDirty || GraphicsSettings.DisableBloom.IsDirty ||
+        GameSettings.AutoSave.IsDirty || GameSettings.AnalyticsEnabled.IsDirty ||
+        InputSettings.CameraPanSensitivity.IsDirty || InputSettings.CameraZoomSensitivity.IsDirty ||
+        InputSettings.BindingOverridesJson.IsDirty);
+      if (iniService == null) return;
+      // Supersede only this key in an older queued Apply snapshot.
+      if (pendingIniSnapshot != null)
+        pendingIniSnapshot[("Graphics", "UiScale")] = UiScalePolicy.Serialize(GraphicsSettings.UiScale.LastValue);
+      // Serialize with Apply because IniService deliberately skips concurrent writes.
+      // A later Apply can supersede recovery while this waits; its applied baseline
+      // must persist without committing a still-newer live-preview draft.
+      await settingsPersistenceGate.WaitAsync(lifetime.Token);
+      try
+      {
+        await iniService.IsSaving.Where(saving => !saving).FirstAsync(lifetime.Token);
+        if (isDisposed) return;
+        iniService.SetValue("Graphics", "UiScale", UiScalePolicy.Serialize(GraphicsSettings.UiScale.LastValue));
+        await iniService.SaveAsync(lifetime.Token);
+      }
+      finally { settingsPersistenceGate.Release(); }
+    }
+
+    private void InitializeModules(InputRebinderService inputRebinderService, InputActionAsset inputActionAsset,
+      IReadOnlyList<InputBindingMigrationRule> legacyBindingMigrations, bool ownsRebinder)
     {
       log.ForMethod().Verbose("Initializing settings modules");
       AudioSettings = new AudioSettingsModule(this);
       GraphicsSettings = new GraphicsSettingsModule(this);
       GameSettings = new GameSettingsModule(this);
-      InputSettings = new InputSettingsModule(inputRebinderService, this);
+      InputSettings = new InputSettingsModule(inputRebinderService, this, inputActionAsset, legacyBindingMigrations, ownsRebinder);
     }
 
     private void ShutdownModules()
@@ -290,6 +369,11 @@ namespace MToolKit.Runtime.Settings
       if (iniService == null)
         return;
 
+      // Binding failures must fault Initialization and preserve the persisted source.
+      // The module rolls back the asset if Unity cleared overrides before a parse error.
+      if (InputSettings != null && iniService.KeyExists("Input", "BindingOverridesJson"))
+        InputSettings.LoadBindingOverridesJson(iniService.GetValue<string>("Input", "BindingOverridesJson", string.Empty));
+
       try
       {
         log.ForMethod().Verbose("Loading settings from INI file");
@@ -309,6 +393,8 @@ namespace MToolKit.Runtime.Settings
             GraphicsSettings.DisableCrt.Value = iniService.GetValue<bool>("Graphics", "DisableCrt", GraphicsSettings.DisableCrt.Default);
           if (iniService.KeyExists("Graphics", "DisableBloom"))
             GraphicsSettings.DisableBloom.Value = iniService.GetValue<bool>("Graphics", "DisableBloom", GraphicsSettings.DisableBloom.Default);
+          if (iniService.KeyExists("Graphics", "UiScale"))
+            GraphicsSettings.UiScale.Value = iniService.GetValue<float>("Graphics", "UiScale", GraphicsSettings.UiScale.Default);
         }
 
         // Audio settings
@@ -333,6 +419,15 @@ namespace MToolKit.Runtime.Settings
             GameSettings.AnalyticsEnabled.Value = iniService.GetValue<bool>("Game", "AnalyticsEnabled", GameSettings.AnalyticsEnabled.Default);
         }
 
+        // Input camera settings
+        if (InputSettings != null)
+        {
+          if (iniService.KeyExists("Input", "CameraPanSensitivity"))
+            InputSettings.CameraPanSensitivity.Value = iniService.GetValue<float>("Input", "CameraPanSensitivity", InputSettings.CameraPanSensitivity.Default);
+          if (iniService.KeyExists("Input", "CameraZoomSensitivity"))
+            InputSettings.CameraZoomSensitivity.Value = iniService.GetValue<float>("Input", "CameraZoomSensitivity", InputSettings.CameraZoomSensitivity.Default);
+        }
+
         // ponytail: headless builds must not blast audio
         if (Application.isBatchMode && AudioSettings != null)
           AudioSettings.MasterVolume.Value = 0f;
@@ -341,6 +436,7 @@ namespace MToolKit.Runtime.Settings
         GraphicsSettings?.Apply();
         AudioSettings?.Apply();
         GameSettings?.Apply();
+        InputSettings?.Apply();
         SetDirty(false);
 
         log.ForMethod().Verbose("Settings loaded from INI file");
@@ -351,52 +447,82 @@ namespace MToolKit.Runtime.Settings
       }
     }
 
-    private async UniTaskVoid SaveToIniAsync()
+    private void QueueIniSave()
     {
-      if (iniService == null)
+      if (iniService == null || isDisposed)
+        return;
+      if (!initializationCompleted || initializationFault != null)
       {
-        log.ForMethod().Warning("INI service is null, cannot save settings");
+        log.ForMethod().Warning("Settings persistence skipped because initialization is incomplete or faulted");
         return;
       }
 
+      // Capture now: live controls may become drafts again while an earlier write awaits disk.
+      var snapshot = new Dictionary<(string section, string key), object>();
+      if (GraphicsSettings != null)
+      {
+        snapshot[("Graphics", "Resolution")] = GraphicsSettings.ResolutionIndex.LastValue;
+        snapshot[("Graphics", "Quality")] = GraphicsSettings.QualityIndex.LastValue;
+        snapshot[("Graphics", "Fullscreen")] = GraphicsSettings.Fullscreen.LastValue;
+        snapshot[("Graphics", "VerticalSync")] = GraphicsSettings.VerticalSync.LastValue;
+        snapshot[("Graphics", "DisableCrt")] = GraphicsSettings.DisableCrt.LastValue;
+        snapshot[("Graphics", "DisableBloom")] = GraphicsSettings.DisableBloom.LastValue;
+        snapshot[("Graphics", "UiScale")] = UiScalePolicy.Serialize(GraphicsSettings.UiScale.LastValue);
+      }
+      if (AudioSettings != null)
+      {
+        snapshot[("Audio", "MasterVolume")] = AudioSettings.MasterVolume.LastValue;
+        snapshot[("Audio", "MusicVolume")] = AudioSettings.MusicVolume.LastValue;
+        snapshot[("Audio", "GameVolume")] = AudioSettings.GameVolume.LastValue;
+        snapshot[("Audio", "InterfaceVolume")] = AudioSettings.InterfaceVolume.LastValue;
+      }
+      if (GameSettings != null)
+      {
+        snapshot[("Game", "AutoSave")] = GameSettings.AutoSave.LastValue;
+        snapshot[("Game", "AnalyticsEnabled")] = GameSettings.AnalyticsEnabled.LastValue;
+      }
+      if (InputSettings != null)
+      {
+        snapshot[("Input", "CameraPanSensitivity")] = InputSettings.CameraPanSensitivity.LastValue;
+        snapshot[("Input", "CameraZoomSensitivity")] = InputSettings.CameraZoomSensitivity.LastValue;
+        snapshot[("Input", "BindingOverridesJson")] = InputSettings.BindingOverridesJson.LastValue;
+      }
+      pendingIniSnapshot = snapshot;
+      if (!writingIni) WritePendingIniSnapshotsAsync().Forget();
+    }
+
+    private async UniTaskVoid WritePendingIniSnapshotsAsync()
+    {
+      writingIni = true;
+      bool acquired = false;
       try
       {
-        log.ForMethod().Verbose("Saving settings to INI file");
-
-        // Graphics settings
-        if (GraphicsSettings != null)
+        await settingsPersistenceGate.WaitAsync(lifetime.Token);
+        acquired = true;
+        while (!isDisposed && pendingIniSnapshot != null)
         {
-          iniService.SetValue("Graphics", "Resolution", GraphicsSettings.ResolutionIndex.Value);
-          iniService.SetValue("Graphics", "Quality", GraphicsSettings.QualityIndex.Value);
-          iniService.SetValue("Graphics", "Fullscreen", GraphicsSettings.Fullscreen.Value);
-          iniService.SetValue("Graphics", "VerticalSync", GraphicsSettings.VerticalSync.Value);
-          iniService.SetValue("Graphics", "DisableCrt", GraphicsSettings.DisableCrt.Value);
-          iniService.SetValue("Graphics", "DisableBloom", GraphicsSettings.DisableBloom.Value);
+          // IniService drops concurrent saves and reads mutable dictionaries on a worker.
+          // Wait before SetValue as well as before SaveAsync.
+          if (iniService.IsSaving.Value)
+            await UniTask.WaitUntil(() => isDisposed || !iniService.IsSaving.Value, cancellationToken: lifetime.Token);
+          if (isDisposed) return;
+          var snapshot = pendingIniSnapshot;
+          pendingIniSnapshot = null;
+          foreach (var entry in snapshot)
+            iniService.SetValue(entry.Key.section, entry.Key.key, entry.Value);
+          await iniService.SaveAsync(lifetime.Token);
+          log.ForMethod().Verbose("Settings saved to INI file");
         }
-
-        // Audio settings
-        if (AudioSettings != null)
-        {
-          iniService.SetValue("Audio", "MasterVolume", AudioSettings.MasterVolume.Value);
-          iniService.SetValue("Audio", "MusicVolume", AudioSettings.MusicVolume.Value);
-          iniService.SetValue("Audio", "GameVolume", AudioSettings.GameVolume.Value);
-          iniService.SetValue("Audio", "InterfaceVolume", AudioSettings.InterfaceVolume.Value);
-        }
-
-        // Game settings
-        if (GameSettings != null)
-        {
-          iniService.SetValue("Game", "AutoSave", GameSettings.AutoSave.Value);
-          iniService.SetValue("Game", "AnalyticsEnabled", GameSettings.AnalyticsEnabled.Value);
-        }
-
-        // Save to file
-        await iniService.SaveAsync();
-        log.ForMethod().Verbose("Settings saved to INI file");
       }
+      catch (OperationCanceledException) when (isDisposed) { }
       catch (Exception ex)
       {
         log.ForMethod().Error(ex, "Failed to save settings to INI: {Message}", ex.Message);
+      }
+      finally
+      {
+        if (acquired) settingsPersistenceGate.Release();
+        writingIni = false;
       }
     }
 
@@ -404,9 +530,26 @@ namespace MToolKit.Runtime.Settings
     {
       if (isDisposed) return;
       isDisposed = true;
+      recoverUiScaleAction.performed -= OnRecoverUiScale;
+      recoverUiScaleAction.Disable();
+      recoverUiScaleAction.Dispose();
+      lifetime.Cancel();
+      lifetime.Dispose();
+      pendingIniSnapshot = null;
       log.ForMethod().Information("Disposing SettingsSystem");
-      ShutdownModules();
-      IsDirty.Dispose();
+      try { ShutdownModules(); }
+      finally
+      {
+        try
+        {
+          foreach (var lease in inputPolicyLeases) lease.Dispose();
+        }
+        finally
+        {
+          ownedInputRebinder?.Dispose();
+          IsDirty.Dispose();
+        }
+      }
     }
   }
 }

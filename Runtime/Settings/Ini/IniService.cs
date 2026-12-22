@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using MToolKit.Runtime.Settings.Interfaces;
+using MToolKit.Runtime.UI.Scaling;
 using R3;
 using Serilog;
 using Serilog.Core;
@@ -451,6 +452,11 @@ namespace MToolKit.Runtime.Settings.Ini
             SetValue("Graphics", "DisableBloom", settingsSystem.GraphicsSettings.DisableBloom.Default);
             anyValuesAdded = true;
           }
+          if (!KeyExists("Graphics", "UiScale"))
+          {
+            SetValue("Graphics", "UiScale", UiScalePolicy.Serialize(settingsSystem.GraphicsSettings.UiScale.Default));
+            anyValuesAdded = true;
+          }
         }
 
         // Audio settings - only set if key doesn't exist
@@ -493,8 +499,20 @@ namespace MToolKit.Runtime.Settings.Ini
           }
         }
 
-        // Input settings - if there are defaults, add them here
-        // (InputSettingsModule doesn't seem to have ReactiveSettings in the same way)
+        // Input camera settings - preserve existing values in legacy or current INI files.
+        if (settingsSystem.InputSettings != null)
+        {
+          if (!KeyExists("Input", "CameraPanSensitivity"))
+          {
+            SetValue("Input", "CameraPanSensitivity", settingsSystem.InputSettings.CameraPanSensitivity.Default);
+            anyValuesAdded = true;
+          }
+          if (!KeyExists("Input", "CameraZoomSensitivity"))
+          {
+            SetValue("Input", "CameraZoomSensitivity", settingsSystem.InputSettings.CameraZoomSensitivity.Default);
+            anyValuesAdded = true;
+          }
+        }
 
         if (anyValuesAdded)
         {

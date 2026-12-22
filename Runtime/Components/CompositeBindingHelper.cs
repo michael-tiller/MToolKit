@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using MToolKit.Runtime.Input.Prompts;
 using Serilog;
 using Serilog.Core;
 using UnityEngine.InputSystem;
@@ -33,20 +34,31 @@ namespace MToolKit.Runtime.Components
       {
         InputBinding binding = action.bindings[i];
 
-        // Skip composite bindings themselves, only process their parts
-        if (binding.isComposite) continue;
+        bool isChord = IsModifierChord(binding);
+        if ((binding.isComposite && !isChord) || IsForeignUsagePart(action, i)) continue;
 
-        // Extract the logical name (e.g., "Up" from "Up: W [Keyboard]")
-        string logicalName = GetLogicalNameFromBinding(binding, action);
+        // Modifier chords use the action row. Other composites keep their individual logical roles.
+        string logicalName = isChord ? action.name : GetLogicalNameFromBinding(binding, action);
         if (string.IsNullOrEmpty(logicalName)) continue;
 
-        // Determine device type and if it's a gamepad
-        string deviceType = GetDeviceTypeFromBinding(binding);
-        bool isGamepad = IsGamepadBinding(binding);
+        int bindingIndex = i;
+        var deviceBinding = binding;
+        if (isChord)
+        {
+          while (i + 1 < action.bindings.Count && action.bindings[i + 1].isPartOfComposite)
+          {
+            var part = action.bindings[++i];
+            if (string.IsNullOrEmpty(binding.groups) && IsChordTrigger(part.name))
+              deviceBinding = part;
+          }
+        }
+
+        string deviceType = GetDeviceTypeFromBinding(deviceBinding);
+        bool isGamepad = IsGamepadBinding(deviceBinding);
 
         BindingSlot slot = new()
         {
-          BindingIndex = i,
+          BindingIndex = bindingIndex,
           Binding = binding,
           DeviceType = deviceType,
           IsGamepad = isGamepad
@@ -54,7 +66,7 @@ namespace MToolKit.Runtime.Components
 
         // Debug logging to help troubleshoot control scheme detection
         log.Verbose("Binding {Index}: Name='{Name}', Path='{Path}', Groups='{Groups}', DeviceType='{DeviceType}', IsGamepad={IsGamepad}",
-          i, logicalName, binding.path, binding.groups, deviceType, isGamepad);
+          bindingIndex, logicalName, binding.path, binding.groups, deviceType, isGamepad);
 
         if (!bindingGroups.ContainsKey(logicalName))
           bindingGroups[logicalName] = new List<BindingSlot>();
@@ -104,7 +116,9 @@ namespace MToolKit.Runtime.Components
 
       // Check if this is a stick binding - exclude these from the list
       string path = binding.path?.ToLower() ?? "";
-      if (path.Contains("leftstick") || path.Contains("rightstick"))
+      int separator = path.IndexOf('/');
+      string control = separator < 0 ? path : path.Substring(separator + 1).Split('/')[0];
+      if (control == "leftstick" || control == "rightstick")
         // Skip stick bindings - don't include them in the list
         return null;
 
@@ -163,7 +177,11 @@ namespace MToolKit.Runtime.Components
 
       // Fallback to path parsing if no control scheme info
       string path = binding.path;
-      if (string.IsNullOrEmpty(path)) return "Unknown";
+      if (string.IsNullOrEmpty(path) || binding.isComposite) return "Unknown";
+
+      string layout = InputControlPath.TryGetDeviceLayout(path);
+      if (InputGlyphCatalog.IsLayout(layout, "Gamepad")) return "Gamepad";
+      if (InputBindingResolver.IsKeyboardOrMouse(layout)) return "Keyboard/Mouse";
 
       // Check for common device types in the path
       if (path.Contains("[Keyboard]")) return "Keyboard";
@@ -236,11 +254,42 @@ namespace MToolKit.Runtime.Components
       if (action == null) return false;
 
       // Check if there are any non-composite bindings that can be grouped
-      foreach (InputBinding binding in action.bindings)
-        if (!binding.isComposite && !string.IsNullOrEmpty(GetLogicalNameFromBinding(binding, action)))
+      for (int i = 0; i < action.bindings.Count; i++)
+      {
+        InputBinding binding = action.bindings[i];
+        if (IsModifierChord(binding)) return true;
+        if (!binding.isComposite && !IsForeignUsagePart(action, i) &&
+            !string.IsNullOrEmpty(GetLogicalNameFromBinding(binding, action)))
           return true;
+      }
 
       return false;
+    }
+
+    private static bool IsModifierChord(InputBinding binding)
+    {
+      if (!binding.isComposite) return false;
+      string type = InputBindingResolver.CompositeType(binding.path);
+      return string.Equals(type, "OneModifier", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(type, "TwoModifiers", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(type, "ButtonWithOneModifier", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(type, "ButtonWithTwoModifiers", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsChordTrigger(string name)
+      => string.Equals(name, "binding", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(name, "button", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsForeignUsagePart(InputAction action, int index)
+    {
+      if (!action.bindings[index].isPartOfComposite) return false;
+      int rootIndex = index - 1;
+      while (rootIndex >= 0 && action.bindings[rootIndex].isPartOfComposite) rootIndex--;
+      if (rootIndex < 0 || !action.bindings[rootIndex].isComposite) return false;
+      string rootPath = action.bindings[rootIndex].path ?? string.Empty;
+      int parameters = rootPath.IndexOf('(');
+      if (parameters >= 0) rootPath = rootPath.Substring(0, parameters);
+      return string.Equals(rootPath.Trim(), "ContextualForeignUsage", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -271,6 +320,7 @@ namespace MToolKit.Runtime.Components
       public string DisplayName { get; set; }
       public InputAction Action { get; set; }
       public List<BindingSlot> Slots { get; set; } = new();
+      public bool ContainsModifierChords => Slots.Exists(slot => slot.Binding.isComposite);
     }
 
     #endregion

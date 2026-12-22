@@ -24,13 +24,19 @@ namespace MToolKit.Runtime.Settings.UI
     // Holds the reactive setting this slider is bound to.
     public FloatBoundReactiveSetting FloatBoundReactiveSetting { get; set; } = new();
 
-    private void OnDestroy()
+    protected override void OnEnable()
     {
-      reactiveSubscription?.Dispose();
-
-      if (Slider != null)
-        Slider.onValueChanged.RemoveListener(OnSliderValueChanged);
+      base.OnEnable();
+      ObserveSetting();
     }
+
+    protected override void OnDisable()
+    {
+      StopObserving();
+      base.OnDisable();
+    }
+
+    private void OnDestroy() => StopObserving();
 
     /// <summary>
     ///   Binds this slider to the provided reactive setting for master volume.
@@ -39,34 +45,39 @@ namespace MToolKit.Runtime.Settings.UI
     public void Bind(ReactiveSetting<float> reactiveSetting)
     {
       // Check if the reactive setting is already disposed
-      if (reactiveSetting == null || reactiveSetting.Property == null)
+      if (reactiveSetting?.Property is not { IsDisposed: false })
       {
         log.ForGameObject(gameObject).ForMethod().Warning("Cannot bind to null or disposed reactive setting");
         return;
       }
 
+      StopObserving();
       FloatBoundReactiveSetting.Bind(reactiveSetting);
+      Name = reactiveSetting.Name;
+      if (isActiveAndEnabled) ObserveSetting();
+      else SynchronizeSlider(reactiveSetting.Value);
+    }
 
-      ConfigureSlider(FloatBoundReactiveSetting.Setting.Name, FloatBoundReactiveSetting.Setting.Value);
-      previousSliderValue = Value;
+    private void ObserveSetting()
+    {
+      var property = FloatBoundReactiveSetting.Setting?.Property;
+      if (property is not { IsDisposed: false }) return;
+      reactiveSubscription = property.Subscribe(SynchronizeSlider);
+      Slider.onValueChanged.AddListener(OnSliderValueChanged);
+    }
 
-      // Check if the property is disposed before subscribing
-      if (!FloatBoundReactiveSetting.Setting.Property.IsDisposed)
-      {
-        reactiveSubscription = FloatBoundReactiveSetting.Setting.Property.Subscribe(newValue =>
-        {
-          if (!Mathf.Approximately(Value, newValue))
-            Value = newValue;
-        });
-      }
-      else
-      {
-        log.ForGameObject(gameObject).ForMethod().Warning("Cannot subscribe to disposed ReactiveProperty");
-        return;
-      }
+    private void StopObserving()
+    {
+      reactiveSubscription?.Dispose();
+      reactiveSubscription = null;
+      if (Slider != null) Slider.onValueChanged.RemoveListener(OnSliderValueChanged);
+    }
 
-      if (Slider != null)
-        Slider.onValueChanged.AddListener(OnSliderValueChanged);
+    private void SynchronizeSlider(float value)
+    {
+      Slider.SetValueWithoutNotify(Mathf.Clamp01(value));
+      previousSliderValue = Slider.value;
+      UpdatePercentageText(previousSliderValue);
     }
 
     /// <summary>

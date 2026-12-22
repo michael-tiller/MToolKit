@@ -3,6 +3,8 @@
   "rootNamespace": "MToolKit.Tests.PlayMode",
   "references": [
     "UnityEngine.TestRunner",
+    "Unity.InputSystem",
+    "UnityEngine.UI",
     "MToolKit.Runtime",
     "UniTask"
   ],
